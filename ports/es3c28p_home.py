@@ -3,6 +3,28 @@ Factory image loads this module from main.py. Wi-Fi setup is explicit.
 """
 import gc
 import time
+from ports import v1_menu_font as ui_font
+
+
+def _rgb(r, g, b):
+    """RGB888 to little-endian framebuf halfword, big-endian LCD wire bytes.
+
+    Match hw.cor() without importing hardware on the host. Never write bare
+    0xRRGGBB-derived RGB565 words directly into the game framebuffer.
+    """
+    c = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
+    return ((c & 255) << 8) | (c >> 8)
+
+
+PAPER = _rgb(255, 247, 232)
+INK = _rgb(40, 30, 40)
+CREAM = _rgb(255, 247, 232)
+TRAY = _rgb(52, 42, 54)
+TRAY_BUTTON = _rgb(86, 72, 92)
+ACCENT = _rgb(242, 140, 90)
+RED = _rgb(226, 75, 74)
+GREEN = _rgb(46, 176, 96)
+BLUE = _rgb(58, 138, 232)
 
 # Only implemented destinations are clickable. The microphone stays N/A.
 # ES3C28P-specific QR. Keep the legacy IPS portal and its QR unchanged.
@@ -24,24 +46,32 @@ GAMES = ("Прогулка", "Лови звёзды", "Ловкие лапы")
 
 
 def _text(fb, text, x, y, color, scale=1):
-    """Reuse the project's Cyrillic bitmap font, not ASCII-only fb.text()."""
-    import font_ru
-    for i, char in enumerate(str(text)[:28]):
-        at = x + i * 8 * scale
-        if not font_ru.draw_char(fb, char, at, y, color, scale):
-            fb.text(char if ord(char) < 128 else "?", at, y, color)
+    """Render the *same* proportional Noto Sans Bold font as AMOLED V1.
+
+    The font accepts native RGB565 wire-ordered framebuf colors and blends its
+    2-bit antialiasing into the existing background. Both sizes are prepacked.
+    """
+    s = str(text)
+    size = 2 if scale == 2 else 1
+    # Fit labels into 220 pixels without touching existing Zoo identifiers.
+    while s and ui_font.measure(s, size) > 220:
+        s = s[:-1]
+    if s:
+        ui_font.draw(fb, s, int(x), int(y), color, size)
 
 
-def _line(fb, label, y, selected=False):
-    bg = 0x6B4D if selected else 0x3987
-    fg = 0xFFFF
-    fb.fill_rect(12, y, 216, 32, bg)
-    _text(fb, label, 22, y + 11, fg)
+def _line(fb, label, y, selected=False, height=32):
+    bg = ACCENT if selected else TRAY_BUTTON
+    fg = INK if selected else CREAM
+    fb.fill_rect(12, y, 216, height, bg)
+    if not selected:
+        fb.fill_rect(12, y, 4, height, ACCENT)
+    _text(fb, label, 23, y + (height - ui_font.height()) // 2, fg)
 
 
 def _back(fb):
-    fb.fill_rect(8, 252, 224, 29, 0x3186)
-    _text(fb, "< Назад", 20, 261, 0xFFFF)
+    fb.fill_rect(8, 252, 224, 29, TRAY)
+    _text(fb, "< Назад", 22, 256, CREAM)
 
 
 def hit_row(x, y, count, top=41, stride=35):
@@ -66,13 +96,16 @@ class Home:
         self.audio_opt_in = False
         self.press = False
         self.down = None
-        self.back_on_release = False
 
     def _title(self, title):
         fb = self.fb
-        fb.fill(0x1082)
-        fb.fill_rect(0, 0, 240, 33, 0x2104)
-        _text(fb, title, 12, 12, 0xFFFF)
+        fb.fill(PAPER)
+        fb.fill_rect(0, 0, 240, 36, TRAY)
+        fb.fill_rect(0, 36, 240, 3, ACCENT)
+        size = 2 if ui_font.measure(title, 2) <= 228 else 1
+        tw = ui_font.measure(title, size)
+        _text(fb, title, (240 - tw) // 2,
+              (36 - ui_font.height(size)) // 2, CREAM, size)
 
     def draw(self):
         from zoo import registry
@@ -86,21 +119,21 @@ class Home:
             if ids:
                 self.pet_idx %= len(ids)
                 key = ids[self.pet_idx]
-                _text(self.fb, "Выбор друга:", 20, 48, 0xFFFF)
-                _text(self.fb, registry.NOMES.get(key, key), 20, 95, 0xFFFF, 2)
+                _text(self.fb, "Выбор друга:", 20, 55, INK)
+                _text(self.fb, registry.NOMES.get(key, key), 20, 94, INK, 2)
                 _line(self.fb, "< Предыдущий", 156)
                 _line(self.fb, "> Следующий", 194)
-                _text(self.fb, "Нажми на имя: играть", 12, 137, 0xFFFF)
+                _text(self.fb, "Коснись имени: играть", 12, 130, INK)
         elif p == "modes":
             for i, (mode, label) in enumerate(MODES):
                 _line(self.fb, label, 52 + i * 45, mode == self.selected_mode)
-            _text(self.fb, "Выбери режим", 12, 200, 0xFFFF)
+            _text(self.fb, "Выбери режим", 12, 200, INK)
         elif p == "games":
             for i, label in enumerate(GAMES):
                 _line(self.fb, label, 52 + i * 45)
         elif p == "tests":
             for i, label in enumerate(TESTS):
-                _line(self.fb, label, 37 + i * 30)
+                _line(self.fb, label, 41 + i * 30, height=29)
         elif p == "settings":
             for i, label in enumerate(("Звук: "+("вкл" if self.audio_opt_in else "выкл"),
                                        "Часы: "+("сеть" if self.p.relogio.epoch() else "условно"),
@@ -109,15 +142,15 @@ class Home:
         elif p == "info":
             for i, label in enumerate(("ES3C28P (допущение)", "ILI9341 240x320",
                                        "ESP32-S3", "Не тестировано")):
-                _text(self.fb, label, 16, 54+i*27, 0xFFFF)
+                _text(self.fb, label, 16, 54+i*27, INK)
         elif p == "result":
-            _text(self.fb, self.notice[:26], 12, 87, 0xFFFF)
+            _text(self.fb, self.notice[:26], 12, 87, INK)
         elif p == "test_screen":
             # Full 240x284 logical viewport color bars (ends ignored by touch).
-            self.fb.fill_rect(0, 0, 80, 252, 0xF800)
-            self.fb.fill_rect(80, 0, 80, 252, 0x07E0)
-            self.fb.fill_rect(160, 0, 80, 252, 0x001F)
-            _text(self.fb, "RGB565", 85, 235, 0xFFFF)
+            self.fb.fill_rect(0, 0, 80, 252, RED)
+            self.fb.fill_rect(80, 0, 80, 252, GREEN)
+            self.fb.fill_rect(160, 0, 80, 252, BLUE)
+            _text(self.fb, "RGB565", 85, 225, INK)
         if p != "home":
             _back(self.fb)
         self.p.tela.mostrar()
@@ -251,7 +284,7 @@ class Home:
                 from ports import es3c28p_games
                 es3c28p_games.run(self.p, i-1, clock=self.clock)
         elif p == "tests":
-            i = hit_row(x,y,len(TESTS),top=37,stride=30)
+            i = hit_row(x,y,len(TESTS),top=41,stride=30)
             if i is not None:
                 self._test(i)
         elif p == "settings":

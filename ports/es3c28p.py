@@ -33,8 +33,12 @@ class Tela:
         self.cmd(0x11)
         sleep_ms(clock, 120)
         self.cmd(0x3A, b"\x55")
-        self.cmd(0x36, b"\x08")
-        self.cmd(0x21)
+        # Hardware feedback: the previous 0x08 reflected every label horizontally.
+        # MX corrects portrait X direction; keep the board's BGR panel bit.
+        self.cmd(0x36, b"\x48")
+        # This specific panel showed negative-looking greens/cyans with INVON.
+        # Start with normal polarity; expose the inversion command for calibration.
+        self.cmd(0x20)
         self.cmd(0x13)
         self.cmd(0x29)
         sleep_ms(clock, 30)
@@ -49,6 +53,10 @@ class Tela:
                 self.spi.write(payload)
         finally:
             self.cs.value(1)
+    def set_inversion(self, enabled):
+        """Diagnostic-only ILI9341 pixel polarity switch without a reboot."""
+        self.cmd(0x21 if enabled else 0x20)
+
     def brilho(self, percent):
         self.bl.duty_u16(max(0, min(100, int(percent)))*65535//100)
     def mostrar(self):

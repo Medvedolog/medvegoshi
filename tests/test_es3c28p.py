@@ -27,6 +27,21 @@ class Tests(unittest.TestCase):
         panel.mostrar()
         self.assertIn((0x2B, b"\x00\x12\x01\x2d"), seen)
 
+    def test_display_portrait_setup_is_not_mirrored(self):
+        import inspect
+        init = inspect.getsource(b.Tela.__init__)
+        self.assertIn('self.cmd(0x36, b"\\x48")', init)
+        self.assertIn('self.cmd(0x20)', init)
+        self.assertNotIn('self.cmd(0x21)', init)
+
+    def test_runtime_inversion_control(self):
+        panel = object.__new__(b.Tela)
+        sent = []
+        panel.cmd = lambda code: sent.append(code)
+        panel.set_inversion(True)
+        panel.set_inversion(False)
+        self.assertEqual(sent, [0x21, 0x20])
+
     def test_viewport(self):
         self.assertEqual((b.W,b.H,b.Y0),(240,284,18))
         self.assertEqual(b.to_game(239,301),(239,283))

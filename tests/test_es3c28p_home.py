@@ -14,6 +14,19 @@ class Profile:
         self.tela=type("Screen",(),{"fb":FakeFrame()})()
 
 class HomeTests(unittest.TestCase):
+    def test_menu_matches_main_palette_and_noto_font(self):
+        from ports import v1_menu_font as font
+        self.assertIs(home.ui_font, font)
+        for (r, g, b) in ((255, 247, 232), (52, 42, 54), (242, 140, 90)):
+            raw = home._rgb(r, g, b)
+            wire = bytes((raw & 255, raw >> 8))
+            canonical = ((r & 248) << 8) | ((g & 252) << 3) | (b >> 3)
+            self.assertEqual(wire, canonical.to_bytes(2, "big"))
+        self.assertEqual(home.PAPER, home.CREAM)
+        self.assertTrue(font.supports("МЕДВЕГОШИ"))
+        self.assertTrue(font.supports("Диагностика"))
+        self.assertGreater(font.height(), 8)
+
     def test_supported_pages(self):
         self.assertEqual(len(home.HOME),6)
         self.assertIn("Wi-Fi",home.HOME)
