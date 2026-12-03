@@ -64,6 +64,10 @@ def run_with_profile(profile, *, mode="pet", pet=None, allow_wifi=True):
     if pet is not None and pet != game.cfg["personagem"]:
         game.trocar_pet(pet)
     game.som = profile.som
+    # ES3C28P audio source of truth is the hardware home toggle. Do not
+    # revive an old game config where sound was muted on an earlier build.
+    # In-game changes are reflected in Home after returning.
+    game.cfg["som"] = bool(getattr(profile.som, "ligado", False))
     game.cfg["modo"]=mode
     if mode != "explore":
         game.cfg["casa"]=mode

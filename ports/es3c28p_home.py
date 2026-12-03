@@ -196,6 +196,9 @@ class Home:
         es3c28p_launch.run_with_profile(
             self.p, mode=mode or self.selected_mode,
             pet=self.selected_pet, allow_wifi=True)
+        # Shared game can toggle "Звук/Тихо". Reflect the actual audio
+        # state when returning to the hardware home, not stale UI state.
+        self.audio_opt_in = bool(getattr(self.p.som, "ligado", False))
         self.page = "home"
         self.selected_pet = None
 
