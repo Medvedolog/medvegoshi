@@ -53,6 +53,13 @@ test -s "$BUILT/firmware.bin"
 cp "$BUILT/firmware.bin" "$OUT/medvegoshi-es3c28p-experimental.bin"
 cp "$ROOT/zoo/upstream/pip/LICENSE" "$OUT/PIP-UPSTREAM-LICENSE.txt"
 python3 -m ports.verify_es3c28p_bundle "$OUT/medvegoshi-es3c28p-app-UNTESTED.zip" --firmware "$OUT/medvegoshi-es3c28p-experimental.bin"
+# Assemble a single 16MiB *factory* image with raw LittleFS2 at 0x200000.
+# User saves live in LittleFS2; the factory image is not an update package.
+python3 -m pip install --disable-pip-version-check "littlefs-python==0.15.0"
+python3 -m ports.build_es3c28p_factory \
+  --app "$OUT/medvegoshi-es3c28p-app-UNTESTED.zip" \
+  --firmware "$OUT/medvegoshi-es3c28p-experimental.bin" \
+  --output "$OUT/medvegoshi-es3c28p-FACTORY-UNTESTED.bin"
 python3 - "$OUT" "$SOURCE_SHA" "$INDEX" "$MP_SHA" <<'PY'
 import json
 from pathlib import Path
@@ -69,12 +76,18 @@ data = {
                  "FT6336G", "ES8311 experimental", "SDMMC diagnostic",
                  "battery ADC", "WS2812", "virtual clock"],
     "microphone": "not hardware-enabled",
+    "flash_install": "one-image at address 0x0, 16MiB",
+    "factory_image": "medvegoshi-es3c28p-FACTORY-UNTESTED.bin",
+    "filesystem": "raw LittleFS2 in vfs partition at 0x200000",
+    "menu": ["Играть", "Питомцы", "Игры", "Wi-Fi", "Диагностика", "Настройки"],
     "warnings": ["No physical tests", "No automatic flashing",
-                 "Factory firmware backup required before manual flash"]
+                 "Factory installation replaces ALL existing data including user saves",
+                 "Backup factory firmware and saves before manual flash"]
 }
 Path(out, "BUILD-METADATA.json").write_text(json.dumps(data, indent=2, ensure_ascii=False)+"\n")
 PY
-(cd "$OUT" && sha256sum medvegoshi-es3c28p-experimental.bin \
+(cd "$OUT" && sha256sum medvegoshi-es3c28p-FACTORY-UNTESTED.bin \
+  medvegoshi-es3c28p-experimental.bin \
   medvegoshi-es3c28p-app-UNTESTED.zip BUILD-METADATA.json \
   PIP-UPSTREAM-LICENSE.txt > SHA256SUMS)
 echo "ES3C28P native firmware and full game built (HARDWARE UNTESTED)"

@@ -24,9 +24,11 @@ jobs:
         run: |
           cd build/es3c28p-native/output
           sha256sum --check SHA256SUMS
+          test -s medvegoshi-es3c28p-FACTORY-UNTESTED.bin
+          test "$(stat -c%s medvegoshi-es3c28p-FACTORY-UNTESTED.bin)" = 16777216
           test -s medvegoshi-es3c28p-experimental.bin
           python3 -c 'import json; d=json.load(open("BUILD-METADATA.json")); assert d["status"]=="BUILT_NOT_HARDWARE_TESTED" and not d["installable"]'
-      - name: Upload ES3C28P matched experimental firmware and app
+      - name: Upload ES3C28P single-image factory firmware and diagnostics
         uses: actions/upload-artifact@v4
         with:
           name: medvegoshi-es3c28p-native-UNTESTED
