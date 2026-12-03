@@ -1967,6 +1967,10 @@ def principal():
                 if runtime_profile_id == 'ips-28-es3c28p':
                     tela.draw_ms = time.ticks_diff(time.ticks_ms(), agora)
                 tela.mostrar()
+            elif runtime_profile_id == 'ips-28-es3c28p':
+                # Idle settings: keep touch responsive without busy-looping
+                # on I2C at hundreds of polls/s while LCD stays static.
+                time.sleep_ms(10)
             if time.ticks_diff(agora, ultimo_gc) > 1000:     # limpar a memoria a cada quadro custava caro
                 ultimo_gc = agora
                 gc.collect()

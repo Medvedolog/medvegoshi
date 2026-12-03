@@ -1867,7 +1867,7 @@ def _menu_es3(borda, modo, id, hora_modo, vel, relogio, som_ligado,
 
     rect(0, o, W, MENU_FUNDO, TRAY)
     center('Настройки', 8, o+3, 137, 27, BRANCO, large=True)
-    button('В игру', 153, 4, 77, 26, False, ACC)
+    button('В игру', 153, 4, 77, 26, True)
 
     label('Режим', 13, o+29)
     for i, (mid, name) in enumerate(MODOS):
