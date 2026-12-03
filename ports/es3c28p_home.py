@@ -147,8 +147,8 @@ class Home:
                                        "OSD FPS: "+("вкл" if self.p.tela.osd_enabled else "выкл"))):
                 _line(self.fb, label, 49+i*42)
         elif p == "info":
-            for i, label in enumerate(("ES3C28P (допущение)", "ILI9341 240x320",
-                                       "ESP32-S3", "Не тестировано")):
+            for i, label in enumerate(("LCDWIKI ES3C28P", "ILI9341 240x320",
+                                       "ESP32-S3 16MB/8MB", "Тач: подтверждён")):
                 _text(self.fb, label, 16, 54+i*27, INK)
         elif p == "test_touch":
             _text(self.fb, "Сенсор: веди палец", 12, 52, INK)
@@ -223,6 +223,7 @@ class Home:
         import desenho as d
         import machine
         d.usar(self.fb)
+        d.usar_fonte_porta(self.p.tela.typography)
         try:
             if portal.abrir(self.p.tela, self.p.botao):
                 machine.reset()
@@ -245,6 +246,12 @@ class Home:
             except Exception:
                 self.notice = "Питание: нет данных"
         elif row == 4:
+            try:
+                from ports.es3c28p_audio import codec_status
+                print("ES3C28P ES8311 diagnostic:",
+                      codec_status(self.p.i2c, self.p.som if self.audio_opt_in else None))
+            except Exception as exc:
+                print("ES3C28P diagnostic access failed:", exc)
             if not self.audio_opt_in:
                 self.notice = "Звук: " + ("ошибка, см. USB" if self.audio_error else "выключен")
             else:

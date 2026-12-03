@@ -84,6 +84,8 @@ else:
     mov, relogio, som = profile.mov, profile.relogio, profile.som
     bateria, botao = profile.bateria, profile.botao
     d.usar(tela.fb)
+if runtime_profile_id == 'ips-28-es3c28p':
+    d.usar_fonte_porta(tela.typography)
 gc.collect()
 
 
@@ -203,7 +205,9 @@ def fator_tempo():
 
 
 def hora_de_silencio():
-    """De noite o bichinho nao faz barulho, mesmo com o som ligado. Vale o relogio de verdade."""
+    """No silent-night assumption when ES3C28P has no synchronized RTC."""
+    if runtime_profile_id == 'ips-28-es3c28p' and not relogio.epoch():
+        return False  # simulated 12:00 is not a real wall clock
     t = relogio.ler()
     if t is None:
         # V1 cannot prove that it is daytime when the read-only RTC is lost.

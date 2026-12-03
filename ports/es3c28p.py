@@ -1,6 +1,7 @@
-"""Assumed LCDWIKI ES3C28P HAL; standalone, experimental, no hardware test.
-ILI9341V 240x320 SPI with centered legacy 240x284 RGB565 game surface.
-All pins are initialized only by explicit launcher after ESP32-S3 boot.
+"""LCDWIKI ES3C28P hardware-identified ESP32-S3 profile.
+
+The owner confirmed working 240x320 SPI IPS and correct touch coordinates.
+Audio playback is still in physical validation.
 """
 import time
 PROFILE_ID = "ips-28-es3c28p"
@@ -32,6 +33,13 @@ class Tela:
         self.bl = machine.PWM(Pin(45), freq=2000, duty_u16=0)
         self.buf = bytearray(W*H*2)
         self.fb = framebuf.FrameBuffer(self.buf, W, H, framebuf.RGB565)
+        from ports.es3c28p_typography import Typography
+        self.typography = Typography(self.fb)
+        self.menu_text = self.typography.draw
+        self.menu_notice = self.typography.notice
+        self.scene_text = self.typography.draw
+        self.scene_metrics = self.typography.metrics
+        self.scene_cover = lambda _y: None
         # 18px diagnostic strip and 18px bottom clearance. These two bands
         # are physically transmitted on EVERY frame, rather than inheriting
         # stale pixels from the prior application/bootloader.

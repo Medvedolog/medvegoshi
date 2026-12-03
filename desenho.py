@@ -14,6 +14,14 @@ CHAR_SCALE = 0.74
 
 _fb = None
 _put_game_text = _measure_game_text = None
+_port_typography = None
+
+
+def usar_fonte_porta(typography=None):
+    """Only ES3C28P installs this; legacy IPS/AMOLED keep old rendering."""
+    global _port_typography
+    _port_typography = typography
+
 
 
 def usar(fb):
@@ -215,8 +223,11 @@ _fbm = framebuf.FrameBuffer(_mono, 32 * 8, 8, framebuf.MONO_HLSB)
 
 
 def texto(s, x, y, c, esc=1):
-    """ASCII fast path + Cyrillic bitmap glyphs (8x8, same cell width)."""
+    """Port-specific proportional text, or legacy IPS 8x8 fallback."""
     x, y = ri(x), ri(y)
+    if _port_typography is not None:
+        _port_typography.draw(s, x, y, C(c), esc)
+        return
     if not any(ord(ch) > 127 for ch in s):
         if esc == 1:
             _fb.text(s, x, y, C(c))
@@ -262,7 +273,10 @@ def texto_jogo(s, x, y, c, esc=1, box=None):
 
 
 def centro(s, y, c, esc=1):
-    texto(s, (W - len(s) * 8 * esc) / 2, y, c, esc)
+    if _port_typography is not None:
+        texto(s, (W - _port_typography.measure(s, esc)) / 2, y, c, esc)
+    else:
+        texto(s, (W - len(s) * 8 * esc) / 2, y, c, esc)
 
 
 def etiqueta(s, y, esc=1, x=None):
@@ -483,7 +497,8 @@ def tela_wifi(qr, linhas, celular=False):
         centro('OK!', y0 + lado // 2 - 4, INK)
     y = y0 + lado + 18
     for i, s in enumerate(linhas):
-        centro(s, y + i * 12, ACC if s.startswith('>') else CREME)
+        stride = 18 if _port_typography is not None else 12
+        centro(s, y + i * stride, ACC if s.startswith('>') else CREME)
 
 
 # ------------------------------------------------------------ personagens
@@ -1690,7 +1705,7 @@ def fala(s, cx, top):
     rrect(x - 1, y - 1, w + 2, h + 2, 4, BOL_OL); poly(tx, y + h, (-5, 0, 5, 0, 0, 7), BOL_OL)
     rrect(x, y, w, h, 3, CREME); poly(tx, y + h - 1, (-4, 0, 4, 0, 0, 6), CREME)
     for i, l in enumerate(L):
-        lx = x + (w - len(l) * 8) // 2
+        lx = x + (w - (sizes[i][0] if native else len(l) * 8)) // 2
         if native:
             ly = y + 3 + i * line_h
             texto_jogo(l, lx, ly, TEXTO, 1, (x, ly, w, line_h))
