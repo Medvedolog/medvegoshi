@@ -1809,8 +1809,8 @@ def alca():
 
 
 def menu(borda, modo, id, hora_modo, vel, relogio, som_ligado, pendente=None, confirma=None,
-         legenda='', fase='adulto', wifi=1, clock_write=True, menu_text=None,
-         home_enabled=False):
+         legenda='', fase='adulto', wifi=1, clock_write=True, home_enabled=False,
+         menu_text=None):
     """Painel de ajustes com a borda de baixo em y = borda (0 a 272).
     pendente = personagem escolhido nas setas e ainda nao confirmado;
     confirma = 'trocar' ou 'zerar' mostra a acao no lugar da hora;
