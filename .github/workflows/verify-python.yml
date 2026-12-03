@@ -22,6 +22,12 @@ jobs:
           mkdir -p build/v1
           python -m ports.package_amoled_v1_app --output build/v1/app.zip
           python -m ports.verify_amoled_v1_bundle build/v1/app.zip
+      - name: Verify ES3C28P full game archive
+        run: |
+          python -m compileall -q ports/es3c28p.py ports/es3c28p_audio.py ports/es3c28p_launch.py ports/package_es3c28p_app.py ports/verify_es3c28p_bundle.py
+          mkdir -p build/es3c28p
+          python -m ports.package_es3c28p_app --output build/es3c28p/app.zip
+          python -m ports.verify_es3c28p_bundle build/es3c28p/app.zip
       - name: Check Cyrillic bitmap font and app tests
         run: python -m unittest discover -s tests -p 'test_*.py'
       - name: Run Zoo/Pip integration and regression tests
