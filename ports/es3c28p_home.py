@@ -132,6 +132,30 @@ class Home:
         self.page = "home"
         self.selected_pet = None
 
+    def _set_audio(self, enable):
+        if enable == self.audio_opt_in:
+            return
+        if enable:
+            try:
+                from ports.es3c28p_audio import make_audio
+                sound = make_audio(self.p.i2c)
+            except Exception as exc:
+                print("ES3C28P audio unavailable:", exc)
+                self.notice = "Аудио: ошибка"
+                self.page = "result"
+                return
+            old = self.p.som
+            self.p.som = sound
+            old.close()
+            self.p.capabilities["audio"] = True
+            self.audio_opt_in = True
+        else:
+            self.p.som.close()
+            from ports.es3c28p import SomDesligado
+            self.p.som = SomDesligado()
+            self.p.capabilities["audio"] = False
+            self.audio_opt_in = False
+
     def _wifi(self):
         import portal
         configure_wifi_portal(portal)
@@ -162,15 +186,10 @@ class Home:
                 self.notice = "Сначала вкл звук"
             else:
                 try:
-                    from ports.es3c28p_audio import make_audio
-                    sound = make_audio(self.p.i2c)
-                    try:
-                        sound.tocar("feliz")
-                        for _ in range(60):
-                            sound.atualizar()
-                            self.clock.sleep_ms(20)
-                    finally:
-                        sound.close()
+                    self.p.som.tocar("feliz")
+                    for _ in range(60):
+                        self.p.som.atualizar()
+                        self.clock.sleep_ms(20)
                     self.notice = "Тест запущен, проверь слух"
                 except Exception as e:
                     print("Audio diagnostic:", e)
@@ -238,7 +257,7 @@ class Home:
         elif p == "settings":
             i = hit_row(x,y,4,top=49,stride=42)
             if i == 0:
-                self.audio_opt_in=not self.audio_opt_in
+                self._set_audio(not self.audio_opt_in)
             elif i == 2:
                 self._wifi()
             elif i == 3:

@@ -63,6 +63,7 @@ def run_with_profile(profile, *, mode="pet", pet=None, allow_wifi=True):
         raise RuntimeError("Runtime board changed")
     if pet is not None and pet != game.cfg["personagem"]:
         game.trocar_pet(pet)
+    game.som = profile.som
     game.cfg["modo"]=mode
     if mode != "explore":
         game.cfg["casa"]=mode
