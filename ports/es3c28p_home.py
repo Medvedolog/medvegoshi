@@ -94,6 +94,7 @@ class Home:
         self.pet_idx = 0
         self.selected_pet = None
         self.selected_mode = "pet"
+        self.pip_native_opt_in = True  # Explicit button in Zoo, not legacy config default
         self.notice = ""
         self.audio_opt_in = False
         self.audio_error = None
@@ -132,7 +133,16 @@ class Home:
                 _text(self.fb, registry.NOMES.get(key, key), 20, 94, INK, 2)
                 _line(self.fb, "< Предыдущий", 156)
                 _line(self.fb, "> Следующий", 194)
-                _text(self.fb, "Коснись имени: играть", 12, 130, INK)
+                if key == "pip":
+                    _text(self.fb, "Коснись имени: играть", 12, 130, INK)
+                    # A separate explicit tap selects Pip's native C life
+                    # engine. It requires real time + an initialized RTC.
+                    self.fb.fill_rect(12, 228, 216, 23, ACCENT)
+                    _text(self.fb, "Пип C-ядро: " + (
+                        "ВКЛ" if self.pip_native_opt_in else "ВЫКЛ"),
+                        19, 229, INK)
+                else:
+                    _text(self.fb, "Коснись имени: играть", 12, 130, INK)
         elif p == "modes":
             for i, (mode, label) in enumerate(MODES):
                 _line(self.fb, label, 52 + i * 45, mode == self.selected_mode)
@@ -195,7 +205,9 @@ class Home:
         # 'Home' action keeps persistent slots, not a second copy of the game.
         es3c28p_launch.run_with_profile(
             self.p, mode=mode or self.selected_mode,
-            pet=self.selected_pet, allow_wifi=True)
+            pet=self.selected_pet, allow_wifi=True,
+            pip_native=(self.pip_native_opt_in
+                        if self.selected_pet == "pip" else None))
         # Shared game can toggle "Звук/Тихо". Reflect the actual audio
         # state when returning to the hardware home, not stale UI state.
         self.audio_opt_in = bool(getattr(self.p.som, "ligado", False))
@@ -348,7 +360,9 @@ class Home:
             from zoo import registry
             n=len(registry.ELENCO)
             if n:
-                if 156 <= y < 189:
+                if registry.ELENCO[self.pet_idx] == "pip" and 228 <= y < 252:
+                    self.pip_native_opt_in = not self.pip_native_opt_in
+                elif 156 <= y < 189:
                     self.pet_idx = (self.pet_idx - 1) % n
                 elif 194 <= y < 227:
                     self.pet_idx = (self.pet_idx + 1) % n

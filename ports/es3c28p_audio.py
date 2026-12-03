@@ -1,9 +1,15 @@
 """Optional ES3C28P sound: ES8311 + active-low FM8002E via common Pip PCM engine.
 The microphone path is NOT active, pending physical codec ADC bring-up.
 """
+import os
 from ports.amoled_v1_audio import (V1Audio, DEFAULT_VOLUME, MAX_VOLUME,
-                                   DAC_VOLUME, _TONE)
+                                   DAC_VOLUME, _TONE, _PIP, SAMPLE_RATE,
+                                   FRAMES, FRAME_BYTES)
+from ports.es3c28p_soundbank import (MELODIES, RAW_NAMES, VOICE_NAMES,
+                                     MAX_RAW_BYTES, raw_path)
 from ports.es3c28p import AUDIO
+
+_RAW, _SEQUENCE = 4, 5
 
 class NoCodec(RuntimeError):
     pass
@@ -48,12 +54,119 @@ def save_volume_step(step, path=VOLUME_PATH):
 # the untested AMOLED V1 code while bringing up this physical ES3C28P.
 class ES3Audio(V1Audio):
     def tocar(self, name):
-        if name == "diagnostico" and self.ligado:
-            # Audible sustained tone. Very short UI blips can sound like
-            # amplifier power-on transients rather than actual PCM output.
+        if not self.ligado or not isinstance(name, str):
+            return False
+        if name == "diagnostico":
+            # A physical speaker check, never replaced by a stored sample.
             self._pending = (_TONE, (880, 800))
             return True
+        if len(name) == 5 and name[:4] == "fala" and name[4] in "1234":
+            # Source fala1..4 RAW are absent (Pixabay download script only).
+            # Reuse native MIT C voice synthesis, not a nonexistent file.
+            if self.native_voice_available:
+                self._pending = (_PIP, VOICE_NAMES[int(name[4])-1])
+            else:
+                self._pending = (_SEQUENCE, ((640, 120), (900, 90),
+                                             (540, 160)))
+            return True
+        if name in RAW_NAMES:
+            # Defer all flash IO to atualizar(), not the touch handler.
+            self._pending = (_RAW, name)
+            return True
+        if name in MELODIES:
+            self._pending = (_SEQUENCE, MELODIES[name])
+            return True
         return super().tocar(name)
+
+    def _close_sample(self):
+        handle = getattr(self, "_sample_file", None)
+        self._sample_file = None
+        if handle is not None:
+            handle.close()
+
+    def _start(self, now):
+        if self._pending is None or self._pending[0] not in (_RAW, _SEQUENCE):
+            return super()._start(now)
+        self._close_sample()
+        kind, payload = self._pending
+        self._pending = None
+        self._kind = kind
+        if kind == _RAW:
+            path = raw_path(payload)
+            try:
+                size = os.stat(path)[6]
+                if not 0 < size <= MAX_RAW_BYTES or size % 4:
+                    raise ValueError("Invalid bundled PCM size")
+                self._sample_file = open(path, "rb")
+                self._raw_remaining = size
+                self._raw_buf = bytearray(FRAMES * 4)
+            except (OSError, ValueError):
+                # Missing or damaged asset: emit original multi-note melody,
+                # never reclassify it as successful PCM playback.
+                self._close_sample()
+                print("ES3C28P PCM fallback:", payload)
+                self._kind = _SEQUENCE
+                payload = MELODIES[payload]
+        if self._kind == _SEQUENCE:
+            self._sequence = payload
+            self._seq_index = 0
+            self._seq_active = False
+        # Identical zeroed primer and DMA/PA sequencing as the V1 driver.
+        for i in range(len(self._stereo)):
+            self._stereo[i] = 0
+        self._started = now
+        self._active = self._more = self._prime = True
+        self._offset, self._end = 0, len(self._stereo)
+
+    def _render(self):
+        if self._kind == _RAW:
+            n = min(self._raw_remaining, FRAMES * 4)
+            data = memoryview(self._raw_buf)[:n]
+            read = self._sample_file.readinto(data)
+            if read != n:
+                raise OSError("Truncated bundled PCM file")
+            out = self._stereo
+            # Original files: interleaved signed 16-bit L,R. I2S expects
+            # 32-bit L,R slots; left-shift samples by 16 without resampling.
+            for i in range(n // 4):
+                p, q = i * 4, i * FRAME_BYTES
+                out[q] = out[q+1] = out[q+4] = out[q+5] = 0
+                out[q+2], out[q+3] = data[p], data[p+1]
+                out[q+6], out[q+7] = data[p+2], data[p+3]
+            self._raw_remaining -= n
+            self._more = self._raw_remaining > 0
+            self._offset, self._end = 0, n * 2
+            if not self._more:
+                self._close_sample()
+            return
+        if self._kind == _SEQUENCE:
+            if not self._seq_active:
+                freq, ms = self._sequence[self._seq_index]
+                self._seq_freq = freq
+                self._freq = freq
+                self._tone_total = max(1, ms * SAMPLE_RATE // 1000)
+                self._tone_at = self._phase = 0
+                self._seq_active = True
+            # Reuse bounded nonblocking V1 tone PCM conversion.
+            self._kind = _TONE
+            try:
+                super()._render()
+            finally:
+                self._kind = _SEQUENCE
+            if not self._seq_freq:
+                # hw.py's freq=0 means actual *silence* between notes.
+                for i in range(self._end):
+                    self._stereo[i] = 0
+            if not self._more:
+                self._seq_index += 1
+                self._seq_active = False
+                self._more = self._seq_index < len(self._sequence)
+            return
+        return super()._render()
+
+    def close(self):
+        self._close_sample()
+        return super().close()
 
     def set_volume(self, value):
         """Change capped ES8311 DAC gain without toggling GPIO1 PA power."""

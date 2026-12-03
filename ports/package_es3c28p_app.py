@@ -6,10 +6,12 @@ import hashlib
 import os
 from pathlib import Path
 from ports import package_amoled_v1_app as v1
+from ports.es3c28p_soundbank import RAW_NAMES, MAX_RAW_BYTES
 
 EXTRA = ("ports/es3c28p.py", "ports/es3c28p_audio.py",
          "ports/es3c28p_launch.py", "ports/es3c28p_home.py",
-         "ports/es3c28p_games.py", "ports/es3c28p_typography.py")
+         "ports/es3c28p_games.py", "ports/es3c28p_typography.py",
+         "ports/es3c28p_soundbank.py")
 APP_FILES = tuple((src, "es3_game_app.py" if dst == "v1_game_app.py" else dst)
                   for src, dst in v1.APP_FILES) + tuple((p, p) for p in EXTRA)
 STATUS = ("MedveGoshi LCDWIKI ES3C28P 2.8 IPS - hardware display/touch confirmed; audio unverified.\n"
@@ -31,6 +33,23 @@ def package_app(source, output):
         if total > v1.MAX_PAYLOAD_BYTES:
             raise ValueError("Application exceeds size limit")
         contents[target] = data
+    # Bundle only reviewed CC0 Kenney originals. No recursive extraction,
+    # optional Pixabay downloads, or user-provided/non-redistributable audio.
+    for name in RAW_NAMES:
+        relative = "sons/" + name + ".raw"
+        path = v1._regular_file(source, relative)
+        size = path.stat().st_size
+        if not 0 < size <= MAX_RAW_BYTES or size % 4:
+            raise ValueError("Invalid bundled PCM asset: " + relative)
+        data = path.read_bytes()
+        if len(data) != size:
+            raise ValueError("PCM asset changed while packaging")
+        if relative in contents:
+            raise ValueError("Duplicate bundled audio path")
+        total += len(data)
+        if total > v1.MAX_PAYLOAD_BYTES:
+            raise ValueError("App plus audio exceeds bundle size limit")
+        contents[relative] = data
     contents[v1.STATUS_NAME] = STATUS.encode()
     contents[v1.SUMS_NAME] = "".join(
         hashlib.sha256(contents[name]).hexdigest() + "  " + name + "\n"

@@ -37,7 +37,8 @@ def run(*, enabled=False, audio=False):
         profile.close()
 
 
-def run_with_profile(profile, *, mode="pet", pet=None, allow_wifi=True):
+def run_with_profile(profile, *, mode="pet", pet=None, allow_wifi=True,
+                     pip_native=None):
     """Reuse the home menu's live hardware; no second driver instance.
     All pet switching goes through the original transactional Zoo handler.
     """
@@ -46,6 +47,8 @@ def run_with_profile(profile, *, mode="pet", pet=None, allow_wifi=True):
         raise RuntimeError("Only ES3C28P home can call this entry")
     if mode not in ("pet", "companion", "explore"):
         raise ValueError("Unknown game mode")
+    if pip_native is not None and type(pip_native) is not bool:
+        raise ValueError("Pip native choice must be explicit boolean")
     # Re-verify on every transition; selected pet/save data are not in index.
     import pip_native
     from ports.v1_bundle_guard import verify_files
@@ -63,6 +66,13 @@ def run_with_profile(profile, *, mode="pet", pet=None, allow_wifi=True):
         raise RuntimeError("Runtime board changed")
     if pet is not None and pet != game.cfg["personagem"]:
         game.trocar_pet(pet)
+    # Selecting Pip in Zoo is now an explicit opt-in. Native Care runs
+    # only in real-time mode with a valid epoch (main.pip_em_uso guards it);
+    # never overwrite a native sidecar or auto-enable other pets.
+    if game.cfg["personagem"] == "pip" and pip_native is not None:
+        game.cfg["pip_native"] = pip_native
+        if pip_native and mode == "pet":
+            game.cfg["hora"] = "real"
     game.som = profile.som
     # ES3C28P audio source of truth is the hardware home toggle. Do not
     # revive an old game config where sound was muted on an earlier build.
