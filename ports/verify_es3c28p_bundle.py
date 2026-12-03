@@ -6,16 +6,22 @@ import tempfile
 import zipfile
 from pathlib import Path
 from ports.package_es3c28p_app import APP_FILES
+from ports.es3c28p_soundbank import RAW_NAMES, MAX_RAW_BYTES
 from ports.package_amoled_v1_app import STATUS_NAME, SUMS_NAME, MAX_FILE_BYTES
 from ports.v1_bundle_guard import verify_files
 
 def verify_archive(path, mpy_cross=None):
-    expected = {target for _, target in APP_FILES} | {STATUS_NAME, SUMS_NAME}
+    audio = {"sons/" + name + ".raw" for name in RAW_NAMES}
+    expected = {target for _, target in APP_FILES} | audio | {STATUS_NAME, SUMS_NAME}
     with zipfile.ZipFile(path) as archive:
         infos = archive.infolist()
         if (len(infos) != len(expected) or
                 {i.filename for i in infos} != expected or
-                any(i.file_size > MAX_FILE_BYTES for i in infos)):
+                any(i.file_size > MAX_FILE_BYTES or
+                    (i.filename in audio and
+                     (i.file_size == 0 or i.file_size > MAX_RAW_BYTES or
+                      i.file_size % 4))
+                    for i in infos)):
             raise ValueError("Invalid archive membership or sizes")
         index = archive.read(SUMS_NAME)
         digest = hashlib.sha256(index).hexdigest()
