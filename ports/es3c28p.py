@@ -53,7 +53,8 @@ class Tela:
         self.bl.duty_u16(max(0, min(100, int(percent)))*65535//100)
     def mostrar(self):
         self.cmd(0x2A, b"\x00\x00\x00\xef")
-        self.cmd(0x2B, bytes((0, Y0, 1, Y0+H-1)))
+        y_end = Y0 + H - 1
+        self.cmd(0x2B, bytes((Y0 >> 8, Y0 & 255, y_end >> 8, y_end & 255)))
         self.cs.value(0)
         try:
             self.dc.value(0)

@@ -16,6 +16,17 @@ class I2C:
         return self.raw
 
 class Tests(unittest.TestCase):
+    def test_spi_window_encodes_last_row_as_two_bytes(self):
+        panel = object.__new__(b.Tela)
+        seen = []
+        panel.cmd = lambda op, data=b"": seen.append((op, data))
+        panel.cs = type("Pin", (), {"value": lambda self, v: None})()
+        panel.dc = type("Pin", (), {"value": lambda self, v: None})()
+        panel.spi = type("SPI", (), {"write": lambda self, data: None})()
+        panel.buf = bytearray(b"01234567")
+        panel.mostrar()
+        self.assertIn((0x2B, b"\\x00\\x12\\x01\\x2d"), seen)
+
     def test_viewport(self):
         self.assertEqual((b.W,b.H,b.Y0),(240,284,18))
         self.assertEqual(b.to_game(239,301),(239,283))
