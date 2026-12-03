@@ -25,7 +25,7 @@ class Tests(unittest.TestCase):
         panel.spi = type("SPI", (), {"write": lambda self, data: None})()
         panel.buf = bytearray(b"01234567")
         panel.mostrar()
-        self.assertIn((0x2B, b"\\x00\\x12\\x01\\x2d"), seen)
+        self.assertIn((0x2B, b"\x00\x12\x01\x2d"), seen)
 
     def test_viewport(self):
         self.assertEqual((b.W,b.H,b.Y0),(240,284,18))
