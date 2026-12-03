@@ -1716,9 +1716,11 @@ def pressionar(x, y, agora):
             local_y = y + d.MENU_FUNDO - int(menu_borda)
             hit = d.menu_toque(x, local_y, cfg['hora'], menu_conf,
                                 runtime_clock_write, globals().get('runtime_profile_id') == 'ips-28-es3c28p')
-            if hit and hit[0] == 'fechar':
-                menu_arrasta = True                   # arrastar a alca para cima
+            if hit and hit[0] == 'fechar' and globals().get('runtime_profile_id') != 'ips-28-es3c28p':
+                menu_arrasta = True  # legacy IPS swipe handle
             elif hit:
+                # The ES3C28P "В игру" button is an immediate action, not
+                # a drag handle. No second tap or release is required.
                 acao_menu(x, local_y, hit)
         return
     if time.ticks_diff(agora, ultimo_toque) < 250:
