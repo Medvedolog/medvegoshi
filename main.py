@@ -1589,10 +1589,13 @@ def desenhar_sobreposicoes(agora):
     aviso_visivel = sis_txt and time.ticks_diff(sis_ate, agora) > 0
     if menu_borda >= 1:
         menu_text = getattr(tela, 'menu_text', None)
-        d.menu(int(menu_borda), cfg['modo'], cfg['personagem'], cfg['hora'], cfg['vel'],
-               relogio_txt(hora_real()), cfg['som'], menu_pend, menu_conf, legenda_vida(), fase_vida(),
-               rede.situacao() if runtime_allow_wifi else 0, runtime_clock_write,
-               globals().get('runtime_profile_id') == 'ips-28-es3c28p', menu_text)
+        args = (int(menu_borda), cfg['modo'], cfg['personagem'], cfg['hora'], cfg['vel'],
+                relogio_txt(hora_real()), cfg['som'], menu_pend, menu_conf, legenda_vida(), fase_vida(),
+                rede.situacao() if runtime_allow_wifi else 0, runtime_clock_write, menu_text)
+        if globals().get('runtime_profile_id') == 'ips-28-es3c28p':
+            d.menu(*args, home_enabled=True)
+        else:
+            d.menu(*args)
     else:
         d.alca()
     # Show save/switch results above the settings panel, not behind it.
