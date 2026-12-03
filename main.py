@@ -207,8 +207,10 @@ def fator_tempo():
 
 def hora_de_silencio():
     """No silent-night assumption when ES3C28P has no synchronized RTC."""
-    if globals().get('runtime_profile_id') == 'ips-28-es3c28p' and not relogio.epoch():
-        return False  # simulated 12:00 is not a real wall clock
+    if globals().get('runtime_profile_id') == 'ips-28-es3c28p':
+        # ES3C28P is a hardware bring-up device with an explicit sound
+        # toggle. Do not silently disable the loudspeaker after NTP.
+        return False
     t = relogio.ler()
     if t is None:
         # V1 cannot prove that it is daytime when the read-only RTC is lost.
