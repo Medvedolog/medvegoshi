@@ -11,7 +11,7 @@ class FakeFrame:
 
 class Profile:
     def __init__(self):
-        self.tela=type("Screen",(),{"fb":FakeFrame()})()
+        self.tela=type("Screen",(),{"fb":FakeFrame(),"osd_enabled":True})()
 
 class HomeTests(unittest.TestCase):
     def test_menu_matches_main_palette_and_noto_font(self):
@@ -85,6 +85,36 @@ class HomeTests(unittest.TestCase):
         self.assertEqual(launches,["explore"])
         h.choose(15,252)
         self.assertEqual(h.page,"home")
+    def test_osd_toggle_in_settings(self):
+        p = Profile()
+        h = home.Home(p)
+        h.page = "settings"
+        h.choose(15, 49+4*42)
+        self.assertFalse(p.tela.osd_enabled)
+        h.choose(15, 49+4*42)
+        self.assertTrue(p.tela.osd_enabled)
+
+    def test_pet_swipe_not_confused_with_tap(self):
+        from zoo import registry
+        h = home.Home(Profile())
+        h.page = "pets"
+        old = h.pet_idx
+        h.choose_gesture((190, 100), (100, 103))
+        self.assertEqual(h.pet_idx, (old+1)%len(registry.ELENCO))
+        h.choose_gesture((100, 100), (190, 103))
+        self.assertEqual(h.pet_idx, old)
+        h.page = "home"
+        h.choose_gesture((30, 60), (30, 130))
+        self.assertEqual(h.page, "home")  # long drag is not a tap
+
+    def test_touch_diagnostic_opens(self):
+        h = home.Home(Profile())
+        h.page = "tests"
+        h._test(1)
+        self.assertEqual(h.page, "test_touch")
+        h.choose(15, 252)
+        self.assertEqual(h.page, "tests")
+
     def test_brand(self):
         portal=type("P",(),{})()
         home.configure_wifi_portal(portal)

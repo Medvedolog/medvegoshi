@@ -97,6 +97,9 @@ class Home:
         self.audio_error = None
         self.press = False
         self.down = None
+        self.last_touched = None
+        self.touch_point = None
+        self.touch_redraw_ms = self.clock.ticks_ms() if hasattr(self.clock, "ticks_ms") else 0
 
     def _title(self, title):
         fb = self.fb
@@ -140,12 +143,23 @@ class Home:
         elif p == "settings":
             for i, label in enumerate(("Звук: "+("вкл" if self.audio_opt_in else "выкл"),
                                        "Часы: "+("сеть" if self.p.relogio.epoch() else "условно"),
-                                       "Wi-Fi: настройки", "Сведения о плате")):
+                                       "Wi-Fi: настройки", "Сведения о плате",
+                                       "OSD FPS: "+("вкл" if self.p.tela.osd_enabled else "выкл"))):
                 _line(self.fb, label, 49+i*42)
         elif p == "info":
             for i, label in enumerate(("ES3C28P (допущение)", "ILI9341 240x320",
                                        "ESP32-S3", "Не тестировано")):
                 _text(self.fb, label, 16, 54+i*27, INK)
+        elif p == "test_touch":
+            _text(self.fb, "Сенсор: веди палец", 12, 52, INK)
+            _text(self.fb, "Проверь левый и правый край", 12, 85, INK)
+            if self.touch_point is not None:
+                x, y = self.touch_point
+                _text(self.fb, "X=%d  Y=%d" % (x, y), 12, 128, INK)
+                self.fb.line(max(0, x-10), y, min(239, x+10), y, RED)
+                self.fb.line(x, max(0, y-10), x, min(283, y+10), RED)
+            else:
+                _text(self.fb, "Коснись экрана", 12, 128, INK)
         elif p == "result":
             _text(self.fb, self.notice[:26], 12, 87, INK)
         elif p == "test_screen":
@@ -214,7 +228,9 @@ class Home:
             self.page = "test_screen"
             return
         if row == 1:
-            self.notice = "Сенсор работает: нажато"
+            self.page = "test_touch"
+            self.touch_point = None
+            return
         elif row == 2:
             self.notice = "Своб RAM: %s" % gc.mem_free()
         elif row == 3:
@@ -260,7 +276,7 @@ class Home:
     def choose(self, x, y):
         p = self.page
         if p != "home" and y >= 252:
-            self.page = "home" if p in ("pets","modes","games","tests","settings") else "tests" if p in ("result","test_screen") else "settings"
+            self.page = "home" if p in ("pets","modes","games","tests","settings") else "tests" if p in ("result","test_screen","test_touch") else "settings"
             return
         if p == "home":
             i = hit_row(x,y,len(HOME))
@@ -306,13 +322,34 @@ class Home:
             if i is not None:
                 self._test(i)
         elif p == "settings":
-            i = hit_row(x,y,4,top=49,stride=42)
+            i = hit_row(x,y,5,top=49,stride=42)
             if i == 0:
                 self._set_audio(not self.audio_opt_in)
             elif i == 2:
                 self._wifi()
             elif i == 3:
                 self.page="info"
+            elif i == 4:
+                self.p.tela.osd_enabled = not self.p.tela.osd_enabled
+
+    def choose_gesture(self, down, last):
+        """On the Zoo page a horizontal swipe changes animals.
+
+        A dragged contact on other pages must not accidentally activate the
+        button at its initial position.
+        """
+        if down is None or last is None:
+            return
+        dx, dy = last[0] - down[0], last[1] - down[1]
+        if self.page == "pets" and abs(dx) >= 38 and abs(dx) > abs(dy):
+            from zoo import registry
+            if registry.ELENCO:
+                step = 1 if dx < 0 else -1
+                self.pet_idx = (self.pet_idx + step) % len(registry.ELENCO)
+            return
+        if abs(dx) + abs(dy) > 30:
+            return
+        self.choose(*down)
 
     def run(self):
         # The user has confirmed an external speaker is connected.
@@ -331,19 +368,26 @@ class Home:
                     self._set_audio(False)
                     self.draw()
             touched = self.p.toque.ler()
-            # Debounce: one action per touch, no long hold repeats.
+            # FT6336G misses a few I2C samples during motion. The HAL now
+            # preserves the last contact briefly so a drag is not split into
+            # phantom taps. Act only on a stable release.
             if touched is not None:
                 if not self.press:
-                    self.down=touched
-                    self.press=True
-                    last=self.clock.ticks_ms()
+                    self.down = touched
+                    self.press = True
+                self.last_touched = touched
+                if self.page == "test_touch":
+                    now = self.clock.ticks_ms()
+                    if self.clock.ticks_diff(now, self.touch_redraw_ms) >= 100:
+                        self.touch_point = touched
+                        self.touch_redraw_ms = now
+                        self.draw()
             elif self.press:
-                self.press=False
-                if self.down is not None:
-                    self.choose(*self.down)
-                self.down=None
+                self.press = False
+                self.choose_gesture(self.down, self.last_touched)
+                self.down = self.last_touched = None
                 self.draw()
-            self.clock.sleep_ms(25)
+            self.clock.sleep_ms(20)
 
 
 def run():
