@@ -57,7 +57,7 @@ class HomeTests(unittest.TestCase):
         pins = audio.remap(Machine).Pin
         self.assertEqual(pins(9).number, 5)
         self.assertEqual(pins(45).number, 7)
-        self.assertEqual(pins(8).number, 6)
+        self.assertEqual(pins(8).number, 8)
         amplifier = pins(46, Pin.OUT, value=0)
         self.assertEqual(amplifier.pin.number, 1)
         self.assertEqual(amplifier.pin.value(), 1)

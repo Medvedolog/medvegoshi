@@ -129,9 +129,12 @@ def remap(machine):
             def __new__(cls, number, mode=None, value=None):
                 if number == 46:
                     return InvertedPA(machine.Pin(1, machine.Pin.OUT, value=1))
-                # V1: BCLK9 / WS45 / DAC-DOUT8; ES3C28P: BCLK5 /
-                # WS7 / DAC-DIN6. GPIO8 is *microphone* data from ES8311.
-                number = {9: 5, 45: 7, 8: 6}.get(number, number)
+                # ES3C28P BruceDevices speaker_bus = BCLK5 / WS7 /
+                # TX-DOUT8 / MCLK4; mic_bus = BCLK5 / RX-DIN6 / WS7.
+                # Earlier GPIO8->GPIO6 remap wrongly drove the codec's ADC
+                # output pin, resulting in PA clicks but no audible PCM.
+                # V1's TX pin is already 8, so only change BCLK and WS.
+                number = {9: 5, 45: 7}.get(number, number)
                 if mode is None:
                     return machine.Pin(number)
                 return machine.Pin(number, mode, value=value)
