@@ -60,6 +60,24 @@ class Tests(unittest.TestCase):
         self.assertEqual(text._safe("🐻"), "?")
         self.assertEqual(font.draw("", 0, 0, 0xffff), True)
 
+    def test_speaker_pin_direction_and_bounded_gain(self):
+        self.assertEqual(audio.VOLUME_REGS[-1], audio.MAX_VOLUME)
+        self.assertEqual(audio.load_volume_step("/nonexistent/es3-volume-test"), 3)
+        self.assertFalse(audio.save_volume_step(7))
+        self.assertFalse(audio.save_volume_step(-1))
+        snd = object.__new__(audio.ES3Audio)
+        bus = Codec()
+        snd._bus = bus
+        snd._volume = audio.VOLUME_REGS[2]
+        snd._closed = False
+        snd._enabled = True
+        snd._pending = None
+        self.assertTrue(snd.tocar("diagnostico"))
+        self.assertEqual(snd._pending, (audio._TONE, (880, 800)))
+        snd.set_volume(audio.VOLUME_REGS[3])
+        self.assertEqual(bus.regs[0x32], audio.VOLUME_REGS[3])
+        self.assertEqual(snd._volume, audio.VOLUME_REGS[3])
+
     def test_es8311_sample_rate_registers_match_16k_bclk_table(self):
         bus = Codec()
         snd = object.__new__(audio.ES3Audio)

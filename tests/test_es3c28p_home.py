@@ -66,6 +66,32 @@ class HomeTests(unittest.TestCase):
         amplifier.value(0)
         self.assertEqual(amplifier.pin.value(), 1)
 
+    def test_volume_touch_controls_and_live_es8311_gain(self):
+        p = Profile()
+        h = home.Home(p)
+        h.page = "settings"
+        h.volume_step = 3
+        h.audio_opt_in = True
+        calls, saved = [], []
+        class Sound:
+            def set_volume(self, value): calls.append(value)
+        p.som = Sound()
+        old_save = home.save_volume_step
+        home.save_volume_step = lambda step: saved.append(step) or True
+        try:
+            h.choose(200, 93)
+            self.assertEqual(h.volume_step, 4)
+            self.assertEqual(calls, [home.VOLUME_REGS[-1]])
+            h.choose(125, 93)
+            self.assertEqual(h.volume_step, 3)
+            self.assertEqual(calls[-1], home.VOLUME_REGS[3])
+            self.assertEqual(saved, [4, 3])
+            # Middle of row is merely a label, not a second action.
+            h.choose(168, 93)
+            self.assertEqual(len(calls), 2)
+        finally:
+            home.save_volume_step = old_save
+
     def test_supported_pages(self):
         self.assertEqual(len(home.HOME),6)
         self.assertIn("Wi-Fi",home.HOME)
