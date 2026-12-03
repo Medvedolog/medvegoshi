@@ -27,6 +27,7 @@ class Tests(unittest.TestCase):
         panel._osd_buf = bytearray(b"ABCD")
         panel._bottom = bytes(4)
         panel._render_osd = lambda: None
+        panel._clock = FakeClock()
         writes = []
         panel.spi.write = lambda data: writes.append(bytes(data))
         panel.mostrar()
@@ -48,6 +49,37 @@ class Tests(unittest.TestCase):
         panel.set_inversion(False)
         self.assertEqual(sent, [0x21, 0x20])
 
+    def test_background_reuse_and_invalidation(self):
+        clock = FakeClock()
+        panel = object.__new__(b.Tela)
+        panel._clock = clock
+        panel.buf = bytearray(240 * 284 * 2)
+        panel._background_buf = bytearray(240 * 284 * 2)
+        panel._background_fb = object()
+        panel._background_stamp = None
+        panel._background_phase = None
+        panel._background_ground = None
+        class Drawing:
+            fb = None
+            sky_count = ground_count = 0
+            def usar(self, fb): self.fb = fb
+            def ceu(self, ph, h, now, w):
+                self.sky_count += 1
+                panel._background_buf[0] = self.sky_count
+            def chao(self, ph, now): self.ground_count += 1
+        d = Drawing()
+        phase = {}
+        panel.fb = object()
+        panel.draw_cached_background(d, phase, 12, 0, None)
+        self.assertEqual((d.sky_count, d.ground_count, panel.buf[0]), (1, 1, 1))
+        self.assertIs(d.fb, panel.fb)
+        panel.draw_cached_background(d, phase, 12, 200, None)
+        self.assertEqual((d.sky_count, d.ground_count), (1, 1))
+        panel.draw_cached_background(d, phase, 12, 401, None)
+        self.assertEqual(d.sky_count, 2)
+        panel.draw_cached_background(d, phase, 12, 402, None, with_ground=False)
+        self.assertEqual((d.sky_count, d.ground_count), (3, 2))
+
     def test_full_panel_bands(self):
         self.assertEqual(b.OSD_H, 18)
         self.assertEqual(b.PANEL_H, 320)
@@ -65,6 +97,8 @@ class Tests(unittest.TestCase):
         panel._frame_started = 0
         panel._frame_count = 0
         panel.fps_x10 = 0
+        panel.draw_ms = 43
+        panel.tx_ms = 30
         panel.touch_hz = 0
         panel._touch_reads = 30
         panel.cpu_mhz = 240
@@ -75,9 +109,8 @@ class Tests(unittest.TestCase):
             panel._render_osd()
         self.assertGreater(panel.fps_x10, 190)
         self.assertLess(panel.fps_x10, 230)
-        self.assertIn("CPU 240MHz", panel._osd_fb.labels[0])
-        self.assertIn("SPI 40MHz", panel._osd_fb.labels[1])
-        self.assertIn("TP 30Hz", panel._osd_fb.labels[1])
+        self.assertIn("C240 S40 T30", panel._osd_fb.labels[0])
+        self.assertIn("DRAW 43ms TX 30ms", panel._osd_fb.labels[1])
         panel.osd_enabled = False
         panel._render_osd()
         self.assertEqual(panel._osd_fb.labels, [])

@@ -1355,7 +1355,11 @@ def desenhar_jogo(agora):
     modo = cfg['modo']
     hora = hora_atual()
     ph = d.fase_de(hora)
-    d.ceu(ph, hora, agora, wx_agora)
+    fast_bg = getattr(tela, 'draw_cached_background', None)
+    if fast_bg is not None:
+        fast_bg(d, ph, hora, agora, wx_agora, with_ground=modo != 'explore')
+    else:
+        d.ceu(ph, hora, agora, wx_agora)
     vida = fase_vida()
     if ph['estrelas'] and cfg.get('estrelas'):
         d.estrelas_antigas(len(cfg['estrelas']) - (1 if vida == 'estrela' else 0), agora)
@@ -1366,7 +1370,8 @@ def desenhar_jogo(agora):
         if wx_agora:
             d.tempo(wx_agora, agora, H)
         return
-    d.chao(ph, agora)
+    if fast_bg is None:
+        d.chao(ph, agora)
     da = time.ticks_diff(agora, anim_ini)
     if anim and da > 2200:
         anim = ''
@@ -1899,7 +1904,13 @@ def passo(agora, dt):
     try:
         d.usar_texto_jogo(put, tela.scene_metrics)
         try:
-            desenhar_jogo(agora)
+            # When the ES3C28P settings sheet fully covers the scene, avoid
+            # drawing the entire animated world only to paint over it.
+            if (runtime_profile_id == 'ips-28-es3c28p' and
+                    menu_borda >= d.MENU_FUNDO - 0.5):
+                d.rect(0, 0, d.W, d.H, d.TRAY)
+            else:
+                desenhar_jogo(agora)
         finally:
             d.usar_texto_jogo()
         tela.scene_cover(int(menu_borda) if menu_borda >= 1 else 0)
@@ -1930,6 +1941,8 @@ def principal():
             dt = time.ticks_diff(agora, anterior)
             anterior = agora
             passo(agora, dt)
+            if runtime_profile_id == 'ips-28-es3c28p':
+                tela.draw_ms = time.ticks_diff(time.ticks_ms(), agora)
             tela.mostrar()
             if time.ticks_diff(agora, ultimo_gc) > 1000:     # limpar a memoria a cada quadro custava caro
                 ultimo_gc = agora

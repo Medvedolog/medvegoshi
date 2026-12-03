@@ -10,6 +10,7 @@ PANEL_H = 320
 SPI_HZ = 40_000_000
 OSD_H = Y0
 TOUCH_GAP_MS = 70  # preserve an active contact across brief FT6336 I2C dropouts
+BACKGROUND_CACHE_MS = 400  # redraw animated sky at 2.5 Hz, pet at full frame rate
 LCD_PINS = (12, 11, 10, 46, 45)  # CLK MOSI CS DC BL
 TOUCH = 0x38
 AUDIO = 0x18
@@ -33,6 +34,14 @@ class Tela:
         self.bl = machine.PWM(Pin(45), freq=2000, duty_u16=0)
         self.buf = bytearray(W*H*2)
         self.fb = framebuf.FrameBuffer(self.buf, W, H, framebuf.RGB565)
+        # Reusable 136 KiB static scene in PSRAM-capable MicroPython heap.
+        # Full-resolution copy is in C, unlike a per-primitive Python redraw.
+        self._background_buf = bytearray(W*H*2)
+        self._background_fb = framebuf.FrameBuffer(
+            self._background_buf, W, H, framebuf.RGB565)
+        self._background_stamp = None
+        self._background_phase = None
+        self._background_ground = None
         from ports.es3c28p_typography import Typography
         self.typography = Typography(self.fb)
         self.menu_text = self.typography.draw
@@ -53,6 +62,8 @@ class Tela:
         self._frame_count = 0
         self.fps_x10 = 0
         self.touch_hz = 0
+        self.draw_ms = 0
+        self.tx_ms = 0
         self._touch_reads = 0
         self.mirror_x = False
         try:
@@ -96,6 +107,30 @@ class Tela:
 
     def brilho(self, percent):
         self.bl.duty_u16(max(0, min(100, int(percent)))*65535//100)
+    def draw_cached_background(self, drawing, phase, hour, now, weather,
+                               with_ground=True):
+        """Game-only cached scene with a bounded 400ms sky animation cadence.
+
+        Cache invalidates on phase change or switch into/out of exploration.
+        Caller guarantees the active framebuffer is the main game fb.
+        Dynamic animals/animations are never cached.
+        """
+        if (self._background_stamp is None or
+                self._clock.ticks_diff(now, self._background_stamp) >= BACKGROUND_CACHE_MS or
+                phase is not self._background_phase or
+                with_ground != self._background_ground):
+            drawing.usar(self._background_fb)
+            try:
+                drawing.ceu(phase, hour, now, weather)
+                if with_ground:
+                    drawing.chao(phase, now)
+            finally:
+                drawing.usar(self.fb)
+            self._background_stamp = now
+            self._background_phase = phase
+            self._background_ground = with_ground
+        self.buf[:] = self._background_buf
+
     def _render_osd(self):
         """Actual completed frame submissions per second (not LCD scan rate).
 
@@ -117,15 +152,18 @@ class Tela:
             fps = min(self.fps_x10, 9999)
             # Tiny ASCII debug font is deliberately separate from the Noto
             # Sans Bold game/menu typography. Black/white avoid RGB/BGR drift.
-            fb.text("FPS %d.%d  CPU %dMHz" % (fps // 10, fps % 10, self.cpu_mhz),
+            # Keep each line under 30 monospace characters at 240px.
+            fb.text("F%d.%d C%d S%d T%d" % (fps // 10, fps % 10,
+                    self.cpu_mhz, SPI_HZ // 1000000, self.touch_hz),
                     2, 0, 0xFFFF)
-            fb.text("SPI %dMHz TP %dHz" % (SPI_HZ // 1000000, self.touch_hz),
+            fb.text("DRAW %dms TX %dms" % (self.draw_ms, self.tx_ms),
                     2, 9, 0xFFFF)
 
     def mostrar(self):
         # ILI9341 RAMWR must cover all 320 rows. Previous code wrote just the
         # 284px logical viewport, leaving ghosts in the physical top/bottom.
         self._render_osd()
+        tx_start = self._clock.ticks_ms()
         self.cmd(0x2A, b"\x00\x00\x00\xef")
         self.cmd(0x2B, b"\x00\x00\x01\x3f")
         self.cs.value(0)
@@ -141,6 +179,7 @@ class Tela:
                     self.spi.write(view[i:i + 4096])
         finally:
             self.cs.value(1)
+            self.tx_ms = self._clock.ticks_diff(self._clock.ticks_ms(), tx_start)
 
 class Toque:
     def __init__(self, i2c, machine, clock=time):
