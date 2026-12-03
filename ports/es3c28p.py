@@ -36,9 +36,10 @@ class Tela:
         # Hardware feedback: the previous 0x08 reflected every label horizontally.
         # MX corrects portrait X direction; keep the board's BGR panel bit.
         self.cmd(0x36, b"\x48")
-        # This specific panel showed negative-looking greens/cyans with INVON.
-        # Start with normal polarity; expose the inversion command for calibration.
-        self.cmd(0x20)
+        # LCDWIKI ILI9341V IPS vendor sequence requires INVON (0x21).
+        # The observed cyan/magenta UI was caused by wrong framebuffer byte
+        # order, not evidence that the panel needs inversion disabled.
+        self.cmd(0x21)
         self.cmd(0x13)
         self.cmd(0x29)
         sleep_ms(clock, 30)

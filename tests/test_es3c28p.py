@@ -31,8 +31,8 @@ class Tests(unittest.TestCase):
         import inspect
         init = inspect.getsource(b.Tela.__init__)
         self.assertIn('self.cmd(0x36, b"\\x48")', init)
-        self.assertIn('self.cmd(0x20)', init)
-        self.assertNotIn('self.cmd(0x21)', init)
+        self.assertIn('self.cmd(0x21)', init)
+        self.assertNotIn('self.cmd(0x20)', init)
 
     def test_runtime_inversion_control(self):
         panel = object.__new__(b.Tela)
