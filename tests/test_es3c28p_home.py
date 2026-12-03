@@ -28,7 +28,7 @@ class HomeTests(unittest.TestCase):
         h.choose(15,41)
         self.assertEqual(h.page,"modes")
         launches=[]
-        h._launch=lambda mode: launches.append(mode)
+        h._launch=lambda mode=None: launches.append(mode or h.selected_mode)
         h.choose(16,52+45*2)
         self.assertEqual(launches,["explore"])
         h.choose(15,252)
