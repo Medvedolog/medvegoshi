@@ -1836,6 +1836,125 @@ def alca():
     rrect(106, 3, 28, 4, 2, CREME)
 
 
+def _menu_es3(borda, modo, id, hora_modo, vel, relogio, som_ligado,
+              pendente, confirma, legenda, wifi, menu_text):
+    """Fixed 240x272 layout for ES3C28P, not shared with IPS/AMOLED.
+
+    The old sheet painted three procedural animals on *every* animation
+    frame, overlapping 14px buttons with a 15px font. Names replace
+    expensive previews. All touch rectangles match _menu_es3_toque().
+    """
+    o = borda - MENU_FUNDO
+
+    def label(s, x, y, color=CREME, esc=1):
+        if menu_text is None or not menu_text(s, ri(x), ri(y), C(color), esc):
+            texto(s, x, y, color, esc)
+
+    def center(s, x, y, w, h, color=CREME, large=False):
+        sz = 2 if large else 1
+        # The port's compact Noto is 15px high. Its layout should not
+        # expand to 16px just because a button is 24-30px high.
+        baseline = y + (h - (16 if large else 15)) // 2
+        if menu_text is None or not menu_text(
+                s, ri(x), ri(baseline), C(color), sz,
+                (ri(x), ri(baseline), ri(w), 0)):
+            texto(s, x + max(2, (w - len(s) * 8 * sz)//2),
+                  baseline, color, sz)
+
+    def button(s, x, y, w, h, active=False, fill=TRAY_BTN):
+        rrect(x, o+y, w, h, 5, ACC if active else fill)
+        center(s, x, o+y, w, h, INK if active else CREME)
+
+    rect(0, o, W, MENU_FUNDO, TRAY)
+    center('Настройки', 8, o+3, 137, 27, BRANCO, large=True)
+    button('В игру', 153, 4, 77, 26, False, ACC)
+
+    label('Режим', 13, o+29)
+    for i, (mid, name) in enumerate(MODOS):
+        button(name, 12 + i*73, 47, 68, 28, modo == mid)
+
+    label('Питомец', 13, o+78)
+    button('<', 12, 96, 42, 33)
+    show = pendente or id
+    name = NOMES.get(show, show)
+    button(name, 59, 96, 122, 33, bool(pendente))
+    button('>', 186, 96, 42, 33)
+
+    if confirma:
+        rrect(8, o+138, 224, 97, 7, TRAY_BTN)
+        center('Сменить друга?' if confirma == 'trocar'
+               else 'Сбросить прогресс?', 12, o+143, 216, 28)
+        center('Прогресс сохранится' if confirma == 'trocar'
+               else 'У этого друга новое яйцо', 12, o+171, 216, 20, ACC)
+        button('Да', 19, 199, 98, 29, True)
+        button('Отмена', 124, 199, 97, 29)
+    else:
+        label('Время', 13, o+132)
+        button('Обычное', 12, 151, 103, 27, hora_modo == 'real')
+        button('Быстрое', 125, 151, 103, 27, hora_modo == 'sim')
+        if hora_modo == 'sim':
+            for i, speed in enumerate((1, 2, 3)):
+                button('%dx' % speed, 18 + i*74, 185, 66, 23, vel == speed)
+        else:
+            center('Сейчас ' + relogio, 14, o+183, 212, 24)
+        button('Звук' if som_ligado else 'Тихо', 10, 213, 67, 23, som_ligado)
+        button('Wi-Fi', 86, 213, 67, 23)
+        button('Сброс', 162, 213, 68, 23)
+
+    button('Домой', 9, 241, 88, 29)
+    button('В игру', 104, 241, 126, 29, True)
+    if borda < H:
+        hl(0, borda, W, (24, 18, 26))
+
+
+def _menu_es3_toque(x, y, hora_modo, confirma=None):
+    """Fixed-layout ES3C28P touch mapping; all coordinates are local."""
+    if not (0 <= x < W and 0 <= y < MENU_FUNDO):
+        return None
+    if 4 <= y < 31 and 153 <= x < 231:
+        return ('fechar', None)
+    if 241 <= y < 271:
+        if 9 <= x < 98:
+            return ('home', None)
+        if 104 <= x < 231:
+            return ('fechar', None)
+    if 47 <= y < 76:
+        for i, (mid, _) in enumerate(MODOS):
+            if 12+i*73 <= x < 80+i*73:
+                return ('modo', mid)
+    if 96 <= y < 130:
+        if 12 <= x < 55:
+            return ('personagem', -1)
+        if 59 <= x < 182:
+            return ('cartao', None)
+        if 186 <= x < 229:
+            return ('personagem', 1)
+    if confirma:
+        if 199 <= y < 229:
+            if 19 <= x < 118:
+                return ('sim', None)
+            if 124 <= x < 222:
+                return ('nao', None)
+        return None
+    if 151 <= y < 179:
+        if 12 <= x < 116:
+            return ('hora', 'real')
+        if 125 <= x < 229:
+            return ('hora', 'sim')
+    if hora_modo == 'sim' and 185 <= y < 209:
+        for i in range(3):
+            if 18+i*74 <= x < 84+i*74:
+                return ('vel', i+1)
+    if 213 <= y < 237:
+        if 10 <= x < 78:
+            return ('som', None)
+        if 86 <= x < 154:
+            return ('wifi', None)
+        if 162 <= x < 231:
+            return ('zerar', None)
+    return None
+
+
 def menu(borda, modo, id, hora_modo, vel, relogio, som_ligado, pendente=None, confirma=None,
          legenda='', fase='adulto', wifi=1, clock_write=True, menu_text=None,
          home_enabled=False):
@@ -1846,6 +1965,9 @@ def menu(borda, modo, id, hora_modo, vel, relogio, som_ligado, pendente=None, co
     menu_text draws native settings labels on every animation frame when set.
     It receives logical coordinates, RGB565, and an optional alignment box.
     """
+    if home_enabled:
+        return _menu_es3(borda, modo, id, hora_modo, vel, relogio, som_ligado,
+                         pendente, confirma, legenda, wifi, menu_text)
     escrever, central, segmento = texto, centro, _seg
     if menu_text is not None:
         def escrever(s, x, y, c, esc=1):
@@ -1936,6 +2058,8 @@ def menu(borda, modo, id, hora_modo, vel, relogio, som_ligado, pendente=None, co
 
 def menu_toque(x, y, hora_modo, confirma=None, clock_write=True, home_enabled=False):
     """Hit boxes in the coordinate system of the fully open settings panel."""
+    if home_enabled:
+        return _menu_es3_toque(x, y, hora_modo, confirma)
     if not (0 <= x < W and 0 <= y < MENU_FUNDO):
         return None
     if y < 26 and 194 <= x < 224:

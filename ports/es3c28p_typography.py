@@ -23,9 +23,6 @@ def _draw_small(fb, s, x, y, color):
     """Project approved Noto spans without introducing a second font."""
     advances, offsets, spans = font._BODY_WIDTHS, font._BODY_OFFSETS, font._BODY_SPANS
     xq = 0
-    native = font._unwire(color)
-    last_bg = -1
-    shade1 = shade2 = 0
     for ch in s:
         i = font._glyph(ch)
         q = i * 2
@@ -42,17 +39,10 @@ def _draw_small(fb, s, x, y, color):
             if x1 <= x0:
                 x1 = x0 + 1
             alpha = (hi >> 1) & 3
-            if alpha == 3:
+            # Keep compact labels crisp and fast: 1-bit threshold at
+            # 50% coverage, no framebuffer pixel reads or AA blending.
+            if alpha >= 2:
                 fb.fill_rect(x0, y + yy, x1 - x0, 1, color)
-            else:
-                for xx in range(x0, x1):
-                    bg = fb.pixel(xx, y + yy)
-                    if bg is not None:
-                        if bg != last_bg:
-                            last_bg = bg
-                            shade1 = font._blend(native, bg, 1)
-                            shade2 = font._blend(native, bg, 2)
-                        fb.pixel(xx, y + yy, shade1 if alpha == 1 else shade2)
             at += 2
         xq += advances[i]
 

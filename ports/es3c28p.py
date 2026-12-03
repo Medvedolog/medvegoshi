@@ -42,6 +42,9 @@ class Tela:
         self._background_stamp = None
         self._background_phase = None
         self._background_ground = None
+        self._menu_backdrop_active = False
+        self._menu_idle_key = None
+        self._menu_idle_at = 0
         from ports.es3c28p_typography import Typography
         self.typography = Typography(self.fb)
         self.menu_text = self.typography.draw
@@ -130,6 +133,45 @@ class Tela:
             self._background_phase = phase
             self._background_ground = with_ground
         self.buf[:] = self._background_buf
+
+    def draw_game_menu_backdrop(self, open_pixels):
+        """Freeze game *visually* when sliding settings over it.
+
+        Reuse the preallocated background buffer, not a third 136KB
+        allocation. Simulation and touch still run. Once the sheet closes,
+        invalidate the landscape cache because it held a scene snapshot.
+        """
+        if not self._menu_backdrop_active:
+            self._background_buf[:] = self.buf
+            self._menu_backdrop_active = True
+            self._background_stamp = None
+        if open_pixels >= 272:
+            self.fb.fill(0)
+        else:
+            self.buf[:] = self._background_buf
+
+    def release_game_menu_backdrop(self):
+        if self._menu_backdrop_active:
+            self._menu_backdrop_active = False
+            self._background_stamp = None
+        self._menu_idle_key = None
+
+    def game_menu_frame_needed(self, open_pixels, target, dragging,
+                               now, key):
+        """Throttle *unchanged* fully open menus to one refresh per second.
+
+        Does not throttle touch polling or life simulation. Every action
+        changing the visible menu key forces an immediate redraw.
+        """
+        if (open_pixels < 272 or target != 272 or dragging):
+            self._menu_idle_key = None
+            return True
+        if (key != self._menu_idle_key or
+                self._clock.ticks_diff(now, self._menu_idle_at) >= 1000):
+            self._menu_idle_key = key
+            self._menu_idle_at = now
+            return True
+        return False
 
     def _render_osd(self):
         """Actual completed frame submissions per second (not LCD scan rate).

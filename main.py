@@ -1677,6 +1677,12 @@ def acao_menu(x, y, hit=None):
         if not pip_salvar():
             sistema('Пип: ошибка сохранения')
             return
+        # A reused game module must reopen at the *game*, not with a
+        # stale full-screen drawer still covering its framebuffer.
+        global menu_borda, menu_arrasta
+        menu_borda, menu_arrasta = 0.0, False
+        fechar_menu()
+        tela.release_game_menu_backdrop()
         from ports.es3c28p_launch import BackToHome
         raise BackToHome()
     elif k == 'wifi':
@@ -1894,6 +1900,17 @@ def passo(agora, dt):
             pet['epoch'] = epoch
         pip_salvar()
         salvar(arquivo_pet(cfg['personagem']), pet)
+    # Frozen ES3C28P settings have no animation to render. Their
+    # state is still simulated and touch-polled at the normal cadence.
+    if runtime_profile_id == 'ips-28-es3c28p' and menu_borda >= 1:
+        key = (cfg['modo'], cfg['personagem'], cfg['hora'], cfg['vel'],
+               cfg['som'], menu_pend, menu_conf, legenda_vida(),
+               fase_vida(), relogio_txt(hora_real()), sis_txt,
+               bool(sis_txt and time.ticks_diff(sis_ate, agora) > 0),
+               rede.situacao() if runtime_allow_wifi else 0)
+        if not tela.game_menu_frame_needed(
+                int(menu_borda), int(menu_alvo), menu_arrasta, agora, key):
+            return False
     put = getattr(tela, 'scene_text', None)
     if put is None:
         desenhar_jogo(agora)  # IPS and V1 diagnostic 1:1 retain original geometry
@@ -1907,12 +1924,14 @@ def passo(agora, dt):
     try:
         d.usar_texto_jogo(put, tela.scene_metrics)
         try:
-            # When the ES3C28P settings sheet fully covers the scene, avoid
-            # drawing the entire animated world only to paint over it.
+            # A sliding ES3C28P sheet reuses the previously completed game
+            # frame; no procedural pets or sky are redrawn underneath it.
             if (runtime_profile_id == 'ips-28-es3c28p' and
-                    menu_borda >= d.MENU_FUNDO - 0.5):
-                d.rect(0, 0, d.W, d.H, d.TRAY)
+                    menu_borda >= 1):
+                tela.draw_game_menu_backdrop(int(menu_borda))
             else:
+                if runtime_profile_id == 'ips-28-es3c28p':
+                    tela.release_game_menu_backdrop()
                 desenhar_jogo(agora)
         finally:
             d.usar_texto_jogo()
@@ -1943,10 +1962,11 @@ def principal():
                 reancorar, anterior = False, agora
             dt = time.ticks_diff(agora, anterior)
             anterior = agora
-            passo(agora, dt)
-            if runtime_profile_id == 'ips-28-es3c28p':
-                tela.draw_ms = time.ticks_diff(time.ticks_ms(), agora)
-            tela.mostrar()
+            rendered = passo(agora, dt)
+            if rendered is not False:
+                if runtime_profile_id == 'ips-28-es3c28p':
+                    tela.draw_ms = time.ticks_diff(time.ticks_ms(), agora)
+                tela.mostrar()
             if time.ticks_diff(agora, ultimo_gc) > 1000:     # limpar a memoria a cada quadro custava caro
                 ultimo_gc = agora
                 gc.collect()
