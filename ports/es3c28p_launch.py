@@ -35,3 +35,44 @@ def run(*, enabled=False, audio=False):
         return game.principal()
     finally:
         profile.close()
+
+
+def run_with_profile(profile, *, mode="pet", pet=None, allow_wifi=True):
+    """Reuse the home menu's live hardware; no second driver instance.
+    All pet switching goes through the original transactional Zoo handler.
+    """
+    import sys
+    if profile.profile_id != "ips-28-es3c28p":
+        raise RuntimeError("Only ES3C28P home can call this entry")
+    if mode not in ("pet", "companion", "explore"):
+        raise ValueError("Unknown game mode")
+    # Re-verify on every transition; selected pet/save data are not in index.
+    import pip_native
+    from ports.v1_bundle_guard import verify_files
+    verify_files(getattr(pip_native,"APP_INDEX_SHA256",None),
+                 required_entry=APP_NAME + ".py")
+    if APP_NAME in sys.modules:
+        game=sys.modules[APP_NAME]
+    else:
+        runtime_handoff.stage(profile, bool(allow_wifi))
+        try:
+            game=__import__(APP_NAME)
+        finally:
+            runtime_handoff.clear()
+    if getattr(game,"runtime_profile_id",None)!=profile.profile_id:
+        raise RuntimeError("Runtime board changed")
+    if pet is not None and pet != game.cfg["personagem"]:
+        game.trocar_pet(pet)
+    game.cfg["modo"]=mode
+    if mode != "explore":
+        game.cfg["casa"]=mode
+    if not game.salvar("config.json",game.cfg):
+        raise RuntimeError("Cannot save game selection")
+    try:
+        return game.principal()
+    except BackToHome:
+        return None
+
+
+class BackToHome(Exception):
+    """Explicit touch Home action from shared game settings."""

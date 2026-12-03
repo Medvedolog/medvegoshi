@@ -1809,7 +1809,8 @@ def alca():
 
 
 def menu(borda, modo, id, hora_modo, vel, relogio, som_ligado, pendente=None, confirma=None,
-         legenda='', fase='adulto', wifi=1, clock_write=True, menu_text=None):
+         legenda='', fase='adulto', wifi=1, clock_write=True, menu_text=None,
+         home_enabled=False):
     """Painel de ajustes com a borda de baixo em y = borda (0 a 272).
     pendente = personagem escolhido nas setas e ainda nao confirmado;
     confirma = 'trocar' ou 'zerar' mostra a acao no lugar da hora;
@@ -1897,12 +1898,15 @@ def menu(borda, modo, id, hora_modo, vel, relogio, som_ligado, pendente=None, co
             central('Сейчас ' + relogio, o + 240, CREME)
         segmento(16, o + 248, 52, 18, 'Сброс', False)
         segmento(172, o + 248, 52, 18, 'Звук' if som_ligado else 'Тихо', som_ligado)
-    rrect(100, o + 256, 40, 4, 2, CREME)
+    if home_enabled:
+        segmento(80, o + 248, 80, 18, 'Домой', False)
+    else:
+        rrect(100, o + 256, 40, 4, 2, CREME)
     if borda < H:
         hl(0, borda, W, (24, 18, 26))
 
 
-def menu_toque(x, y, hora_modo, confirma=None, clock_write=True):
+def menu_toque(x, y, hora_modo, confirma=None, clock_write=True, home_enabled=False):
     """Hit boxes in the coordinate system of the fully open settings panel."""
     if not (0 <= x < W and 0 <= y < MENU_FUNDO):
         return None
@@ -1922,7 +1926,9 @@ def menu_toque(x, y, hora_modo, confirma=None, clock_write=True):
         if x > 158:
             return ('personagem', 1)
         return ('cartao', None)
-    if 250 <= y < MENU_FUNDO and 92 <= x < 148:
+    if home_enabled and 248 <= y < 266 and 80 <= x < 160:
+        return ('home', None)
+    if not home_enabled and 250 <= y < MENU_FUNDO and 92 <= x < 148:
         return ('fechar', None)
     if confirma:
         if 206 <= y < 234:

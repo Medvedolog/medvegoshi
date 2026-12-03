@@ -1122,7 +1122,7 @@ def abrir_wifi():
     if not runtime_allow_wifi:
         sistema('Радио выкл.', 3000)
         return
-    if not runtime_clock_write:
+    if not runtime_clock_write and runtime_profile_id != 'ips-28-es3c28p':
         # The existing open provisioning AP targets the stock IPS boot path
         # and calls machine.reset() on save. V1 is not an autoboot app.
         sistema('Wi-Fi: через ПК', 3000)
@@ -1588,7 +1588,8 @@ def desenhar_sobreposicoes(agora):
         menu_text = getattr(tela, 'menu_text', None)
         d.menu(int(menu_borda), cfg['modo'], cfg['personagem'], cfg['hora'], cfg['vel'],
                relogio_txt(hora_real()), cfg['som'], menu_pend, menu_conf, legenda_vida(), fase_vida(),
-               rede.situacao() if runtime_allow_wifi else 0, runtime_clock_write, menu_text)
+               rede.situacao() if runtime_allow_wifi else 0, runtime_clock_write, menu_text,
+               runtime_profile_id == 'ips-28-es3c28p')
     else:
         d.alca()
     # Show save/switch results above the settings panel, not behind it.
@@ -1607,7 +1608,8 @@ def fechar_menu():
 
 def acao_menu(x, y, hit=None):
     global menu_pend, menu_conf
-    r = hit or d.menu_toque(x, y, cfg['hora'], menu_conf, runtime_clock_write)
+    r = hit or d.menu_toque(x, y, cfg['hora'], menu_conf, runtime_clock_write,
+                            runtime_profile_id == 'ips-28-es3c28p')
     if not r:
         return
     k, v = r
@@ -1650,6 +1652,15 @@ def acao_menu(x, y, hit=None):
     elif k == 'vel' and v != cfg['vel']:
         iniciar_sim(hora_atual())
         cfg['vel'] = v
+    elif k == 'home' and runtime_profile_id == 'ips-28-es3c28p':
+        if not salvar('config.json', cfg) or not salvar(arquivo_pet(cfg['personagem']), pet):
+            sistema('Ошибка сохранения')
+            return
+        if not pip_salvar():
+            sistema('Пип: ошибка сохранения')
+            return
+        from ports.es3c28p_launch import BackToHome
+        raise BackToHome()
     elif k == 'wifi':
         fechar_menu()
         abrir_wifi()
@@ -1679,7 +1690,8 @@ def pressionar(x, y, agora):
         # coordinate system to where the controls are on this frame.
         if y < int(menu_borda):
             local_y = y + d.MENU_FUNDO - int(menu_borda)
-            hit = d.menu_toque(x, local_y, cfg['hora'], menu_conf, runtime_clock_write)
+            hit = d.menu_toque(x, local_y, cfg['hora'], menu_conf,
+                                runtime_clock_write, runtime_profile_id == 'ips-28-es3c28p')
             if hit and hit[0] == 'fechar':
                 menu_arrasta = True                   # arrastar a alca para cima
             elif hit:
