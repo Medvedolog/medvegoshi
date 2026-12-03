@@ -86,6 +86,7 @@ else:
     d.usar(tela.fb)
 if runtime_profile_id == 'ips-28-es3c28p':
     d.usar_fonte_porta(tela.typography)
+    d.usar_escala_porta(1.5)
 gc.collect()
 
 
@@ -206,7 +207,7 @@ def fator_tempo():
 
 def hora_de_silencio():
     """No silent-night assumption when ES3C28P has no synchronized RTC."""
-    if runtime_profile_id == 'ips-28-es3c28p' and not relogio.epoch():
+    if globals().get('runtime_profile_id') == 'ips-28-es3c28p' and not relogio.epoch():
         return False  # simulated 12:00 is not a real wall clock
     t = relogio.ler()
     if t is None:

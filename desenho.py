@@ -15,6 +15,16 @@ CHAR_SCALE = 0.74
 _fb = None
 _put_game_text = _measure_game_text = None
 _port_typography = None
+_port_pet_scale = 1.0
+
+
+def usar_escala_porta(multiplier=1.0):
+    """Game animals only, never menu thumbnails or non-ES3C28P boards."""
+    global _port_pet_scale
+    if not 1.0 <= multiplier <= 1.5:
+        raise ValueError("pet scale outside supported range")
+    _port_pet_scale = float(multiplier)
+
 
 
 def usar_fonte_porta(typography=None):
@@ -225,8 +235,9 @@ _fbm = framebuf.FrameBuffer(_mono, 32 * 8, 8, framebuf.MONO_HLSB)
 def texto(s, x, y, c, esc=1):
     """Port-specific proportional text, or legacy IPS 8x8 fallback."""
     x, y = ri(x), ri(y)
-    if _port_typography is not None:
-        _port_typography.draw(s, x, y, C(c), esc)
+    typography = globals().get('_port_typography')
+    if typography is not None:
+        typography.draw(s, x, y, C(c), esc)
         return
     if not any(ord(ch) > 127 for ch in s):
         if esc == 1:
@@ -273,8 +284,9 @@ def texto_jogo(s, x, y, c, esc=1, box=None):
 
 
 def centro(s, y, c, esc=1):
-    if _port_typography is not None:
-        texto(s, (W - _port_typography.measure(s, esc)) / 2, y, c, esc)
+    typography = globals().get('_port_typography')
+    if typography is not None:
+        texto(s, (W - typography.measure(s, esc)) / 2, y, c, esc)
     else:
         texto(s, (W - len(s) * 8 * esc) / 2, y, c, esc)
 
@@ -1192,9 +1204,10 @@ def personagem(id, cx, pe, olhos='normal', boca='sorriso', doente=False, contorn
                fase='adulto', racha=False, grama=(46, 176, 96), pip_state=None, motion=None):
     """Desenha e devolve (centro da cabeca, topo, meia largura)."""
     if fase == 'ovo':
-        return ovo(cx, pe, racha, grama, contorno)
+        return ovo(cx, pe, racha, grama, contorno,
+                   s=s * globals().get('_port_pet_scale', 1.0))
     if not cru:
-        s *= CHAR_SCALE
+        s *= CHAR_SCALE * globals().get('_port_pet_scale', 1.0)
     if fase == 'filhote':
         s *= 0.62
     global olhos_ult

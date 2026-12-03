@@ -4,6 +4,8 @@ Factory image loads this module from main.py. Wi-Fi setup is explicit.
 import gc
 import time
 from ports import v1_menu_font as ui_font
+from ports.es3c28p_audio import (VOLUME_REGS, DEFAULT_VOLUME_STEP,
+                                load_volume_step, save_volume_step)
 
 
 def _rgb(r, g, b):
@@ -95,6 +97,7 @@ class Home:
         self.notice = ""
         self.audio_opt_in = False
         self.audio_error = None
+        self.volume_step = load_volume_step()
         self.press = False
         self.down = None
         self.last_touched = None
@@ -142,10 +145,18 @@ class Home:
                 _line(self.fb, label, 41 + i * 30, height=29)
         elif p == "settings":
             for i, label in enumerate(("Звук: "+("вкл" if self.audio_opt_in else "выкл"),
-                                       "Часы: "+("сеть" if self.p.relogio.epoch() else "условно"),
-                                       "Wi-Fi: настройки", "Сведения о плате",
+                                       "Громкость", "Wi-Fi: настройки",
+                                       "Сведения о плате",
                                        "OSD FPS: "+("вкл" if self.p.tela.osd_enabled else "выкл"))):
                 _line(self.fb, label, 49+i*42)
+            # Volume occupies its own row with two large touch targets.
+            # No extra rows: the back button remains unobstructed.
+            self.fb.fill_rect(118, 93, 30, 28, ACCENT)
+            _text(self.fb, "-", 128, 97, INK)
+            _text(self.fb, "%d%%" % ((self.volume_step+1)*20),
+                  151, 97, CREAM)
+            self.fb.fill_rect(192, 93, 30, 28, ACCENT)
+            _text(self.fb, "+", 200, 97, INK)
         elif p == "info":
             for i, label in enumerate(("LCDWIKI ES3C28P", "ILI9341 240x320",
                                        "ESP32-S3 16MB/8MB", "Тач: подтверждён")):
@@ -195,7 +206,8 @@ class Home:
         if enable:
             try:
                 from ports.es3c28p_audio import make_audio
-                sound = make_audio(self.p.i2c)
+                sound = make_audio(self.p.i2c,
+                                   volume=VOLUME_REGS[self.volume_step])
             except Exception as exc:
                 self.audio_error = type(exc).__name__ + ": " + str(exc)
                 print("ES3C28P speaker setup failed:", self.audio_error)
@@ -216,6 +228,25 @@ class Home:
         self.p.capabilities["audio"] = False
         self.audio_opt_in = False
         return False
+
+    def _change_volume(self, delta):
+        """Touch adjustment applies immediately, even while the game is paused."""
+        index = max(0, min(len(VOLUME_REGS)-1, self.volume_step + delta))
+        if index == self.volume_step:
+            return
+        if self.audio_opt_in:
+            try:
+                self.p.som.set_volume(VOLUME_REGS[index])
+            except Exception as exc:
+                self.audio_error = type(exc).__name__ + ": " + str(exc)
+                print("ES3C28P volume update failed:", self.audio_error)
+                self._set_audio(False)
+                self.page = "result"
+                self.notice = "Громкость: ошибка"
+                return
+        self.volume_step = index
+        if not save_volume_step(index):
+            print("ES3C28P: volume changed but not saved")
 
     def _wifi(self):
         import portal
@@ -256,23 +287,21 @@ class Home:
                 self.notice = "Звук: " + ("ошибка, см. USB" if self.audio_error else "выключен")
             else:
                 try:
-                    # Three audible cues, allowing the amp to settle between
-                    # clips. Playback is nonblocking and requires atualizar().
-                    for name in ("feliz", "piu", "feliz"):
-                        if not self.p.som.tocar(name):
-                            raise RuntimeError("ES8311 rejected test tone")
-                        for _ in range(45):
-                            self.p.som.atualizar()
-                            if not self.p.som.available:
-                                raise RuntimeError(getattr(self.p.som, "last_error", None)
-                                                   or "I2S stream closed")
-                            self.clock.sleep_ms(20)
-                    # A queued tone is NOT proof that I2S DMA accepted it.
-                    # If playback is still busy after 900 ms, the driver is
-                    # stalled even if .available stayed True.
+                    # A sustained 800ms 880Hz signal distinguishes usable
+                    # PCM output from a brief PA on/off click. Bounded timeout.
+                    if not self.p.som.tocar("diagnostico"):
+                        raise RuntimeError("ES8311 rejected diagnostic tone")
+                    for _ in range(90):  # up to 1.8 sec (warmup + 800ms + drain)
+                        self.p.som.atualizar()
+                        if not self.p.som.available:
+                            raise RuntimeError(getattr(self.p.som, "last_error", None)
+                                               or "I2S stream closed")
+                        if not self.p.som.busy:
+                            break
+                        self.clock.sleep_ms(20)
                     if self.p.som.busy:
                         raise RuntimeError("I2S DMA stalled / no playback progress")
-                    self.notice = "3 сигнала: I2S OK"
+                    self.notice = "Тон 880 Гц: I2S OK"
                 except Exception as exc:
                     self.audio_error = type(exc).__name__ + ": " + str(exc)
                     print("ES3C28P speaker diagnostic:", self.audio_error)
@@ -349,6 +378,11 @@ class Home:
             i = hit_row(x,y,5,top=49,stride=42)
             if i == 0:
                 self._set_audio(not self.audio_opt_in)
+            elif i == 1:
+                if x < 150:
+                    self._change_volume(-1)
+                elif x >= 190:
+                    self._change_volume(1)
             elif i == 2:
                 self._wifi()
             elif i == 3:
