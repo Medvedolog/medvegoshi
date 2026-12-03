@@ -27,6 +27,45 @@ class HomeTests(unittest.TestCase):
         self.assertTrue(font.supports("Диагностика"))
         self.assertGreater(font.height(), 8)
 
+    def test_audio_is_enabled_by_default_at_boot(self):
+        p = Profile()
+        h = home.Home(p)
+        calls = []
+        h._set_audio = lambda enabled, **kwargs: calls.append((enabled, kwargs))
+        class StopAfterInit(Exception):
+            pass
+        def stop():
+            raise StopAfterInit()
+        h.draw = stop
+        with self.assertRaises(StopAfterInit):
+            h.run()
+        self.assertEqual(calls, [(True, {"show_error": False})])
+
+    def test_es3c28p_audio_gpio_and_active_low_amplifier(self):
+        from ports import es3c28p_audio as audio
+        class Pin:
+            OUT = 1
+            def __init__(self, number, mode=None, value=None):
+                self.number, self.level = number, value
+            def value(self, level=None):
+                if level is not None:
+                    self.level = level
+                return self.level
+        class Machine:
+            I2S = object()
+        Machine.Pin = Pin
+        pins = audio.remap(Machine).Pin
+        self.assertEqual(pins(9).number, 5)
+        self.assertEqual(pins(45).number, 7)
+        self.assertEqual(pins(8).number, 6)
+        amplifier = pins(46, Pin.OUT, value=0)
+        self.assertEqual(amplifier.pin.number, 1)
+        self.assertEqual(amplifier.pin.value(), 1)
+        amplifier.value(1)
+        self.assertEqual(amplifier.pin.value(), 0)
+        amplifier.value(0)
+        self.assertEqual(amplifier.pin.value(), 1)
+
     def test_supported_pages(self):
         self.assertEqual(len(home.HOME),6)
         self.assertIn("Wi-Fi",home.HOME)

@@ -94,6 +94,7 @@ class Home:
         self.selected_mode = "pet"
         self.notice = ""
         self.audio_opt_in = False
+        self.audio_error = None
         self.press = False
         self.down = None
 
@@ -114,6 +115,8 @@ class Home:
         if p == "home":
             for i, label in enumerate(HOME):
                 _line(self.fb, label, 41 + i * 35)
+            if self.audio_error:
+                _text(self.fb, "Аудио: ошибка", 14, 255, RED)
         elif p == "pets":
             ids = registry.ELENCO
             if ids:
@@ -165,29 +168,34 @@ class Home:
         self.page = "home"
         self.selected_pet = None
 
-    def _set_audio(self, enable):
+    def _set_audio(self, enable, *, show_error=True):
+        """Default-on speaker, never fail device boot if codec/I2S is absent."""
         if enable == self.audio_opt_in:
-            return
+            return self.audio_opt_in
         if enable:
             try:
                 from ports.es3c28p_audio import make_audio
                 sound = make_audio(self.p.i2c)
             except Exception as exc:
-                print("ES3C28P audio unavailable:", exc)
-                self.notice = "Аудио: ошибка"
-                self.page = "result"
-                return
+                self.audio_error = type(exc).__name__ + ": " + str(exc)
+                print("ES3C28P speaker setup failed:", self.audio_error)
+                if show_error:
+                    self.notice = "Аудио: ошибка, см. USB"
+                    self.page = "result"
+                return False
             old = self.p.som
             self.p.som = sound
             old.close()
             self.p.capabilities["audio"] = True
             self.audio_opt_in = True
-        else:
-            self.p.som.close()
-            from ports.es3c28p import SomDesligado
-            self.p.som = SomDesligado()
-            self.p.capabilities["audio"] = False
-            self.audio_opt_in = False
+            self.audio_error = None
+            return True
+        self.p.som.close()
+        from ports.es3c28p import SomDesligado
+        self.p.som = SomDesligado()
+        self.p.capabilities["audio"] = False
+        self.audio_opt_in = False
+        return False
 
     def _wifi(self):
         import portal
@@ -216,17 +224,27 @@ class Home:
                 self.notice = "Питание: нет данных"
         elif row == 4:
             if not self.audio_opt_in:
-                self.notice = "Сначала вкл звук"
+                self.notice = "Звук: " + ("ошибка, см. USB" if self.audio_error else "выключен")
             else:
                 try:
-                    self.p.som.tocar("feliz")
-                    for _ in range(60):
-                        self.p.som.atualizar()
-                        self.clock.sleep_ms(20)
-                    self.notice = "Тест запущен, проверь слух"
-                except Exception as e:
-                    print("Audio diagnostic:", e)
-                    self.notice = "Звук: ошибка"
+                    # Three audible cues, allowing the amp to settle between
+                    # clips. Playback is nonblocking and requires atualizar().
+                    for name in ("feliz", "piu", "feliz"):
+                        if not self.p.som.tocar(name):
+                            raise RuntimeError("ES8311 rejected test tone")
+                        for _ in range(45):
+                            self.p.som.atualizar()
+                            if not self.p.som.available:
+                                raise RuntimeError(getattr(self.p.som, "last_error", None)
+                                                   or "I2S stream closed")
+                            self.clock.sleep_ms(20)
+                    self.notice = "3 сигнала отправлены"
+                except Exception as exc:
+                    self.audio_error = type(exc).__name__ + ": " + str(exc)
+                    print("ES3C28P speaker diagnostic:", self.audio_error)
+                    self.notice = "Звук: ошибка, см. USB"
+                    if not self.p.som.available:
+                        self._set_audio(False)
         elif row == 5:
             self.notice = "Микрофон: пока Н/Д"
         elif row == 6:
@@ -297,9 +315,21 @@ class Home:
                 self.page="info"
 
     def run(self):
+        # The user has confirmed an external speaker is connected.
+        # ES8311 + I2S initialises once at boot; the game reuses this profile.
+        # Fail-open for UI, fail-closed for the amplifier on audio errors.
+        self._set_audio(True, show_error=False)
+        if self.audio_opt_in:
+            self.p.som.tocar("feliz")  # one short audible boot confirmation
         self.draw()
-        last = self.clock.ticks_ms()
         while True:
+            if self.audio_opt_in:
+                self.p.som.atualizar()
+                if not self.p.som.available:
+                    self.audio_error = getattr(self.p.som, "last_error", None) or "I2S closed"
+                    print("ES3C28P speaker failed:", self.audio_error)
+                    self._set_audio(False)
+                    self.draw()
             touched = self.p.toque.ler()
             # Debounce: one action per touch, no long hold repeats.
             if touched is not None:

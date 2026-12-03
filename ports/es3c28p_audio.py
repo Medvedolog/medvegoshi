@@ -21,7 +21,9 @@ def remap(machine):
             def __new__(cls, number, mode=None, value=None):
                 if number == 46:
                     return InvertedPA(machine.Pin(1, machine.Pin.OUT, value=1))
-                number = {9: 5, 45: 7}.get(number, number)
+                # V1: BCLK9 / WS45 / DAC-DOUT8; ES3C28P: BCLK5 /
+                # WS7 / DAC-DIN6. GPIO8 is *microphone* data from ES8311.
+                number = {9: 5, 45: 7, 8: 6}.get(number, number)
                 if mode is None:
                     return machine.Pin(number)
                 return machine.Pin(number, mode, value=value)
