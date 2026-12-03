@@ -267,7 +267,12 @@ class Home:
                                 raise RuntimeError(getattr(self.p.som, "last_error", None)
                                                    or "I2S stream closed")
                             self.clock.sleep_ms(20)
-                    self.notice = "3 сигнала отправлены"
+                    # A queued tone is NOT proof that I2S DMA accepted it.
+                    # If playback is still busy after 900 ms, the driver is
+                    # stalled even if .available stayed True.
+                    if self.p.som.busy:
+                        raise RuntimeError("I2S DMA stalled / no playback progress")
+                    self.notice = "3 сигнала: I2S OK"
                 except Exception as exc:
                     self.audio_error = type(exc).__name__ + ": " + str(exc)
                     print("ES3C28P speaker diagnostic:", self.audio_error)
