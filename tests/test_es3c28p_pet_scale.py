@@ -23,7 +23,7 @@ class ScaleTests(unittest.TestCase):
         env = {
             "__name__": "es3_scale_test",
             "_port_pet_scale": 1.0, "CHAR_SCALE": 0.74, "_T": None,
-            "_fb": object(),
+            "_fb": object(), "W": 240, "H": 284,
             "ELENCO": ("capi",), "zoo_sprites": Sprites(), "zoo_registry": object(),
             "olhos_ult": [], "_FUNCS": {"capi": artist}, "OL": lambda x: x,
             "_animal_plugin": None, "ovo": lambda *args, **kwargs: kwargs.get("s", 1.0),
