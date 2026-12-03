@@ -24,15 +24,14 @@ def run(*, enabled=False, audio=False):
         from ports.es3c28p_audio import make_audio
         audio_factory = make_audio
     profile = create_profile(enabled=True, audio_factory=audio_factory)
-    runtime_handoff.stage(profile, False)  # no radio or NTP on the test stand
     try:
-        game = __import__(APP_NAME)
-    finally:
-        runtime_handoff.clear()
-    if getattr(game, "runtime_profile_id", None) != "ips-28-es3c28p":
-        profile.close()
-        raise RuntimeError("Wrong game runtime profile")
-    try:
+        runtime_handoff.stage(profile, False)  # no radio or NTP on the test stand
+        try:
+            game = __import__(APP_NAME)
+        finally:
+            runtime_handoff.clear()
+        if getattr(game, "runtime_profile_id", None) != "ips-28-es3c28p":
+            raise RuntimeError("Wrong game runtime profile")
         return game.principal()
     finally:
         profile.close()

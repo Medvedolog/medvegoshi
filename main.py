@@ -1893,7 +1893,7 @@ def principal():
     global reancorar
     if relogio.ler() is None:
         if not runtime_clock_write:
-            raise RuntimeError('Board clock stopped or unreadable; refusing game loop')
+            raise RuntimeError('AMOLED V1 RTC stopped or unreadable; refusing game loop')
         relogio.acertar(2026, 1, 1, 12, 0, 0)
     try:
         if runtime_allow_wifi:
