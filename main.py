@@ -1136,6 +1136,9 @@ def abrir_wifi():
     som.tocar('feliz')
     try:
         import portal
+        if runtime_profile_id == 'ips-28-es3c28p':
+            from ports.es3c28p_home import configure_wifi_portal
+            configure_wifi_portal(portal)
         if cfg.get('offline'):
             trocar_offline()                             # configurar o Wi-Fi tira do offline
         rede.desligar_wifi()

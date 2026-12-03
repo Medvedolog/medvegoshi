@@ -1,39 +1,77 @@
-# MedveGoshi on LCDWIKI ES3C28P, experimental
+# MedveGoshi: ES3C28P 2.8 IPS — единая заводская прошивка
 
-Board assumed as ES3C28P by user instruction; no identity preflight.
-This does not constitute a hardware test. SPI ILI9341V 240x320;
-legacy viewport 240x284 centered at Y=18. Touch FT6336G at I2C 0x38.
-No independent RTC or IMU: virtual time runs after a cold boot with
-epoch()=0 until the ESP32 internal clock is valid; no fake motion events.
+Плата принимается за ES3C28P по решению владельца без отдельного ID-теста.
+Это **аппаратно непроверенный эксперимент** (не релиз), только для
+ESP32-S3 с предполагаемыми 16MiB Flash / 8MiB Octal PSRAM.
+Оригинальные IPS 1.83 и AMOLED V1 остаются отдельными профилями.
 
-Wiring: LCD SCK12 MOSI11 CS10 DC46 BL45; I2C SCL15 SDA16;
-touch RST18 IRQ17. ES8311 0x18: I2S BCLK5 WS7 speaker DOUT8,
-microphone DIN6, MCLK4; amplifier enable GPIO1 active low.
-SDMMC CLK38 CMD40 D0=39 D1=41 D2=48 D3=47.
-WS2812 GPIO42; battery ADC GPIO9 with x2 divider; BOOT GPIO0.
-GPIO45/46 are strapping pins, never touched before ESP32 boot.
+## Что увидит пользователь после загрузки
 
-Build: GitHub Actions build-es3c28p.yml; output native
-MicroPython with pip_native and a matching full game ZIP. The archive
-uses es3_game_app.py rather than main.py and contains no boot.py.
-This is NOT a one-click flasher. Back up the factory flash first.
+**Русское сенсорное главное меню**, а не REPL:
+1. Играть — «Забота», «Сам», «Гуляшки» (общий main.py).
+2. Питомцы — все доступные персонажи реестра Zoo; переключение
+   через транзакционный switch_pet, отдельные сохранения.
+3. Игры — прогулка и две небольшие оригинальные мини-игры
+   «Лови звёзды» и «Ловкие лапы».
+4. Wi-Fi — открытый портал для настройки с телефона, SSID MedveGoshi.
+5. Диагностика — RGB, сенсор, RAM, батарея (напряжение),
+   экспериментальный звук, SDMMC только чтение; микрофон Н/Д.
+6. Настройки — управление опциональным звуковым тестом, сведения о плате.
 
-Once manually flashed and the paired app sources are staged, use REPL:
+В игре сверху свайпом открывается меню персонажей и игровых режимов.
+На ES3C28P в нижней части настроек добавлен пункт «Домой» для
+возврата в главное меню без перезагрузки и потери сохранений.
 
-    from ports.es3c28p_launch import run
-    run(enabled=True)
+**Отсутствуют:** аппаратный IMU и внешний RTC. Часы после сброса
+симулируются, пока системное время ESP32 не установлено. Микрофонный
+АЦП пока не готов к использованию в игре; тест показывает Н/Д, а не
+ложный результат. Пользовательское Wi-Fi подключение разрешено явно.
 
-Optional experimental ES8311 speaker/Pip output:
+## Один BIN на первичную установку
 
-    run(enabled=True, audio=True)
+GitHub Actions \`.github/workflows/build-es3c28p.yml\` выдаёт
+артефакт \`medvegoshi-es3c28p-native-UNTESTED\`, внутри которого:
+- **\`medvegoshi-es3c28p-FACTORY-UNTESTED.bin\` — единственный файл,
+  который нужен для *первоначальной* прошивки**;
+- вспомогательные native .bin, app .zip, метаданные, SHA256 и лицензии
+  для проверки и диагностики, НЕ требуются для ручного копирования.
 
-The microphone ADC is NOT yet implemented; no false microphone values.
-SDMMC read-only sector probe and WS2812 are explicit methods in
-ports.es3c28p. Battery percentages/charging states are deliberately
-unavailable; raw ADC voltage can be inspected. All peripheral pinouts
-and behavior still need physical testing, particularly LCD inversion,
-I2S clocks, touch, SDMMC and real power consumption.
+16MiB factory BIN: ESP32-S3 bootloader + partition table + MicroPython
+с native pip_native по адресу 0, *raw LittleFS2* /vfs с полной игрой,
+Zoo, меню, boot entry \`main.py\` по адресу **0x200000**.
+LittleFS2 необходим для транзакционных сохранений Zoo (FAT не допускается).
+Файлы игры и boot уже внутри одного полного образа.
 
-References:
-https://www.lcdwiki.com/2.8inch_ESP32-S3_Display
-https://github.com/ngttai/esp32_s3_es3c28p
+**ВНИМАНИЕ: factory-образ заменяет старый /vfs и все пользовательские
+сохранения, config.json, wifi.json. Это не безопасное обновление!**
+Специальный обновлятор, сохраняющий пользовательские файлы, ещё не
+реализован. До его создания новый factory BIN применяется только
+с полной резервной копией Flash и отдельно сохранёнными данными.
+
+Для ручной первой установки (порт COM5 — пример):
+
+\`\`\`bash
+python -m pip install esptool
+python -m esptool --chip esp32s3 --port COM5 flash_id
+python -m esptool --chip esp32s3 --port COM5 read_flash 0x0 0x1000000 factory-backup-16mb.bin
+python -m esptool --chip esp32s3 --port COM5 write_flash 0x0 medvegoshi-es3c28p-FACTORY-UNTESTED.bin
+\`\`\`
+
+Не выполнять \`erase_flash\` до резервной копии. Версия и SHA256
+factory BIN должны совпадать с метаданными одного Actions run.
+Если ESP32 в Download Mode, удерживать BOOT при кратком RESET.
+
+## Аппаратные допущения (проверяются первым включением)
+
+LCD ILI9341V SPI 240x320: SCK12 MOSI11 CS10 DC46 BL45.
+Сенсор FT6336G: I2C SCL15 SDA16, адрес 0x38, RST18, IRQ17.
+ES8311 0x18: I2S BCLK5 WS7, DOUT8, DIN6, MCLK4; усилитель
+FM8002E GPIO1 active low. SDMMC CLK38 CMD40 D0=39 D1=41 D2=48 D3=47.
+WS2812 GPIO42; батарея ADC GPIO9 с делителем 2:1, BOOT GPIO0.
+GPIO45 и GPIO46 — strapping; не трогать до ROM-загрузки.
+
+Первый интерфейс 240x284 по центру 240x320, поля по 18px.
+Позднее возможен полноэкранный UI без дублирования game engine.
+
+Основа пинов: https://www.lcdwiki.com/2.8inch_ESP32-S3_Display
+и https://github.com/ngttai/esp32_s3_es3c28p .

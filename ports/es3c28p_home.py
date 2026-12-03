@@ -5,6 +5,18 @@ import gc
 import time
 
 # Only implemented destinations are clickable. The microphone stays N/A.
+# ES3C28P-specific QR. Keep the legacy IPS portal and its QR unchanged.
+# WIFI:T:nopass;S:MedveGoshi;;, QR version 2 / ECC-L, 25x25.
+_ES3_QR = (0x1fd0f7f, 0x1053941, 0x175965d, 0x175cd5d, 0x174dd5d, 0x105c841, 0x1fd557f, 0x4100, 0x19c632f, 0xd23a99, 0x115feb8, 0x2a81b4, 0x1f621e0, 0x1b87d15, 0x143694, 0x3ae53d, 0x1edfbff, 0x1af17, 0x1fcad58, 0x105a716, 0x17571fa, 0x17467eb, 0x1747f6e, 0x105449e, 0x1fd02af)
+
+
+def configure_wifi_portal(portal):
+    portal.REDE = "MedveGoshi"
+    portal.QR = _ES3_QR
+    portal.PASSO_1 = ("1. Наведи камеру", "телефона на QR",
+                      "> сеть: MedveGoshi", "BOOT: выход")
+
+
 HOME = ("Играть", "Питомцы", "Игры", "Wi-Fi", "Диагностика", "Настройки")
 MODES = (("pet", "Забота"), ("companion", "Сам"), ("explore", "Гуляшки"))
 TESTS = ("Экран", "Сенсор", "Память", "Питание", "Звук", "Микрофон", "microSD")
@@ -122,6 +134,7 @@ class Home:
 
     def _wifi(self):
         import portal
+        configure_wifi_portal(portal)
         import desenho as d
         import machine
         d.usar(self.fb)

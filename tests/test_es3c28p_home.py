@@ -1,0 +1,52 @@
+"""Host-only checks for menu routing; no real machine, Wi-Fi or touch required."""
+import unittest
+from ports import es3c28p_home as home
+from ports import build_es3c28p_factory as factory
+from ports.package_es3c28p_app import APP_FILES
+
+class FakeFrame:
+    def fill(self,*args): pass
+    def fill_rect(self,*args): pass
+    def text(self,*args): pass
+
+class Profile:
+    def __init__(self):
+        self.tela=type("Screen",(),{"fb":FakeFrame()})()
+
+class HomeTests(unittest.TestCase):
+    def test_supported_pages(self):
+        self.assertEqual(len(home.HOME),6)
+        self.assertIn("Wi-Fi",home.HOME)
+        self.assertIn("Питомцы",home.HOME)
+        self.assertEqual(len(home.GAMES),3)
+    def test_hit_rows(self):
+        self.assertEqual(home.hit_row(12,41,6),0)
+        self.assertEqual(home.hit_row(220,41+35*5,6),5)
+        self.assertIsNone(home.hit_row(10,52,6))
+    def test_click_mode_and_back(self):
+        h=home.Home(Profile())
+        h.choose(15,41)
+        self.assertEqual(h.page,"modes")
+        launches=[]
+        h._launch=lambda mode: launches.append(mode)
+        h.choose(16,52+45*2)
+        self.assertEqual(launches,["explore"])
+        h.choose(15,252)
+        self.assertEqual(h.page,"home")
+    def test_brand(self):
+        portal=type("P",(),{})()
+        home.configure_wifi_portal(portal)
+        self.assertEqual(portal.REDE,"MedveGoshi")
+        self.assertEqual(len(portal.QR),25)
+        self.assertTrue(all(x.bit_length()<=25 for x in portal.QR))
+    def test_factory_invariants(self):
+        self.assertEqual(factory.VFS_OFFSET,0x200000)
+        self.assertEqual(factory.VFS_SIZE,0xe00000)
+        self.assertEqual(factory.FLASH_SIZE,0x1000000)
+        targets=[dst for _,dst in APP_FILES]
+        self.assertIn("es3_game_app.py",targets)
+        self.assertIn("ports/es3c28p_home.py",targets)
+        self.assertNotIn("main.py",targets)
+
+if __name__=="__main__":
+    unittest.main()
