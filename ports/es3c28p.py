@@ -1,0 +1,199 @@
+"""Assumed LCDWIKI ES3C28P HAL; standalone, experimental, no hardware test.
+ILI9341V 240x320 SPI with centered legacy 240x284 RGB565 game surface.
+All pins are initialized only by explicit launcher after ESP32-S3 boot.
+"""
+import time
+PROFILE_ID = "ips-28-es3c28p"
+W, H, Y0 = 240, 284, 18
+LCD_PINS = (12, 11, 10, 46, 45)  # CLK MOSI CS DC BL
+TOUCH = 0x38
+AUDIO = 0x18
+SD_PINS = (38, 40, 39, 41, 48, 47)
+def to_game(x, y):
+    return (x, y-Y0) if 0 <= x < W and Y0 <= y < Y0+H else None
+
+def sleep_ms(clock, n):
+    if hasattr(clock, "sleep_ms"):
+        clock.sleep_ms(n)
+    else:
+        clock.sleep(n / 1000)
+
+class Tela:
+    def __init__(self, machine, framebuf, clock=time):
+        Pin = machine.Pin
+        self.spi = machine.SPI(1, baudrate=40000000, polarity=0, phase=0,
+                               sck=Pin(12), mosi=Pin(11))
+        self.cs = Pin(10, Pin.OUT, value=1)
+        self.dc = Pin(46, Pin.OUT, value=0)
+        self.bl = machine.PWM(Pin(45), freq=2000, duty_u16=0)
+        self.buf = bytearray(W*H*2)
+        self.fb = framebuf.FrameBuffer(self.buf, W, H, framebuf.RGB565)
+        self.cmd(0x01)
+        sleep_ms(clock, 150)
+        self.cmd(0x11)
+        sleep_ms(clock, 120)
+        self.cmd(0x3A, b"\x55")
+        self.cmd(0x36, b"\x08")
+        self.cmd(0x21)
+        self.cmd(0x13)
+        self.cmd(0x29)
+        sleep_ms(clock, 30)
+        self.brilho(70)
+    def cmd(self, command, payload=b""):
+        self.cs.value(0)
+        try:
+            self.dc.value(0)
+            self.spi.write(bytes((command,)))
+            if payload:
+                self.dc.value(1)
+                self.spi.write(payload)
+        finally:
+            self.cs.value(1)
+    def brilho(self, percent):
+        self.bl.duty_u16(max(0, min(100, int(percent)))*65535//100)
+    def mostrar(self):
+        self.cmd(0x2A, b"\x00\x00\x00\xef")
+        self.cmd(0x2B, bytes((0, Y0, 1, Y0+H-1)))
+        self.cs.value(0)
+        try:
+            self.dc.value(0)
+            self.spi.write(b"\x2c")
+            self.dc.value(1)
+            view = memoryview(self.buf)
+            for i in range(0, len(view), 4096):
+                self.spi.write(view[i:i+4096])
+        finally:
+            self.cs.value(1)
+
+class Toque:
+    def __init__(self, i2c, machine, clock=time):
+        self.i2c = i2c
+        pin = machine.Pin(18, machine.Pin.OUT, value=1)
+        pin.value(0)
+        sleep_ms(clock, 10)
+        pin.value(1)
+        sleep_ms(clock, 150)
+    def ler(self):
+        try:
+            raw = self.i2c.readfrom_mem(TOUCH, 2, 5)
+        except OSError:
+            return None
+        if len(raw) != 5 or (raw[0] & 15) != 1 or ((raw[1] >> 6) & 3) not in (0, 2):
+            return None
+        return to_game(((raw[1] & 15) << 8) | raw[2], ((raw[3] & 15) << 8) | raw[4])
+
+class Relogio:
+    """No physical RTC: if internal time invalid, simulate clock; epoch=0."""
+    def __init__(self, clock=time):
+        self.clock = clock
+        self.start = clock.ticks_ms()
+    def valid(self):
+        try:
+            return 2025 <= self.clock.localtime()[0] <= 2099
+        except (ValueError, OSError):
+            return False
+    def ler(self):
+        if self.valid():
+            return tuple(self.clock.localtime()[:6])
+        elapsed = max(0, self.clock.ticks_diff(self.clock.ticks_ms(), self.start))//60000
+        return (2026, 1, 1, (12+elapsed//60)%24, elapsed%60, 0)
+    def epoch(self):
+        return int(self.clock.time()) if self.valid() else 0
+    def acertar(self, *_):
+        return False
+    def somar_minutos(self, _):
+        return False
+
+class Movimento:
+    available = False
+    def forca_g(self):
+        return 1.0
+
+class Bateria:
+    def __init__(self, machine):
+        self.adc = machine.ADC(machine.Pin(9))
+        attn = getattr(machine.ADC, "ATTN_11DB", None)
+        if attn is not None:
+            self.adc.atten(attn)
+    def voltage_v(self):
+        if hasattr(self.adc, "read_uv"):
+            return 2*self.adc.read_uv()/1000000.0
+        return 2*3.3*self.adc.read_u16()/65535.0
+    def porcentagem(self):
+        return None  # voltage is NOT a reliable SoC estimate
+    def carregando(self):
+        return False
+    def tecla(self):
+        return False
+
+class SomDesligado:
+    available = False
+    microphone_available = False
+    @property
+    def ligado(self):
+        return False
+    @ligado.setter
+    def ligado(self, _):
+        pass
+    def tocar(self, _):
+        return False
+    def atualizar(self):
+        pass
+    def volume_mic(self):
+        return 0
+    def close(self):
+        pass
+
+class Profile:
+    profile_id = PROFILE_ID
+    def __init__(self, i2c, tela, toque, som, bateria, botao, clock):
+        self.i2c, self.tela, self.toque = i2c, tela, toque
+        self.mov, self.relogio = Movimento(), Relogio(clock)
+        self.som, self.bateria, self.botao = som, bateria, botao
+        self.capabilities = {"rtc_write": False, "imu": False,
+                             "audio": bool(getattr(som,"available",False)),
+                             "microphone": False, "power_key": False}
+    def close(self):
+        self.som.close()
+
+def create_profile(*, enabled=False, audio_factory=None,
+                   machine_module=None, framebuffer_module=None, clock=time):
+    if enabled is not True:
+        raise RuntimeError("ES3C28P requires explicit launcher")
+    if machine_module is None:
+        import machine as machine_module
+    if framebuffer_module is None:
+        import framebuf as framebuffer_module
+    Pin = machine_module.Pin
+    bus = machine_module.I2C(0, scl=Pin(15), sda=Pin(16), freq=400000)
+    screen = Tela(machine_module, framebuffer_module, clock)
+    touch = Toque(bus, machine_module, clock)
+    sound = audio_factory(bus, machine_module=machine_module, clock=clock) if audio_factory else SomDesligado()
+    return Profile(bus, screen, touch, sound, Bateria(machine_module),
+                   Pin(0, Pin.IN, Pin.PULL_UP), clock)
+
+def read_sd_sector(*, machine_module=None):
+    """Manual SDMMC LBA0 read-only check, no mount and no writes."""
+    if machine_module is None:
+        import machine as machine_module
+    Pin = machine_module.Pin
+    card = machine_module.SDCard(slot=1, width=4, sck=Pin(38), cmd=Pin(40),
+                                 data=(Pin(39), Pin(41), Pin(48), Pin(47)))
+    try:
+        block = bytearray(512)
+        card.readblocks(0, block)
+        return bytes(block)
+    finally:
+        card.deinit()
+
+def status_led(rgb, *, machine_module=None, neopixel_module=None):
+    """Only invoked explicitly. Does not touch WS2812 at startup."""
+    if len(rgb)!=3 or any(type(n) is not int or n<0 or n>255 for n in rgb):
+        raise ValueError("RGB channels must be 0..255")
+    if machine_module is None:
+        import machine as machine_module
+    if neopixel_module is None:
+        import neopixel as neopixel_module
+    p = neopixel_module.NeoPixel(machine_module.Pin(42), 1)
+    p[0] = tuple(rgb)
+    p.write()

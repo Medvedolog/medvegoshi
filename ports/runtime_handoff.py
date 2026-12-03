@@ -9,7 +9,7 @@ def stage(profile, allow_wifi=False):
         raise RuntimeError("an AMOLED V1 profile is already pending")
     if type(allow_wifi) is not bool:
         raise ValueError("allow_wifi must be a bool")
-    if (getattr(profile, "profile_id", None) != "amoled_1_8_v1" or
+    if (getattr(profile, "profile_id", None) not in ("amoled_1_8_v1", "ips-28-es3c28p") or
             not isinstance(getattr(profile, "capabilities", None), dict) or
             profile.capabilities.get("rtc_write") is not False or
             any(not hasattr(profile, item) for item in _REQUIRED)):

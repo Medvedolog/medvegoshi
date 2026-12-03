@@ -58,7 +58,7 @@ else:
     _v1_handoff = _take_profile()
 
 if _v1_handoff is None:
-    if __name__ == 'v1_game_app':
+    if __name__ in ('v1_game_app', 'es3_game_app'):
         raise RuntimeError('use the explicit AMOLED V1 launcher')
     runtime_profile_id = 'ips'
     runtime_clock_write, runtime_allow_wifi = True, True
@@ -76,7 +76,7 @@ if _v1_handoff is None:
         botao = None
 else:
     profile, runtime_allow_wifi = _v1_handoff
-    if profile.profile_id != 'amoled_1_8_v1':
+    if profile.profile_id not in ('amoled_1_8_v1', 'ips-28-es3c28p'):
         raise RuntimeError('unsupported hardware profile')
     runtime_profile_id = profile.profile_id
     runtime_clock_write = profile.capabilities['rtc_write']
@@ -1893,7 +1893,7 @@ def principal():
     global reancorar
     if relogio.ler() is None:
         if not runtime_clock_write:
-            raise RuntimeError('AMOLED V1 RTC stopped or unreadable; refusing game loop')
+            raise RuntimeError('Board clock stopped or unreadable; refusing game loop')
         relogio.acertar(2026, 1, 1, 12, 0, 0)
     try:
         if runtime_allow_wifi:

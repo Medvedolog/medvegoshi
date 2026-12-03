@@ -1,3 +1,7 @@
+## Experimental ES3C28P 2.8 IPS
+
+Common game/Zoo plus ILI9341V/FT6336G on ESP32-S3; see [ES3C28P](ES3C28P.md). No auto flash.
+
 # Waveshare AMOLED 1.8 V1 — экспериментальный порт
 
 **Статус: первый этап реализован в едином PR #2; железа нет,

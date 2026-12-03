@@ -30,7 +30,7 @@ def _safe_path(path):
                for part in path.split("/"))
 
 
-def verify_files(expected, open_file=open):
+def verify_files(expected, open_file=open, required_entry="v1_game_app.py"):
     """Match each app source to the firmware's index without writing to flash."""
     if not _digest(expected):
         raise BundleMismatch("V1 firmware has no application bundle identity")
@@ -68,7 +68,7 @@ def verify_files(expected, open_file=open):
             raise BundleMismatch("V1 application file missing or unreadable: " + path)
         if _hex(digest.digest()) != checksum:
             raise BundleMismatch("V1 application file differs from bundle: " + path)
-    if "v1_game_app.py" not in paths:
+    if required_entry not in ("v1_game_app.py", "es3_game_app.py") or required_entry not in paths:
         raise BundleMismatch("V1 application entry missing from index")
 
 
