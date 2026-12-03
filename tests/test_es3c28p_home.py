@@ -115,6 +115,19 @@ class HomeTests(unittest.TestCase):
         h.choose(15, 252)
         self.assertEqual(h.page, "tests")
 
+    def test_screen_orientation_and_touch_calibration_are_separate(self):
+        p = Profile()
+        p.tela.mirror_x = False
+        p.tela.set_mirror = lambda enabled: setattr(p.tela,"mirror_x",enabled)
+        p.toque = type("Touch",(),{"mirror_x":False})()
+        h = home.Home(p)
+        h.page = "test_screen"
+        h.choose(60, 140)
+        self.assertTrue(p.tela.mirror_x)
+        h.page = "test_touch"
+        h.choose(60, 220)
+        self.assertTrue(p.toque.mirror_x)
+
     def test_brand(self):
         portal=type("P",(),{})()
         home.configure_wifi_portal(portal)

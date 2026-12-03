@@ -44,6 +44,9 @@ class Tela:
         self._frame_started = clock.ticks_ms()
         self._frame_count = 0
         self.fps_x10 = 0
+        self.touch_hz = 0
+        self._touch_reads = 0
+        self.mirror_x = False
         try:
             self.cpu_mhz = machine.freq() // 1_000_000
         except (AttributeError, OSError):
@@ -78,6 +81,11 @@ class Tela:
         """Diagnostic-only ILI9341 pixel polarity switch without a reboot."""
         self.cmd(0x21 if enabled else 0x20)
 
+    def set_mirror(self, enabled):
+        """Switch portrait X addressing for hardware calibration (volatile)."""
+        self.mirror_x = bool(enabled)
+        self.cmd(0x36, b"\x08" if self.mirror_x else b"\x48")
+
     def brilho(self, percent):
         self.bl.duty_u16(max(0, min(100, int(percent)))*65535//100)
     def _render_osd(self):
@@ -91,6 +99,8 @@ class Tela:
         elapsed = self._clock.ticks_diff(now, self._frame_started)
         if elapsed >= 1000:
             self.fps_x10 = (self._frame_count * 10000 + elapsed // 2) // elapsed
+            self.touch_hz = (self._touch_reads * 1000 + elapsed // 2) // elapsed
+            self._touch_reads = 0
             self._frame_started = now
             self._frame_count = 0
         fb = self._osd_fb
@@ -101,7 +111,7 @@ class Tela:
             # Sans Bold game/menu typography. Black/white avoid RGB/BGR drift.
             fb.text("FPS %d.%d  CPU %dMHz" % (fps // 10, fps % 10, self.cpu_mhz),
                     2, 0, 0xFFFF)
-            fb.text("SPI %dMHz  ES3C28P" % (SPI_HZ // 1000000,),
+            fb.text("SPI %dMHz TP %dHz" % (SPI_HZ // 1000000, self.touch_hz),
                     2, 9, 0xFFFF)
 
     def mostrar(self):
@@ -130,6 +140,8 @@ class Toque:
         self.clock = clock
         self._last_point = None
         self._last_seen_ms = clock.ticks_ms()
+        self.mirror_x = False
+        self.monitor = None
         pin = machine.Pin(18, machine.Pin.OUT, value=1)
         pin.value(0)
         sleep_ms(clock, 10)
@@ -137,6 +149,9 @@ class Toque:
         sleep_ms(clock, 150)
 
     def ler(self):
+        monitor = getattr(self, "monitor", None)
+        if monitor is not None:
+            monitor._touch_reads += 1
         try:
             raw = self.i2c.readfrom_mem(TOUCH, 2, 5)
         except OSError:
@@ -144,8 +159,10 @@ class Toque:
         point = None
         if (len(raw) == 5 and (raw[0] & 15) == 1 and
                 ((raw[1] >> 6) & 3) in (0, 2)):
-            point = to_game(((raw[1] & 15) << 8) | raw[2],
-                            ((raw[3] & 15) << 8) | raw[4])
+            raw_x = ((raw[1] & 15) << 8) | raw[2]
+            if getattr(self, "mirror_x", False) and 0 <= raw_x < W:
+                raw_x = W - 1 - raw_x
+            point = to_game(raw_x, ((raw[3] & 15) << 8) | raw[4])
         clock = getattr(self, "clock", None)
         if clock is None:
             return point  # host fixture without a clock: direct decoding
@@ -248,6 +265,7 @@ def create_profile(*, enabled=False, audio_factory=None,
     bus = machine_module.I2C(0, scl=Pin(15), sda=Pin(16), freq=400000)
     screen = Tela(machine_module, framebuffer_module, clock)
     touch = Toque(bus, machine_module, clock)
+    touch.monitor = screen
     sound = audio_factory(bus, machine_module=machine_module, clock=clock) if audio_factory else SomDesligado()
     return Profile(bus, screen, touch, sound, Bateria(machine_module),
                    Pin(0, Pin.IN, Pin.PULL_UP), clock)

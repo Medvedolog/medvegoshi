@@ -153,6 +153,9 @@ class Home:
         elif p == "test_touch":
             _text(self.fb, "Сенсор: веди палец", 12, 52, INK)
             _text(self.fb, "Проверь левый и правый край", 12, 85, INK)
+            _text(self.fb, "Тап ниже: отразить X", 12, 209, INK)
+            _text(self.fb, "X flip: "+("ДА" if self.p.toque.mirror_x else "НЕТ"),
+                  12, 232, INK)
             if self.touch_point is not None:
                 x, y = self.touch_point
                 _text(self.fb, "X=%d  Y=%d" % (x, y), 12, 128, INK)
@@ -167,7 +170,10 @@ class Home:
             self.fb.fill_rect(0, 0, 80, 252, RED)
             self.fb.fill_rect(80, 0, 80, 252, GREEN)
             self.fb.fill_rect(160, 0, 80, 252, BLUE)
-            _text(self.fb, "RGB565", 85, 225, INK)
+            _text(self.fb, "RGB565", 85, 202, INK)
+            _text(self.fb, "Тап: зеркальный LCD", 8, 226, INK)
+            _text(self.fb, "MX: "+("on" if self.p.tela.mirror_x else "off"),
+                  8, 203, INK)
         if p != "home":
             _back(self.fb)
         self.p.tela.mostrar()
@@ -321,6 +327,12 @@ class Home:
             i = hit_row(x,y,len(TESTS),top=41,stride=30)
             if i is not None:
                 self._test(i)
+        elif p == "test_screen" and 30 <= y < 252:
+            # Switch between the two portrait X orientations until reset.
+            self.p.tela.set_mirror(not self.p.tela.mirror_x)
+        elif p == "test_touch" and 200 <= y < 252:
+            # Raw X flip only, never persisted without physical calibration.
+            self.p.toque.mirror_x = not self.p.toque.mirror_x
         elif p == "settings":
             i = hit_row(x,y,5,top=49,stride=42)
             if i == 0:

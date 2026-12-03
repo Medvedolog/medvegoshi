@@ -65,6 +65,8 @@ class Tests(unittest.TestCase):
         panel._frame_started = 0
         panel._frame_count = 0
         panel.fps_x10 = 0
+        panel.touch_hz = 0
+        panel._touch_reads = 30
         panel.cpu_mhz = 240
         panel.osd_enabled = True
         panel._osd_fb = TextBuffer()
@@ -75,6 +77,7 @@ class Tests(unittest.TestCase):
         self.assertLess(panel.fps_x10, 230)
         self.assertIn("CPU 240MHz", panel._osd_fb.labels[0])
         self.assertIn("SPI 40MHz", panel._osd_fb.labels[1])
+        self.assertIn("TP 30Hz", panel._osd_fb.labels[1])
         panel.osd_enabled = False
         panel._render_osd()
         self.assertEqual(panel._osd_fb.labels, [])
@@ -92,6 +95,24 @@ class Tests(unittest.TestCase):
         self.assertEqual(touch.ler(), (30,22))
         clock.n = 70
         self.assertIsNone(touch.ler())
+
+    def test_mirror_orientation_is_reversible(self):
+        panel = object.__new__(b.Tela)
+        sent = []
+        panel.cmd = lambda op, data=b"": sent.append((op, data))
+        panel.mirror_x = False
+        panel.set_mirror(True)
+        panel.set_mirror(False)
+        self.assertEqual(sent, [(0x36, b"\x08"), (0x36, b"\x48")])
+        self.assertFalse(panel.mirror_x)
+
+    def test_touch_x_mirror_diagnostic(self):
+        clock = FakeClock()
+        t = object.__new__(b.Toque)
+        t.clock, t.mirror_x = clock, True
+        t._last_point, t._last_seen_ms = None, 0
+        t.i2c = I2C(b"\x01\x00\x1e\x00\x28")
+        self.assertEqual(t.ler(), (209,22))
 
     def test_viewport(self):
         self.assertEqual((b.W,b.H,b.Y0),(240,284,18))
