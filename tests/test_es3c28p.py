@@ -24,8 +24,14 @@ class Tests(unittest.TestCase):
         panel.dc = type("Pin", (), {"value": lambda self, v: None})()
         panel.spi = type("SPI", (), {"write": lambda self, data: None})()
         panel.buf = bytearray(b"01234567")
+        panel._osd_buf = bytearray(b"ABCD")
+        panel._bottom = bytes(4)
+        panel._render_osd = lambda: None
+        writes = []
+        panel.spi.write = lambda data: writes.append(bytes(data))
         panel.mostrar()
-        self.assertIn((0x2B, b"\x00\x12\x01\x2d"), seen)
+        self.assertIn((0x2B, b"\x00\x00\x01\x3f"), seen)
+        self.assertEqual(b"".join(writes), b"\x2cABCD01234567\x00\x00\x00\x00")
 
     def test_display_portrait_setup_is_not_mirrored(self):
         import inspect
@@ -41,6 +47,51 @@ class Tests(unittest.TestCase):
         panel.set_inversion(True)
         panel.set_inversion(False)
         self.assertEqual(sent, [0x21, 0x20])
+
+    def test_full_panel_bands(self):
+        self.assertEqual(b.OSD_H, 18)
+        self.assertEqual(b.PANEL_H, 320)
+        self.assertEqual(b.W * b.OSD_H * 2 + b.W * b.H * 2 +
+                         b.W * (b.PANEL_H - b.OSD_H - b.H) * 2,
+                         240 * 320 * 2)
+
+    def test_osd_measures_completed_frames_and_board_frequency(self):
+        class TextBuffer:
+            def __init__(self): self.labels = []
+            def fill(self, value): self.labels.clear()
+            def text(self, value, x, y, color): self.labels.append(value)
+        panel = object.__new__(b.Tela)
+        panel._clock = FakeClock()
+        panel._frame_started = 0
+        panel._frame_count = 0
+        panel.fps_x10 = 0
+        panel.cpu_mhz = 240
+        panel.osd_enabled = True
+        panel._osd_fb = TextBuffer()
+        for i in range(21):
+            panel._clock.n = i * 50
+            panel._render_osd()
+        self.assertGreater(panel.fps_x10, 190)
+        self.assertLess(panel.fps_x10, 230)
+        self.assertIn("CPU 240MHz", panel._osd_fb.labels[0])
+        self.assertIn("SPI 40MHz", panel._osd_fb.labels[1])
+        panel.osd_enabled = False
+        panel._render_osd()
+        self.assertEqual(panel._osd_fb.labels, [])
+
+    def test_touch_dropouts_do_not_break_swipes(self):
+        clock = FakeClock()
+        touch = object.__new__(b.Toque)
+        touch.i2c = I2C(b"\x01\x00\x1e\x00\x28")
+        touch.clock = clock
+        touch._last_point = None
+        touch._last_seen_ms = 0
+        self.assertEqual(touch.ler(), (30,22))
+        touch.i2c = I2C(b"\x00\x00\x00\x00\x00")
+        clock.n = 50
+        self.assertEqual(touch.ler(), (30,22))
+        clock.n = 70
+        self.assertIsNone(touch.ler())
 
     def test_viewport(self):
         self.assertEqual((b.W,b.H,b.Y0),(240,284,18))

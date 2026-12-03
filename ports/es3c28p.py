@@ -5,6 +5,10 @@ All pins are initialized only by explicit launcher after ESP32-S3 boot.
 import time
 PROFILE_ID = "ips-28-es3c28p"
 W, H, Y0 = 240, 284, 18
+PANEL_H = 320
+SPI_HZ = 40_000_000
+OSD_H = Y0
+TOUCH_GAP_MS = 70  # preserve an active contact across brief FT6336 I2C dropouts
 LCD_PINS = (12, 11, 10, 46, 45)  # CLK MOSI CS DC BL
 TOUCH = 0x38
 AUDIO = 0x18
@@ -21,13 +25,29 @@ def sleep_ms(clock, n):
 class Tela:
     def __init__(self, machine, framebuf, clock=time):
         Pin = machine.Pin
-        self.spi = machine.SPI(1, baudrate=40000000, polarity=0, phase=0,
+        self.spi = machine.SPI(1, baudrate=SPI_HZ, polarity=0, phase=0,
                                sck=Pin(12), mosi=Pin(11))
         self.cs = Pin(10, Pin.OUT, value=1)
         self.dc = Pin(46, Pin.OUT, value=0)
         self.bl = machine.PWM(Pin(45), freq=2000, duty_u16=0)
         self.buf = bytearray(W*H*2)
         self.fb = framebuf.FrameBuffer(self.buf, W, H, framebuf.RGB565)
+        # 18px diagnostic strip and 18px bottom clearance. These two bands
+        # are physically transmitted on EVERY frame, rather than inheriting
+        # stale pixels from the prior application/bootloader.
+        self._osd_buf = bytearray(W * OSD_H * 2)
+        self._osd_fb = framebuf.FrameBuffer(
+            self._osd_buf, W, OSD_H, framebuf.RGB565)
+        self._bottom = bytes(W * (PANEL_H - Y0 - H) * 2)
+        self.osd_enabled = True
+        self._clock = clock
+        self._frame_started = clock.ticks_ms()
+        self._frame_count = 0
+        self.fps_x10 = 0
+        try:
+            self.cpu_mhz = machine.freq() // 1_000_000
+        except (AttributeError, OSError):
+            self.cpu_mhz = 0
         self.cmd(0x01)
         sleep_ms(clock, 150)
         self.cmd(0x11)
@@ -60,37 +80,87 @@ class Tela:
 
     def brilho(self, percent):
         self.bl.duty_u16(max(0, min(100, int(percent)))*65535//100)
+    def _render_osd(self):
+        """Actual completed frame submissions per second (not LCD scan rate).
+
+        CPU MHz is read from machine.freq() at init; SPI MHz is the selected
+        bus configuration, not a measured on-wire frequency.
+        """
+        now = self._clock.ticks_ms()
+        self._frame_count += 1
+        elapsed = self._clock.ticks_diff(now, self._frame_started)
+        if elapsed >= 1000:
+            self.fps_x10 = (self._frame_count * 10000 + elapsed // 2) // elapsed
+            self._frame_started = now
+            self._frame_count = 0
+        fb = self._osd_fb
+        fb.fill(0x0000)
+        if self.osd_enabled:
+            fps = min(self.fps_x10, 9999)
+            # Tiny ASCII debug font is deliberately separate from the Noto
+            # Sans Bold game/menu typography. Black/white avoid RGB/BGR drift.
+            fb.text("FPS %d.%d  CPU %dMHz" % (fps // 10, fps % 10, self.cpu_mhz),
+                    2, 0, 0xFFFF)
+            fb.text("SPI %dMHz  ES3C28P" % (SPI_HZ // 1000000,),
+                    2, 9, 0xFFFF)
+
     def mostrar(self):
+        # ILI9341 RAMWR must cover all 320 rows. Previous code wrote just the
+        # 284px logical viewport, leaving ghosts in the physical top/bottom.
+        self._render_osd()
         self.cmd(0x2A, b"\x00\x00\x00\xef")
-        y_end = Y0 + H - 1
-        self.cmd(0x2B, bytes((Y0 >> 8, Y0 & 255, y_end >> 8, y_end & 255)))
+        self.cmd(0x2B, b"\x00\x00\x01\x3f")
         self.cs.value(0)
         try:
             self.dc.value(0)
             self.spi.write(b"\x2c")
             self.dc.value(1)
-            view = memoryview(self.buf)
-            for i in range(0, len(view), 4096):
-                self.spi.write(view[i:i+4096])
+            # 18px OSD + 284px game + 18px clean bottom, in one RAMWR.
+            # No change to the shared game's 240x284 framebuffer ABI.
+            for payload in (self._osd_buf, self.buf, self._bottom):
+                view = memoryview(payload)
+                for i in range(0, len(view), 4096):
+                    self.spi.write(view[i:i + 4096])
         finally:
             self.cs.value(1)
 
 class Toque:
     def __init__(self, i2c, machine, clock=time):
         self.i2c = i2c
+        self.clock = clock
+        self._last_point = None
+        self._last_seen_ms = clock.ticks_ms()
         pin = machine.Pin(18, machine.Pin.OUT, value=1)
         pin.value(0)
         sleep_ms(clock, 10)
         pin.value(1)
         sleep_ms(clock, 150)
+
     def ler(self):
         try:
             raw = self.i2c.readfrom_mem(TOUCH, 2, 5)
         except OSError:
-            return None
-        if len(raw) != 5 or (raw[0] & 15) != 1 or ((raw[1] >> 6) & 3) not in (0, 2):
-            return None
-        return to_game(((raw[1] & 15) << 8) | raw[2], ((raw[3] & 15) << 8) | raw[4])
+            raw = b""
+        point = None
+        if (len(raw) == 5 and (raw[0] & 15) == 1 and
+                ((raw[1] >> 6) & 3) in (0, 2)):
+            point = to_game(((raw[1] & 15) << 8) | raw[2],
+                            ((raw[3] & 15) << 8) | raw[4])
+        clock = getattr(self, "clock", None)
+        if clock is None:
+            return point  # host fixture without a clock: direct decoding
+        now = clock.ticks_ms()
+        if point is not None:
+            self._last_point = point
+            self._last_seen_ms = now
+            return point
+        # One dropped I2C report must not end a swipe. A genuine release
+        # is acknowledged after at most TOUCH_GAP_MS, not held indefinitely.
+        last = getattr(self, "_last_point", None)
+        if last is not None and clock.ticks_diff(now, self._last_seen_ms) < TOUCH_GAP_MS:
+            return last
+        self._last_point = None
+        return None
 
 class Relogio:
     """No physical RTC: if internal time invalid, simulate clock; epoch=0."""
