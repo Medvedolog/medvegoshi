@@ -38,7 +38,7 @@ class SerialProgressTests(unittest.TestCase):
             root = Path(d)
             with self.assertRaisesRegex(RuntimeError, "flasher stub JSON"):
                 core.verify_esptool_stub_data(root)
-            path = root / "1" / "stub_flasher_32s3.json"
+            path = root / "1" / "esp32s3.json"
             path.parent.mkdir(parents=True)
             path.write_text('{"entry": 4, "text": "YQ=="}', encoding="utf-8")
             self.assertEqual(core.verify_esptool_stub_data(root), path)
