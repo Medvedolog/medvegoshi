@@ -754,8 +754,10 @@ def main():
             assert window.profile_combo.winfo_exists()
             assert str(window.speed_combo.cget("state")) == "normal"
             assert core.parse_baud(window.speed.get()) == core.SPEED
+            stub_path = core.verify_esptool_stub_data()
             destination.write_text(
                 json.dumps({"ok": True, "tabs": tabs,
+                            "stub_file": str(stub_path),
                             "frozen": bool(getattr(sys, "frozen", False))},
                            ensure_ascii=False), encoding="utf-8")
         except BaseException as exc:
