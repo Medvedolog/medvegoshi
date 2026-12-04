@@ -1,7 +1,7 @@
 """Reviewed MedveGosher hardware profiles.
 
 A silicon family is NOT a flashable board. Only a reviewed board profile
-with a matching signed-by-CI SHA256 bundle can enable writes. Generic families
+with a matching CI-generated SHA256-checked bundle can enable writes. Generic families
 allow read-only ROM diagnostics and remain unflashable by design.
 """
 from dataclasses import dataclass
