@@ -49,13 +49,13 @@ class NativePipLaunchTests(unittest.TestCase):
 
 
 class PetScaleTests(unittest.TestCase):
-    def test_es3c28p_pet_scale_is_half_of_previous(self):
+    def test_es3c28p_pet_scale_is_original_default(self):
         tree = ast.parse((ROOT / "main.py").read_text(encoding="utf-8"))
         values = [node.args[0].value for node in ast.walk(tree)
                   if isinstance(node, ast.Call)
                   and isinstance(node.func, ast.Attribute)
                   and node.func.attr == "usar_escala_porta"]
-        self.assertEqual(values, [0.75])
+        self.assertEqual(values, [1.0])
 
     def test_native_eyes_are_wired_to_normal_game_frame(self):
         game = (ROOT / "main.py").read_text(encoding="utf-8")
