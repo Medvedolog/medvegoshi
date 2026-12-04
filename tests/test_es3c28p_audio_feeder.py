@@ -167,7 +167,7 @@ class AudioFeederTests(unittest.TestCase):
         self.assertEqual(service.service_delays_64ms, 0)
         class Bus:
             def readfrom_mem(self, addr, reg, length):
-                return b"\\x00"
+                return b"\x00"
         data = audio.codec_status(Bus(), service)
         self.assertTrue(data["feeder_threaded"])
         self.assertGreater(data["feeder_max_gap_ms"], 0)
