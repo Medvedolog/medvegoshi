@@ -1863,7 +1863,7 @@ def alca():
 
 
 def _menu_es3(borda, modo, id, hora_modo, vel, relogio, som_ligado,
-              pendente, confirma, legenda, wifi, menu_text):
+              pendente, confirma, legenda, wifi, menu_text, pressed=None):
     """Fixed 240x272 layout for ES3C28P, not shared with IPS/AMOLED.
 
     The old sheet painted three procedural animals on *every* animation
@@ -1887,24 +1887,33 @@ def _menu_es3(borda, modo, id, hora_modo, vel, relogio, som_ligado,
             texto(s, x + max(2, (w - len(s) * 8 * sz)//2),
                   baseline, color, sz)
 
-    def button(s, x, y, w, h, active=False, fill=TRAY_BTN):
-        rrect(x, o+y, w, h, 5, ACC if active else fill)
+    def button(s, x, y, w, h, active=False, fill=TRAY_BTN, held=False):
+        # The selected item stays orange; a touch shows a brief white frame.
+        rrect(x, o+y, w, h, 5, BRANCO if held else (ACC if active else fill))
+        if held:
+            rrect(x+2, o+y+2, w-4, h-4, 4, ACC if active else fill)
+        elif active:
+            # Solid left marker differentiates the current choice from a tap.
+            rect(x+2, o+y+6, 3, h-12, BRANCO)
         center(s, x, o+y, w, h, INK if active else CREME)
 
     rect(0, o, W, MENU_FUNDO, TRAY)
     center('Настройки', 8, o+3, 137, 27, BRANCO, large=True)
-    button('В игру', 153, 4, 77, 26, True)
+    button('В игру', 153, 4, 77, 26, False, held=pressed == ('fechar', None))
 
     label('Режим', 13, o+29)
     for i, (mid, name) in enumerate(MODOS):
-        button(name, 12 + i*73, 47, 68, 28, modo == mid)
+        button(name, 12 + i*73, 47, 68, 28, modo == mid,
+               held=pressed == ('modo', mid))
 
     label('Питомец', 13, o+78)
-    button('<', 12, 96, 42, 33)
+    button('<', 12, 96, 42, 33, held=pressed == ('personagem', -1))
     show = pendente or id
     name = NOMES.get(show, show)
-    button(name, 59, 96, 122, 33, bool(pendente))
-    button('>', 186, 96, 42, 33)
+    # A pet name is an actual selectable card, not an inert grey label.
+    button(name + ('?' if pendente else ''), 59, 96, 122, 33, True,
+           held=pressed == ('cartao', None))
+    button('>', 186, 96, 42, 33, held=pressed == ('personagem', 1))
 
     if confirma:
         rrect(8, o+138, 224, 97, 7, TRAY_BTN)
@@ -1927,8 +1936,8 @@ def _menu_es3(borda, modo, id, hora_modo, vel, relogio, som_ligado,
         button('Wi-Fi', 86, 213, 67, 23)
         button('Сброс', 162, 213, 68, 23)
 
-    button('Домой', 9, 241, 88, 29)
-    button('В игру', 104, 241, 126, 29, True)
+    # One action per destination: Game in header, Home in footer.
+    button('Домой', 50, 241, 140, 29, held=pressed == ('home', None))
     if borda < H:
         hl(0, borda, W, (24, 18, 26))
 
@@ -1939,11 +1948,8 @@ def _menu_es3_toque(x, y, hora_modo, confirma=None):
         return None
     if 4 <= y < 31 and 153 <= x < 231:
         return ('fechar', None)
-    if 241 <= y < 271:
-        if 9 <= x < 98:
-            return ('home', None)
-        if 104 <= x < 231:
-            return ('fechar', None)
+    if 241 <= y < 271 and 50 <= x < 190:
+        return ('home', None)
     if 47 <= y < 76:
         for i, (mid, _) in enumerate(MODOS):
             if 12+i*73 <= x < 80+i*73:
@@ -1983,7 +1989,7 @@ def _menu_es3_toque(x, y, hora_modo, confirma=None):
 
 def menu(borda, modo, id, hora_modo, vel, relogio, som_ligado, pendente=None, confirma=None,
          legenda='', fase='adulto', wifi=1, clock_write=True, menu_text=None,
-         home_enabled=False):
+         home_enabled=False, pressed=None):
     """Painel de ajustes com a borda de baixo em y = borda (0 a 272).
     pendente = personagem escolhido nas setas e ainda nao confirmado;
     confirma = 'trocar' ou 'zerar' mostra a acao no lugar da hora;
@@ -1993,7 +1999,7 @@ def menu(borda, modo, id, hora_modo, vel, relogio, som_ligado, pendente=None, co
     """
     if home_enabled:
         return _menu_es3(borda, modo, id, hora_modo, vel, relogio, som_ligado,
-                         pendente, confirma, legenda, wifi, menu_text)
+                         pendente, confirma, legenda, wifi, menu_text, pressed)
     escrever, central, segmento = texto, centro, _seg
     if menu_text is not None:
         def escrever(s, x, y, c, esc=1):
