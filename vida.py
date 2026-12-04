@@ -399,7 +399,9 @@ def falar(L, agora, texto, tipo='say'):
     if not texto:
         return
     n = len(texto.replace('|', ''))
-    ate = agora + (1400 if tipo == 'shout' else max(2500, 400 + n * 80))
+    # A speech balloon is for reading, not only for the short animation.
+    # Keep shouts brief, but give ordinary Russian phrases at least 5.2 s.
+    ate = agora + (2600 if tipo == 'shout' else max(5200, 900 + n * 150))
     L['bubble'] = (tipo, texto, agora, ate)
 
 
