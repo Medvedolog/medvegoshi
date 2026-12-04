@@ -64,6 +64,23 @@ class PetScaleTests(unittest.TestCase):
         self.assertIn("id == \"pip\" and pip_state is not None", artist)
 
 
+class ZooFramePerformanceTests(unittest.TestCase):
+    def test_polygons_reuse_scratch_and_keep_original_scale(self):
+        drawing = (ROOT / "desenho.py").read_text(encoding="utf-8")
+        self.assertIn("_poly_scratch.get(key)", drawing)
+        self.assertIn("poly(cx + dx * s, pe + dy * s, pts, c, s)", drawing)
+        self.assertIn("_POLY_SCRATCH_MAX = 48", drawing)
+        self.assertNotIn("[v * s for v in pts]", drawing)
+
+    def test_on_screen_diagnostics_separate_logic_draw_and_tx(self):
+        game = (ROOT / "main.py").read_text(encoding="utf-8")
+        driver = (ROOT / "ports/es3c28p.py").read_text(encoding="utf-8")
+        self.assertIn("tela.logic_ms = time.ticks_diff", game)
+        self.assertIn("total_before_tx -", game)
+        self.assertIn('fb.text("L%d D%d TX%d GC%d"', driver)
+        self.assertIn("self.tx_ms = self._clock.ticks_diff", driver)
+
+
 class DiagnosticWaveformTests(unittest.TestCase):
     def test_diagnostic_tone_is_bounded_and_not_square(self):
         audio = es3c28p_audio.ES3Audio.__new__(es3c28p_audio.ES3Audio)
