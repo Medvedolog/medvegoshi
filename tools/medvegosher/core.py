@@ -144,6 +144,37 @@ class Bundle:
         return index_hash
 
 
+def verify_esptool_stub_data(stub_dir=None):
+    """Check that PyInstaller shipped the esptool ESP32-S3 flasher stub.
+
+    Validate files via esptool's own expected path, without connecting to
+    serial hardware. Missing stub data makes a frozen EXE unable to flash.
+    """
+    if stub_dir is None:
+        from esptool.loader import StubFlasher
+        stub_dir = Path(StubFlasher.STUB_DIR)
+        subdirs = StubFlasher.STUB_SUBDIRS
+    else:
+        stub_dir = Path(stub_dir)
+        subdirs = ("2", "1")
+    candidates = [stub_dir / str(version) / "stub_flasher_32s3.json"
+                  for version in subdirs]
+    for path in candidates:
+        if path.is_file():
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise RuntimeError("Некорректный esptool ESP32-S3 flasher stub: " +
+                                   str(path)) from exc
+            if (not isinstance(payload, dict) or not payload.get("text") or
+                    not isinstance(payload.get("entry"), int)):
+                raise RuntimeError("Повреждён esptool ESP32-S3 flasher stub: " +
+                                   str(path))
+            return path
+    raise RuntimeError("В составе EXE отсутствует ESP32-S3 flasher stub JSON: " +
+                       str(stub_dir))
+
+
 def ports():
     from serial.tools import list_ports
     return [(p.device, p.description) for p in list_ports.comports()]
