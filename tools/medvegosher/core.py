@@ -567,3 +567,50 @@ def micropython_diagnostics(port, remote_fn=remote):
     if not any(line.startswith("MG-FW:") for line in lines):
         raise RuntimeError("Устройство не вернуло отчёт MicroPython")
     return "\n".join(lines)
+
+
+def pet_performance_diagnostics(port, remote_fn=remote):
+    """Measure ESP32 offscreen RGB565 rendering, and read optional game telemetry.
+
+    Offscreen throughput is NOT the on-screen FPS or pet startup duration.
+    Actual pet FPS requires firmware to publish a telemetry file.
+    This command runs through the MicroPython REPL and may interrupt the game.
+    """
+    script = (
+        "import gc,time,sys,json\n"
+        "gc.collect()\n"
+        "print('MG-BENCH:FREE-BEFORE:'+str(gc.mem_free()))\n"
+        "try:\n"
+        " import framebuf\n"
+        " w=64\n"
+        " buf=bytearray(w*w*2)\n"
+        " fb=framebuf.FrameBuffer(buf,w,w,framebuf.RGB565)\n"
+        " n=120\n"
+        " t=time.ticks_us()\n"
+        " for i in range(n):\n"
+        "  fb.fill(i & 65535)\n"
+        "  fb.fill_rect(i%48,i%48,16,16,65535-i)\n"
+        " elapsed=max(1,time.ticks_diff(time.ticks_us(),t))\n"
+        " print('MG-BENCH:OFFSCREEN-64-RGB565-FPS:'+str(n*1000000//elapsed))\n"
+        " print('MG-BENCH:OFFSCREEN-64-US-PER-FRAME:'+str(elapsed//n))\n"
+        "except Exception as e:\n"
+        " print('MG-BENCH:OFFSCREEN-ERROR:'+str(e))\n"
+        "gc.collect()\n"
+        "print('MG-BENCH:FREE-AFTER:'+str(gc.mem_free()))\n"
+        "try:\n"
+        " with open('/medvegoshi/perf.json','r') as f:\n"
+        "  metrics=json.load(f)\n"
+        " for k in ('pet','fps','frame_ms','startup_ms','free_heap'):\n"
+        "  if k in metrics:\n"
+        "   print('MG-PET:'+k.upper()+':'+str(metrics[k]))\n"
+        "except OSError:\n"
+        " print('MG-PET:UNAVAILABLE:прошивка не публикует /medvegoshi/perf.json')\n"
+        "except Exception as e:\n"
+        " print('MG-PET:ERROR:'+str(e))\n"
+    )
+    output = remote_fn(port, ["exec", script])
+    lines = [line.strip() for line in output.splitlines()
+             if line.strip().startswith(("MG-BENCH:", "MG-PET:"))]
+    if not any(line.startswith("MG-BENCH:FREE-BEFORE:") for line in lines):
+        raise RuntimeError("Устройство не вернуло результат теста производительности")
+    return "\n".join(lines)
