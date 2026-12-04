@@ -737,9 +737,14 @@ def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--smoke-test":
         import json
         destination = Path(sys.argv[2]).resolve()
+        import traceback
         original_ports = core.ports
         window = None
+        # The windowed PyInstaller bootloader hides stderr. Always report
+        # startup failures as JSON instead of opening a blocking error dialog.
         try:
+            destination.write_text(
+                json.dumps({"ok": False, "stage": "starting"}), encoding="utf-8")
             core.ports = lambda: []
             window = Flasher()
             window.update_idletasks()
@@ -752,6 +757,11 @@ def main():
             destination.write_text(
                 json.dumps({"ok": True, "tabs": tabs,
                             "frozen": bool(getattr(sys, "frozen", False))},
+                           ensure_ascii=False), encoding="utf-8")
+        except BaseException as exc:
+            destination.write_text(
+                json.dumps({"ok": False, "error": str(exc),
+                            "traceback": traceback.format_exc()},
                            ensure_ascii=False), encoding="utf-8")
         finally:
             core.ports = original_ports
