@@ -5,6 +5,7 @@ No USB access on import. Factory writing always targets chip ESP32-S3 at 0x0.
 image, then restores it. It does NOT patch an incompatible native firmware.
 """
 import contextlib
+from dataclasses import dataclass
 import hashlib
 import io
 import json
@@ -13,6 +14,9 @@ import re
 import sys
 import time
 import zipfile
+
+from tools.medvegosher.profiles import (DEFAULT_PROFILE, ESP_CHIPS,
+                                        get_profile, require_flashable)
 
 BOARD = "ES3C28P"
 FACTORY = "medvegoshi-es3c28p-FACTORY-UNTESTED.bin"
@@ -42,23 +46,30 @@ class BundleError(ValueError):
 
 
 class Bundle:
-    def __init__(self, directory):
+    def __init__(self, directory, profile=DEFAULT_PROFILE):
+        self.profile = require_flashable(profile)
         self.root = Path(directory).resolve()
-        self.factory = self.root / FACTORY
-        self.native = self.root / NATIVE
-        self.app = self.root / APP
+        self.factory = self.root / self.profile.factory_file
+        self.native = self.root / self.profile.native_file
+        self.app = self.root / self.profile.app_file
         self.metadata = None
 
     def verify(self):
-        names = {FACTORY, NATIVE, APP, META, SUMS}
+        p = self.profile
+        names = {p.factory_file, p.native_file, p.app_file, META, SUMS}
         for name in names:
             if not (self.root / name).is_file():
                 raise BundleError("Файл комплекта отсутствует: " + name)
         meta = json.loads((self.root / META).read_text(encoding="utf-8"))
-        if (meta.get("factory_image") != FACTORY or
-                meta.get("filesystem") != "raw LittleFS2 in vfs partition at 0x200000" or
+        if (meta.get("schema_version") != 1 or
+                meta.get("board_id") != p.board_tag or
+                meta.get("target_chip") != p.chip or
+                meta.get("flash_size_bytes") != p.flash_bytes or
+                meta.get("factory_offset") != p.factory_offset or
+                meta.get("factory_image") != p.factory_file or
+                meta.get("filesystem") != p.data_format or
                 meta.get("status") != "BUILT_NOT_HARDWARE_TESTED"):
-            raise BundleError("Неподходящий набор для платы ES3C28P")
+            raise BundleError("Комплект не соответствует выбранному профилю платы")
         checks = {}
         for line in (self.root / SUMS).read_text(encoding="utf-8").splitlines():
             parts = line.split("  ", 1)
@@ -74,8 +85,8 @@ class Bundle:
             path = self.root / name
             if not path.is_file() or _sha(path) != digest:
                 raise BundleError("Контрольная сумма не совпала: " + name)
-        if self.factory.stat().st_size != FLASH_BYTES:
-            raise BundleError("Заводской образ должен быть ровно 16 МиБ")
+        if self.factory.stat().st_size != p.flash_bytes:
+            raise BundleError("Неверный размер заводского образа для профиля")
         size = self.native.stat().st_size
         if not (0 < size <= VFS_OFFSET):
             raise BundleError("Нативная прошивка выходит за пределы 0x200000")
