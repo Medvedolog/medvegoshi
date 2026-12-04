@@ -38,61 +38,82 @@ jobs:
           retention-days: 14
 
   build-win64-flasher:
-    needs: build-es3c28p
+    # Build EXE independently of the long ESP-IDF/MicroPython firmware job.
+    # Users can download the stand-alone flasher even if firmware CI is queued.
     runs-on: windows-latest
     timeout-minutes: 30
+    env:
+      PYTHONIOENCODING: utf-8
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install reproducible host build tools
+      - name: Install host build tools
         shell: pwsh
         run: |
           python -m pip install --disable-pip-version-check "Pillow>=11,<13" "pyinstaller>=6.10,<7" "esptool>=5,<6" "mpremote>=1.25,<2" "pyserial==3.5"
-      - name: Validate MedveGosher core, icon and diagnostics without hardware
+      - name: Validate MedveGosher core and USB simulations on Windows
         shell: pwsh
         run: |
+          python -m compileall -q tools/medvegosher
           python -m unittest discover -s tools/medvegosher/tests -p 'test_*.py' -v
-      - name: Generate the Bjorny icon from MedveGoshi original sprite
+      - name: Generate the original Bjorny sprite icon
         shell: pwsh
         run: |
           python -m tools.medvegosher.make_icon --output build/win/bjorni.ico --preview build/win/bjorni-preview.png
           if (!(Test-Path build/win/bjorni.ico)) { throw "Bjorny icon generation failed" }
-      - name: Compile stand-alone MedveGosher.exe for Windows x64
+      - name: Compile stand-alone MedveGosher.exe Windows x64
         shell: pwsh
         run: |
           python -m PyInstaller --clean --noconfirm --onefile --windowed --name MedveGosher --paths . --icon build/win/bjorni.ico --add-data "build/win/bjorni.ico;." --collect-submodules esptool --collect-submodules mpremote tools/medvegosher/gui.py
           if (!(Test-Path dist/MedveGosher.exe)) { throw "EXE missing" }
+          if ((Get-Item dist/MedveGosher.exe).Length -lt 1000000) { throw "EXE unexpectedly small" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MedveGosher-Windows-x64-EXE-UNTESTED
+          path: |
+            dist/MedveGosher.exe
+            build/win/bjorni.ico
+            build/win/bjorni-preview.png
+          retention-days: 30
+          if-no-files-found: error
+
+  assemble-win64-kit:
+    needs: [build-es3c28p, build-win64-flasher]
+    runs-on: ubuntu-latest
+    steps:
       - uses: actions/download-artifact@v4
         with:
           name: medvegoshi-es3c28p-native-UNTESTED
           path: build/paired
-      - name: Assemble single Windows kit with firmware and Bjorny shortcut icon
-        shell: pwsh
+      - uses: actions/download-artifact@v4
+        with:
+          name: MedveGosher-Windows-x64-EXE-UNTESTED
+          path: build/windows
+      - name: Pack independent EXE with paired factory BIN
+        shell: bash
         run: |
-          $dest = "build/MedveGosher-ES3C28P-win64-UNTESTED"
-          New-Item -ItemType Directory -Force $dest | Out-Null
-          Copy-Item dist/MedveGosher.exe $dest/
-          Copy-Item build/win/bjorni.ico $dest/
-          Copy-Item build/paired/* $dest/
-          if ((Get-Item "$dest/medvegoshi-es3c28p-FACTORY-UNTESTED.bin").Length -ne 16777216) { throw "Unexpected factory size" }
-          Compress-Archive -Path "$dest/*" -DestinationPath "build/MedveGosher-ES3C28P-win64-UNTESTED.zip" -CompressionLevel Optimal
-          $checksum = (Get-FileHash "build/MedveGosher-ES3C28P-win64-UNTESTED.zip" -Algorithm SHA256).Hash.ToLower()
-          "$checksum  MedveGosher-ES3C28P-win64-UNTESTED.zip" | Set-Content -Encoding ascii "build/MedveGosher-ES3C28P-win64-UNTESTED.zip.sha256"
+          set -euo pipefail
+          mkdir -p build/MedveGosher-ES3C28P-win64-UNTESTED
+          cp build/windows/MedveGosher.exe build/windows/bjorni.ico build/MedveGosher-ES3C28P-win64-UNTESTED/
+          cp build/paired/* build/MedveGosher-ES3C28P-win64-UNTESTED/
+          test "$(stat -c%s build/MedveGosher-ES3C28P-win64-UNTESTED/medvegoshi-es3c28p-FACTORY-UNTESTED.bin)" = 16777216
+          python3 -c 'import shutil; shutil.make_archive("build/MedveGosher-ES3C28P-win64-UNTESTED","zip","build/MedveGosher-ES3C28P-win64-UNTESTED")'
+          (cd build && sha256sum MedveGosher-ES3C28P-win64-UNTESTED.zip > MedveGosher-ES3C28P-win64-UNTESTED.zip.sha256)
       - uses: actions/upload-artifact@v4
         with:
           name: MedveGosher-ES3C28P-Windows-x64-UNTESTED
           path: |
             build/MedveGosher-ES3C28P-win64-UNTESTED.zip
             build/MedveGosher-ES3C28P-win64-UNTESTED.zip.sha256
-            build/win/bjorni-preview.png
           retention-days: 30
           if-no-files-found: error
 
   publish-test-release:
     if: startsWith(github.ref, 'refs/tags/medvegoshi-es3c28p-v')
-    needs: build-win64-flasher
+    needs: assemble-win64-kit
     runs-on: ubuntu-latest
     permissions:
       contents: write
