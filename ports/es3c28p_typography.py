@@ -1,7 +1,8 @@
 """ES3C28P text renderer: one Noto Sans Bold family everywhere.
 
-Uses the exact pinned 16px and 25px Noto data from V1. Small UI labels
-project the same 16px glyph spans at 3/4 scale (12px), not legacy 8x8.
+Uses the exact pinned Noto data from V1. Compact UI labels project the 16px
+font at 3/4 scale; partial-coverage edges retain subdued RGB565 antialiasing.
+Speech bubbles request the native 16px body glyphs instead of compact 12px.
 The port is the only one that opts into the shared drawing hooks.
 """
 from ports import v1_menu_font as font
@@ -23,6 +24,11 @@ def _draw_small(fb, s, x, y, color):
     """Project approved Noto spans without introducing a second font."""
     advances, offsets, spans = font._BODY_WIDTHS, font._BODY_OFFSETS, font._BODY_SPANS
     xq = 0
+    # Pixel reads are reserved for edge spans; solid strokes stay fast.
+    # Cache both low coverage shades for a uniform background run.
+    fg = font._unwire(color)
+    last_bg = -1
+    shade1 = shade2 = 0
     for ch in s:
         i = font._glyph(ch)
         q = i * 2
@@ -39,10 +45,20 @@ def _draw_small(fb, s, x, y, color):
             if x1 <= x0:
                 x1 = x0 + 1
             alpha = (hi >> 1) & 3
-            # Keep compact labels crisp and fast: 1-bit threshold at
-            # 50% coverage, no framebuffer pixel reads or AA blending.
-            if alpha >= 2:
+            if alpha == 3:
                 fb.fill_rect(x0, y + yy, x1 - x0, 1, color)
+            elif alpha:
+                # The former 1-bit cutoff made diagonal Cyrillic stems jagged.
+                # Preserve the font's two soft edge levels without blurring
+                # solid interiors or upscaling an 8x8 bitmap.
+                for px in range(x0, x1):
+                    bg = fb.pixel(px, y + yy)
+                    if bg is not None:
+                        if bg != last_bg:
+                            last_bg = bg
+                            shade1 = font._blend(fg, bg, 1)
+                            shade2 = font._blend(fg, bg, 2)
+                        fb.pixel(px, y + yy, shade1 if alpha == 1 else shade2)
             at += 2
         xq += advances[i]
 
