@@ -157,7 +157,7 @@ def verify_esptool_stub_data(stub_dir=None):
     else:
         stub_dir = Path(stub_dir)
         subdirs = ("2", "1")
-    candidates = [stub_dir / str(version) / "stub_flasher_32s3.json"
+    candidates = [stub_dir / str(version) / "esp32s3.json"
                   for version in subdirs]
     for path in candidates:
         if path.is_file():
