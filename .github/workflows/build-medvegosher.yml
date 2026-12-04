@@ -56,7 +56,7 @@ jobs:
       - name: Compile independent MedveGosher.exe (Windows x64)
         shell: pwsh
         run: |
-          python -m PyInstaller --clean --noconfirm --onefile --windowed --name MedveGosher --paths . --icon build/win/bjorni.ico --add-data "build/win/bjorni.ico;." --collect-submodules esptool --collect-submodules mpremote tools/medvegosher/gui.py
+          python -m PyInstaller --clean --noconfirm --onefile --windowed --name MedveGosher --paths . --icon build/win/bjorni.ico --add-data "build/win/bjorni.ico;." --collect-submodules esptool --collect-data esptool --collect-submodules mpremote tools/medvegosher/gui.py
           if (!(Test-Path dist/MedveGosher.exe)) { throw "EXE not produced" }
           if ((Get-Item dist/MedveGosher.exe).Length -lt 1000000) { throw "EXE unexpectedly small" }
           python -c "import pefile; p=pefile.PE('dist/MedveGosher.exe'); assert p.FILE_HEADER.Machine == 0x8664, 'Not Windows x64'"
@@ -77,7 +77,7 @@ jobs:
           if ($proc.ExitCode -ne 0) { throw "Frozen EXE failed with exit code $($proc.ExitCode)" }
           if (!(Test-Path $smoke)) { throw "Frozen EXE did not produce smoke report" }
           $result = Get-Content $smoke -Raw -Encoding utf8 | ConvertFrom-Json
-          if (!$result.ok -or !$result.frozen -or $result.tabs.Count -ne 4) {
+          if (!$result.ok -or !$result.frozen -or $result.tabs.Count -ne 4 -or !$result.stub_file) {
             throw "Frozen EXE smoke report invalid: $(Get-Content $smoke -Raw)"
           }
           Write-Host "Frozen EXE smoke succeeded:" (Get-Content $smoke -Raw)
