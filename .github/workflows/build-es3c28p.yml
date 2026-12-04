@@ -50,20 +50,20 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --disable-pip-version-check "Pillow>=11,<13" "pyinstaller>=6.10,<7" "esptool>=4.9,<6" "mpremote>=1.25,<2" "pyserial==3.5"
-      - name: Validate MedveFlasher core, icon and diagnostics without hardware
+      - name: Validate MedveGosher core, icon and diagnostics without hardware
         shell: pwsh
         run: |
-          python -m unittest discover -s tools/medveflash/tests -p 'test_*.py' -v
+          python -m unittest discover -s tools/medvegosher/tests -p 'test_*.py' -v
       - name: Generate the Bjorny icon from MedveGoshi original sprite
         shell: pwsh
         run: |
-          python -m tools.medveflash.make_icon --output build/win/bjorni.ico --preview build/win/bjorni-preview.png
+          python -m tools.medvegosher.make_icon --output build/win/bjorni.ico --preview build/win/bjorni-preview.png
           if (!(Test-Path build/win/bjorni.ico)) { throw "Bjorny icon generation failed" }
-      - name: Compile stand-alone MedveFlasher.exe for Windows x64
+      - name: Compile stand-alone MedveGosher.exe for Windows x64
         shell: pwsh
         run: |
-          python -m PyInstaller --clean --noconfirm --onefile --windowed --name MedveFlasher --paths . --icon build/win/bjorni.ico --add-data "build/win/bjorni.ico;." --collect-submodules esptool --collect-submodules mpremote tools/medveflash/gui.py
-          if (!(Test-Path dist/MedveFlasher.exe)) { throw "EXE missing" }
+          python -m PyInstaller --clean --noconfirm --onefile --windowed --name MedveGosher --paths . --icon build/win/bjorni.ico --add-data "build/win/bjorni.ico;." --collect-submodules esptool --collect-submodules mpremote tools/medvegosher/gui.py
+          if (!(Test-Path dist/MedveGosher.exe)) { throw "EXE missing" }
       - uses: actions/download-artifact@v4
         with:
           name: medvegoshi-es3c28p-native-UNTESTED
@@ -71,21 +71,21 @@ jobs:
       - name: Assemble single Windows kit with firmware and Bjorny shortcut icon
         shell: pwsh
         run: |
-          $dest = "build/MedveFlasher-ES3C28P-win64-UNTESTED"
+          $dest = "build/MedveGosher-ES3C28P-win64-UNTESTED"
           New-Item -ItemType Directory -Force $dest | Out-Null
-          Copy-Item dist/MedveFlasher.exe $dest/
+          Copy-Item dist/MedveGosher.exe $dest/
           Copy-Item build/win/bjorni.ico $dest/
           Copy-Item build/paired/* $dest/
           if ((Get-Item "$dest/medvegoshi-es3c28p-FACTORY-UNTESTED.bin").Length -ne 16777216) { throw "Unexpected factory size" }
-          Compress-Archive -Path "$dest/*" -DestinationPath "build/MedveFlasher-ES3C28P-win64-UNTESTED.zip" -CompressionLevel Optimal
-          $checksum = (Get-FileHash "build/MedveFlasher-ES3C28P-win64-UNTESTED.zip" -Algorithm SHA256).Hash.ToLower()
-          "$checksum  MedveFlasher-ES3C28P-win64-UNTESTED.zip" | Set-Content -Encoding ascii "build/MedveFlasher-ES3C28P-win64-UNTESTED.zip.sha256"
+          Compress-Archive -Path "$dest/*" -DestinationPath "build/MedveGosher-ES3C28P-win64-UNTESTED.zip" -CompressionLevel Optimal
+          $checksum = (Get-FileHash "build/MedveGosher-ES3C28P-win64-UNTESTED.zip" -Algorithm SHA256).Hash.ToLower()
+          "$checksum  MedveGosher-ES3C28P-win64-UNTESTED.zip" | Set-Content -Encoding ascii "build/MedveGosher-ES3C28P-win64-UNTESTED.zip.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: MedveFlasher-ES3C28P-Windows-x64-UNTESTED
+          name: MedveGosher-ES3C28P-Windows-x64-UNTESTED
           path: |
-            build/MedveFlasher-ES3C28P-win64-UNTESTED.zip
-            build/MedveFlasher-ES3C28P-win64-UNTESTED.zip.sha256
+            build/MedveGosher-ES3C28P-win64-UNTESTED.zip
+            build/MedveGosher-ES3C28P-win64-UNTESTED.zip.sha256
             build/win/bjorni-preview.png
           retention-days: 30
           if-no-files-found: error
@@ -99,15 +99,15 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: MedveFlasher-ES3C28P-Windows-x64-UNTESTED
+          name: MedveGosher-ES3C28P-Windows-x64-UNTESTED
           path: build/release
       - name: Publish paired Windows flasher and factory firmware as prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
-            build/release/MedveFlasher-ES3C28P-win64-UNTESTED.zip \
-            build/release/MedveFlasher-ES3C28P-win64-UNTESTED.zip.sha256 \
+            build/release/MedveGosher-ES3C28P-win64-UNTESTED.zip \
+            build/release/MedveGosher-ES3C28P-win64-UNTESTED.zip.sha256 \
             --repo "$GITHUB_REPOSITORY" --prerelease \
-            --title "MedveGoshi ES3C28P + MedveFlasher Windows x64 ($GITHUB_REF_NAME)" \
+            --title "MedveGoshi ES3C28P + MedveGosher Windows x64 ($GITHUB_REF_NAME)" \
             --notes "Экспериментальная сборка LCDWIKI ES3C28P. Windows x64 EXE с иконкой Бйорни, заводской BIN, нативная прошивка, приложение и SHA256. Аппаратная проверка обязательна; не использовать на других платах."
