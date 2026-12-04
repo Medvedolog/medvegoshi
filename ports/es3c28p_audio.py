@@ -231,6 +231,9 @@ def codec_status(i2c, sound=None):
         found["amp_on"] = bool(sound._pa.value())
         found["stream"] = sound._tx is not None
         found["warmup"] = sound._warmup_until is not None
+        found["feeder_threaded"] = bool(getattr(sound, "threaded", False))
+        found["feeder_max_gap_ms"] = getattr(sound, "max_service_gap_ms", None)
+        found["feeder_gaps_gt_64ms"] = getattr(sound, "service_delays_64ms", None)
     return found
 
 class InvertedPA:
@@ -295,7 +298,7 @@ def make_audio(i2c, *, machine_module=None, clock=None, select_module=None,
     from ports.es3c28p_audio_feeder import AudioFeeder
     try:
         return AudioFeeder(backend, thread_module, clock)
-    except (OSError, RuntimeError) as exc:
+    except Exception as exc:
         # Worker creation failed before it could own the codec. The original
         # single-threaded audio remains available and functional.
         print("ES3C28P: background audio unavailable:", exc)
