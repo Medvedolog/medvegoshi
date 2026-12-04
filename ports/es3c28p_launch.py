@@ -50,9 +50,9 @@ def run_with_profile(profile, *, mode="pet", pet=None, allow_wifi=True,
     if pip_native is not None and type(pip_native) is not bool:
         raise ValueError("Pip native choice must be explicit boolean")
     # Re-verify on every transition; selected pet/save data are not in index.
-    import pip_native
+    import pip_native as native_api
     from ports.v1_bundle_guard import verify_files
-    verify_files(getattr(pip_native,"APP_INDEX_SHA256",None),
+    verify_files(getattr(native_api,"APP_INDEX_SHA256",None),
                  required_entry=APP_NAME + ".py")
     if APP_NAME in sys.modules:
         game=sys.modules[APP_NAME]
@@ -70,7 +70,7 @@ def run_with_profile(profile, *, mode="pet", pet=None, allow_wifi=True,
     # only in real-time mode with a valid epoch (main.pip_em_uso guards it);
     # never overwrite a native sidecar or auto-enable other pets.
     if game.cfg["personagem"] == "pip" and pip_native is not None:
-        game.cfg["pip_native"] = pip_native
+        game.cfg["pip_native"] = bool(pip_native)
         if pip_native and mode == "pet":
             game.cfg["hora"] = "real"
     game.som = profile.som
