@@ -5,13 +5,26 @@ from ports import build_es3c28p_factory as factory
 from ports.package_es3c28p_app import APP_FILES
 
 class FakeFrame:
+    def __init__(self):
+        self.rectangles = []
     def fill(self,*args): pass
-    def fill_rect(self,*args): pass
+    def fill_rect(self,*args): self.rectangles.append(args)
     def text(self,*args): pass
+    def pixel(self,x,y,color=None):
+        return 0 if color is None else None
 
 class Profile:
     def __init__(self):
-        self.tela=type("Screen",(),{"fb":FakeFrame(),"osd_enabled":True})()
+        self.screen_draws = []
+        self.tela=type("Screen",(),{"fb":FakeFrame(),"osd_enabled":True,
+                                    "mostrar": lambda _screen: self.screen_draws.append(True)})()
+
+
+class FakeClock:
+    def __init__(self):
+        self.delays = []
+    def ticks_ms(self): return 100
+    def sleep_ms(self, milliseconds): self.delays.append(milliseconds)
 
 class HomeTests(unittest.TestCase):
     def test_menu_matches_main_palette_and_noto_font(self):
@@ -102,15 +115,34 @@ class HomeTests(unittest.TestCase):
         self.assertEqual(home.hit_row(220,41+35*5,6),5)
         self.assertIsNone(home.hit_row(10,52,6))
     def test_click_mode_and_back(self):
-        h=home.Home(Profile())
+        profile, clock = Profile(), FakeClock()
+        h=home.Home(profile,clock=clock)
         h.choose(15,41)
         self.assertEqual(h.page,"modes")
         launches=[]
-        h._launch=lambda mode=None: launches.append(mode or h.selected_mode)
+        h._launch=lambda mode=None: launches.append((mode or h.selected_mode,
+                                                     len(profile.screen_draws)))
         h.choose(16,52+45*2)
-        self.assertEqual(launches,["explore"])
+        self.assertEqual(launches,[("explore",1)])
+        self.assertEqual(clock.delays,[140])
+        self.assertIn((12,142,216,32,home.ACCENT),
+                      profile.tela.fb.rectangles)
         h.choose(15,252)
         self.assertEqual(h.page,"home")
+
+    def test_pet_name_receives_highlight_before_game_starts(self):
+        from zoo import registry
+        profile, clock = Profile(), FakeClock()
+        h = home.Home(profile,clock=clock)
+        h.page = "pets"
+        launches = []
+        h._launch = lambda mode=None: launches.append(
+            (h.selected_pet,len(profile.screen_draws)))
+        h.choose(50,100)
+        self.assertEqual(launches,[(registry.ELENCO[h.pet_idx],1)])
+        self.assertIn((12,86,216,39,home.ACCENT),
+                      profile.tela.fb.rectangles)
+        self.assertEqual(clock.delays,[140])
     def test_osd_toggle_in_settings(self):
         p = Profile()
         h = home.Home(p)
