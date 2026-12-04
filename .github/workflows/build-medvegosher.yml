@@ -60,6 +60,29 @@ jobs:
           if (!(Test-Path dist/MedveGosher.exe)) { throw "EXE not produced" }
           if ((Get-Item dist/MedveGosher.exe).Length -lt 1000000) { throw "EXE unexpectedly small" }
           python -c "import pefile; p=pefile.PE('dist/MedveGosher.exe'); assert p.FILE_HEADER.Machine == 0x8664, 'Not Windows x64'"
+      - name: Smoke-test the actual packaged EXE and its Tk widgets
+        shell: pwsh
+        run: |
+          $smoke = Join-Path $env:RUNNER_TEMP "medvegosher-frozen-smoke.json"
+          $exe = (Resolve-Path "dist/MedveGosher.exe").Path
+          $proc = Start-Process -FilePath $exe -ArgumentList @("--smoke-test", $smoke) -PassThru
+          try {
+            Wait-Process -Id $proc.Id -Timeout 45 -ErrorAction Stop
+          } catch {
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            throw "Frozen EXE did not exit within 45 seconds"
+          }
+          $proc.Refresh()
+          if ($proc.ExitCode -ne 0) { throw "Frozen EXE failed with exit code $($proc.ExitCode)" }
+          if (!(Test-Path $smoke)) { throw "Frozen EXE did not produce smoke report" }
+          $result = Get-Content $smoke -Raw -Encoding utf8 | ConvertFrom-Json
+          if (!$result.ok -or !$result.frozen -or $result.tabs.Count -ne 4) {
+            throw "Frozen EXE smoke report invalid: $(Get-Content $smoke -Raw)"
+          }
+          Write-Host "Frozen EXE smoke succeeded:" (Get-Content $smoke -Raw)
+      - name: Collect standalone app
+        shell: pwsh
+        run: |
           New-Item -ItemType Directory -Force build/standalone | Out-Null
           Copy-Item dist/MedveGosher.exe build/standalone/
           Copy-Item build/win/bjorni.ico build/standalone/
@@ -120,10 +143,24 @@ jobs:
         with:
           name: MedveGosher-win64-firmware-kit-UNTESTED
           path: build/release
+      - uses: actions/download-artifact@v4
+        with:
+          name: MedveGosher-Windows-x64-EXE
+          path: build/standalone
       - name: Publish standalone flasher and existing validated firmware kit
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          gh release create "$GITHUB_REF_NAME" build/release/MedveGosher-win64-firmware-kit-UNTESTED.zip build/release/MedveGosher-win64-firmware-kit-UNTESTED.zip.sha256 --repo "$GITHUB_REPOSITORY" --prerelease --title "MedveGosher Windows x64 ($GITHUB_REF_NAME)" --notes "Экспериментальный Windows-прошивальщик с оригинальной иконкой Бйорни и уже собранными проверенными по SHA256 образами MedveGoshi. Источники и SHA прошивок указаны в KIT-MANIFEST.json; сборка MicroPython заново не запускается. Не проверено на аппаратном стенде."
+          cd build/standalone
+          sha256sum MedveGosher.exe > MedveGosher.exe.sha256
+          cd ../..
+          gh release create "$GITHUB_REF_NAME" \
+            build/standalone/MedveGosher.exe \
+            build/standalone/MedveGosher.exe.sha256 \
+            build/release/MedveGosher-win64-firmware-kit-UNTESTED.zip \
+            build/release/MedveGosher-win64-firmware-kit-UNTESTED.zip.sha256 \
+            --repo "$GITHUB_REPOSITORY" --prerelease \
+            --title "MedveGosher Windows x64 ($GITHUB_REF_NAME)" \
+            --notes "Экспериментальный Windows-прошивальщик Бйорни. Windows CI проверяет запуск настоящего PyInstaller EXE и Tk GUI. В комплекте ES3C28P factory; AMOLED V1 пока экспериментальный образ, не для установки одной кнопкой. Источники и SHA прошивок — KIT-MANIFEST.json. Аппаратные тесты, USB-обрывы и полный игровой FPS не подтверждены. Не для массового релиза."
