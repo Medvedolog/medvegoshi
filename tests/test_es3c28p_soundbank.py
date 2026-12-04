@@ -111,8 +111,16 @@ class NativePipMenuTests(unittest.TestCase):
         from zoo import registry
         self.assertIn("pip", registry.ELENCO)
         self.assertEqual(registry.NOMES["pip"], "Пип")
-        profile = type("Profile", (), {"tela": type("Tela", (), {
-            "fb": object(), "osd_enabled": True})()})()
+        class Frame:
+            def fill(self, *args): pass
+            def fill_rect(self, *args): pass
+            def pixel(self, x, y, color=None):
+                return 0 if color is None else None
+        class Screen:
+            fb = Frame()
+            osd_enabled = True
+            def mostrar(self): pass
+        profile = type("Profile", (), {"tela": Screen()})()
         ui = home.Home(profile)
         ui.page = "pets"
         ui.pet_idx = registry.ELENCO.index("pip")
