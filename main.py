@@ -2068,9 +2068,21 @@ def principal():
                 # Idle settings: keep touch responsive without busy-looping
                 # on I2C at hundreds of polls/s while LCD stays static.
                 time.sleep_ms(10)
-            if time.ticks_diff(agora, ultimo_gc) > 1000:     # limpar a memoria a cada quadro custava caro
-                ultimo_gc = agora
-                gc.collect()
+            gc_age = time.ticks_diff(agora, ultimo_gc)
+            if gc_age > 1000:
+                # The mandatory 1Hz full-heap sweep causes visible frame
+                # hitches. On ES3C28P collect immediately under memory pressure,
+                # otherwise no more often than once every five seconds.
+                # Other profiles retain their original one-second cadence.
+                low_heap = (runtime_profile_id == 'ips-28-es3c28p' and
+                            gc.mem_free() < 384 * 1024)
+                if (runtime_profile_id != 'ips-28-es3c28p' or
+                        gc_age > 5000 or low_heap):
+                    ultimo_gc = agora
+                    gc_started = time.ticks_ms()
+                    gc.collect()
+                    if runtime_profile_id == 'ips-28-es3c28p':
+                        tela.gc_ms = time.ticks_diff(time.ticks_ms(), gc_started)
     finally:
         if runtime_allow_wifi and not runtime_clock_write:
             rede.ficar_offline(True)
