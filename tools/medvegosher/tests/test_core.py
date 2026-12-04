@@ -206,6 +206,99 @@ class CoreTests(unittest.TestCase):
         self.assertTrue(all(call[0:2] == ["fs", "cp"] for call in sent))
 
 
+
+class ExternalFirmwareTests(unittest.TestCase):
+    def setUp(self):
+        self.t = tempfile.TemporaryDirectory()
+        self.addCleanup(self.t.cleanup)
+        self.root = Path(self.t.name)
+        self.image = self.root / "some-vendor-firmware-2023.bin"
+        self.image.write_bytes(b"\xe9" + bytes(range(1, 24)) + b"\x00" * 8000)
+
+    def test_select_unbundled_old_version_from_any_folder(self):
+        img = core.inspect_external_bin(self.image, "0x0", 4 * 1024 * 1024)
+        self.assertEqual(img.path, self.image)
+        self.assertEqual(img.size, self.image.stat().st_size)
+        self.assertTrue(img.starts_with_esp_header)
+        self.assertEqual(img.sha256, sha(self.image))
+        self.assertEqual(img.offset, 0)
+        self.assertEqual(core.parse_flash_offset("0x10000"), 65536)
+        self.assertEqual(core.parse_flash_offset("4096"), 4096)
+
+    def test_list_bin_in_exe_folder_and_firmware_subfolder(self):
+        child = self.root / "firmware"
+        child.mkdir()
+        (child / "old.bin").write_bytes(b"old")
+        (child / "skip.zip").write_bytes(b"zip")
+        found = core.local_firmware_bins(self.root)
+        self.assertEqual(set(found), {str(self.image), str(child / "old.bin")})
+
+    def test_wrong_address_size_or_extension_refused(self):
+        for offset in ("-1", "0x1001", "one", "", "-0x1000"):
+            with self.subTest(offset=offset):
+                with self.assertRaises(ValueError):
+                    core.inspect_external_bin(self.image, offset)
+        with self.assertRaises(core.BundleError):
+            core.inspect_external_bin(self.image, 0x10000, 0x11000)
+        with self.assertRaises(core.BundleError):
+            core.inspect_external_bin(self.root / "nonexistent.bin", "0x0")
+        with self.assertRaises(core.BundleError):
+            core.inspect_external_bin(self.image.with_suffix(".zip"), "0x0")
+
+    def test_foreign_bin_can_flash_matching_generic_esp32(self):
+        calls = []
+        class Stub:
+            def main(self, args):
+                calls.append(args)
+        result = core.flash_external(
+            "COM15", self.image, "0x10000", esptool_module=Stub(),
+            profile="esp32c3-generic",
+            probe_fn=lambda port: core.ProbeResult(
+                "esp32c3", 4 * 1024 * 1024, "test"),
+            acknowledged=True)
+        self.assertEqual(result.offset, 0x10000)
+        self.assertEqual(calls[0][:4], ["--chip", "esp32c3", "--port", "COM15"])
+        self.assertEqual(calls[0][-3:], ["write-flash", "0x10000", str(self.image)])
+
+    def test_external_flash_requires_ack_and_probed_chip(self):
+        class Stub:
+            def __init__(self):
+                self.calls = []
+            def main(self, args):
+                self.calls.append(args)
+        stub = Stub()
+        probe = lambda port: core.ProbeResult("esp32c3", 4 * 1024 * 1024, "mock")
+        with self.assertRaises(PermissionError):
+            core.flash_external("COM6", self.image, esptool_module=stub,
+                                profile="esp32c3-generic", probe_fn=probe)
+        with self.assertRaises(RuntimeError):
+            core.flash_external("COM6", self.image, esptool_module=stub,
+                                profile="lcdwiki-es3c28p", probe_fn=probe,
+                                acknowledged=True)
+        with self.assertRaises(core.BundleError):
+            core.flash_external("COM6", self.image, "0x400000",
+                                esptool_module=stub,
+                                profile="esp32c3-generic", probe_fn=probe,
+                                acknowledged=True)
+        self.assertEqual(stub.calls, [])
+
+    def test_external_flash_can_target_our_unreleased_waveshare_profile(self):
+        class Stub:
+            def __init__(self):
+                self.calls = []
+            def main(self, args):
+                self.calls.append(args)
+        stub = Stub()
+        core.flash_external(
+            "COM4", self.image, "0x0", esptool_module=stub,
+            profile="waveshare-amoled-18-v1",
+            probe_fn=lambda port: core.ProbeResult(
+                "esp32s3", 16 * 1024 * 1024, "test"),
+            acknowledged=True)
+        self.assertEqual(len(stub.calls), 1)
+        self.assertEqual(stub.calls[0][-2], "0x0")
+
+
 class IconTests(unittest.TestCase):
     def test_bjorni_icon_is_generated_from_idle_cell(self):
         try:
