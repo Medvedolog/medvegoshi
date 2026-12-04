@@ -29,7 +29,7 @@
 ## Локальный запуск и проверка
 
 ```powershell
-python -m pip install "esptool>=4.9,<6" "mpremote>=1.25,<2" "pyserial==3.5" "Pillow>=11,<13"
+python -m pip install "esptool>=5,<6" "mpremote>=1.25,<2" "pyserial==3.5" "Pillow>=11,<13"
 python -m unittest discover -s tools/medvegosher/tests -p "test_*.py" -v
 python -m tools.medvegosher.make_icon --output build/win/bjorni.ico
 python -m tools.medvegosher.gui
