@@ -30,9 +30,9 @@ jobs:
           python -m ports.verify_es3c28p_bundle build/es3c28p/app.zip
       - name: Validate Windows flasher core and Bjorny icon on host
         run: |
-          python -m compileall -q tools/medveflash
-          python -m unittest discover -s tools/medveflash/tests -p 'test_*.py' -v
-          python -m tools.medveflash.make_icon --output build/es3c28p/bjorni.ico
+          python -m compileall -q tools/medvegosher
+          python -m unittest discover -s tools/medvegosher/tests -p 'test_*.py' -v
+          python -m tools.medvegosher.make_icon --output build/es3c28p/bjorni.ico
           test -s build/es3c28p/bjorni.ico
       - name: Check Cyrillic bitmap font and app tests
         run: python -m unittest discover -s tests -p 'test_*.py'
