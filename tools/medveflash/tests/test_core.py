@@ -85,11 +85,12 @@ class CoreTests(unittest.TestCase):
             core.flash("tcp://host:23", self.root / core.FACTORY, esptool_module=Stub())
 
     def test_credentials_cannot_inject_device_script(self):
-        ssid = "Портативная сеть';__import__('machine').reset()"
+        ssid = "x';print(1)#"
         password = "safePass123"
         code = core.wifi_script(ssid, password)
         self.assertIn("MG-WIFI-SAVED", code)
-        self.assertEqual(code.count("machine"), 1)
+        self.assertEqual(code.count("print(1)"), 1)
+        self.assertIn("json.loads", code)
         with self.assertRaises(ValueError):
             core.wifi_script("wifi", "abc")
         self.assertIn("wifi.json.new", code)
