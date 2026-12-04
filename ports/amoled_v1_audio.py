@@ -65,6 +65,8 @@ class AudioUnavailable(RuntimeError):
 class V1Audio:
     """Call atualizar() in the game loop and close() in its finally block."""
 
+    I2S_BUFFER_BYTES = DMA_BYTES  # ES3C28P can override without touching V1.
+
     microphone_available = False
 
     def __init__(self, i2c, machine, native, clock, select_api, volume):
@@ -95,7 +97,7 @@ class V1Audio:
         try:
             self._tx = i2s(I2S_ID, sck=pin(I2S_BCLK), ws=pin(I2S_WS),
                            sd=pin(I2S_DOUT), mode=i2s.TX, bits=32,
-                           format=i2s.STEREO, rate=SAMPLE_RATE, ibuf=DMA_BYTES)
+                           format=i2s.STEREO, rate=SAMPLE_RATE, ibuf=self.I2S_BUFFER_BYTES)
             self._poller = select_api.poll()
             self._poller.register(self._tx, self._poll_out)
             # Pinned ESP32 MP_STREAM_POLL enables the timeout=0 DMA writer.
