@@ -132,12 +132,12 @@ class Tests(unittest.TestCase):
         class Raw:
             def readfrom_mem(self, addr, reg, n):
                 assert lock.held
-                return b"\\x83"
+                return b"\x83"
             def writeto_mem(self, addr, reg, data):
                 assert lock.held
                 return None
         bus = b.SerializedI2C(Raw(), lock)
-        self.assertEqual(bus.readfrom_mem(0x18, 0xFD, 1), b"\\x83")
+        self.assertEqual(bus.readfrom_mem(0x18, 0xFD, 1), b"\x83")
         bus.writeto_mem(0x18, 0x31, b"\\x60")
         self.assertEqual(lock.calls, 2)
         self.assertFalse(lock.held)
