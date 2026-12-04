@@ -136,7 +136,7 @@ class Home:
                     self.fb.fill_rect(12, 86, 216, 39, ACCENT)
                     self.fb.fill_rect(12, 86, 4, 39, CREAM)
                 _text(self.fb, registry.NOMES.get(key, key), 20, 94,
-                      INK if selected else INK, 2)
+                      INK, 2)
                 _line(self.fb, "< Предыдущий", 156)
                 _line(self.fb, "> Следующий", 194)
                 if key == "pip":
@@ -209,7 +209,8 @@ class Home:
         """Show the selected mode/pet before the blocking game launcher."""
         self.draw()
         # One short, deliberate visual acknowledgment; not a per-frame sleep.
-        self.clock.sleep_ms(140)
+        (self.clock.sleep_ms(140) if hasattr(self.clock, 'sleep_ms')
+         else self.clock.sleep(0.14))
         self._launch(mode)
 
     def _launch(self, mode=None):
