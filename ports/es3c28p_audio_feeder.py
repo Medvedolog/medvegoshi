@@ -28,6 +28,7 @@ class AudioFeeder:
         self._period = service_period_ms
         self._lock = threads.allocate_lock()
         self._sound = None  # (method, name), most recent event wins like _pending
+        self._inflight = False
         self._volume_ticket = None
         self._enabled = bool(backend.ligado)
         self._closing = False
@@ -101,7 +102,14 @@ class AudioFeeder:
 
     @property
     def busy(self):
-        return self.available and (self._sound is not None or self._backend.busy)
+        # A diagnostic must not observe a transient idle gap between taking
+        # a queued sound and submitting it to the underlying driver.
+        self._lock.acquire()
+        try:
+            pending = self._sound is not None or self._inflight
+        finally:
+            self._lock.release()
+        return self.available and (pending or self._backend.busy)
 
     @property
     def last_error(self):
@@ -144,6 +152,7 @@ class AudioFeeder:
                     enabled = self._enabled
                     sound = self._sound
                     self._sound = None
+                    self._inflight = sound is not None
                     ticket = self._volume_ticket
                     self._volume_ticket = None
                 finally:
@@ -166,11 +175,14 @@ class AudioFeeder:
                         self._backend.play_pip(name)
                     else:
                         self._backend.tocar(name)
+                self._inflight = False
 
                 self._backend.atualizar()
                 if not self._backend.available:
                     break
-                self._sleep(self._clock, self._period)
+                # Save VM scheduling overhead when nothing is playing.
+                idle = not self._backend.busy
+                self._sleep(self._clock, 16 if idle else self._period)
         except Exception as exc:
             self._error = str(exc)
             print("ES3C28P audio worker failed:", self._error)
