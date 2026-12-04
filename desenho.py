@@ -22,7 +22,7 @@ _speech_bounds = None  # logical framebuffer hitbox; only last visible speech
 def usar_escala_porta(multiplier=1.0):
     """Game animals only, never menu thumbnails or non-ES3C28P boards."""
     global _port_pet_scale
-    if not 1.0 <= multiplier <= 1.5:
+    if not 0.5 <= multiplier <= 1.5:
         raise ValueError("pet scale outside supported range")
     _port_pet_scale = float(multiplier)
 
@@ -1216,7 +1216,7 @@ def personagem(id, cx, pe, olhos='normal', boca='sorriso', doente=False, contorn
     # Keep the procedural artist for missing/corrupt packs and direct stretches.
     # Whole-pose turns support packs by composing them before the transform.
     sprite_info = None
-    if _T is None and id in ELENCO:
+    if _T is None and id in ELENCO and not (id == "pip" and pip_state is not None):
         sprite_info = zoo_sprites.draw(_fb, id, cx, pe, s, olhos, boca, doente,
                                        disp_w=W, disp_h=H)
     if sprite_info is None:
