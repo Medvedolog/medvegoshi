@@ -28,6 +28,12 @@ jobs:
           mkdir -p build/es3c28p
           python -m ports.package_es3c28p_app --output build/es3c28p/app.zip
           python -m ports.verify_es3c28p_bundle build/es3c28p/app.zip
+      - name: Validate Windows flasher core and Bjorny icon on host
+        run: |
+          python -m compileall -q tools/medveflash
+          python -m unittest discover -s tools/medveflash/tests -p 'test_*.py' -v
+          python -m tools.medveflash.make_icon --output build/es3c28p/bjorni.ico
+          test -s build/es3c28p/bjorni.ico
       - name: Check Cyrillic bitmap font and app tests
         run: python -m unittest discover -s tests -p 'test_*.py'
       - name: Run Zoo/Pip integration and regression tests
