@@ -41,7 +41,7 @@ def configure_wifi_portal(portal):
                       "> сеть: MedveGoshi", "BOOT: выход")
 
 
-HOME = ("Играть", "Питомцы", "Игры", "Wi-Fi", "Диагностика", "Настройки")
+HOME = ("Играть", "Пип C-ядро", "Игры", "Wi-Fi", "Диагностика", "Настройки")
 MODES = (("pet", "Забота"), ("companion", "Сам"), ("explore", "Гуляшки"))
 TESTS = ("Экран", "Сенсор", "Память", "Питание", "Звук", "Микрофон", "microSD")
 GAMES = ("Прогулка", "Лови звёзды", "Ловкие лапы")
@@ -91,10 +91,7 @@ class Home:
         self.clock = clock
         self.fb = profile.tela.fb
         self.page = "home"
-        self.pet_idx = 0
-        self.selected_pet = None
-        self.selected_mode = "pet"
-        self.pip_native_opt_in = True  # Explicit button in Zoo, not legacy config default
+        # Pip has its own full C-engine screen, not an item in the home Zoo picker.
         self.notice = ""
         self.audio_opt_in = False
         self.audio_error = None
@@ -124,35 +121,6 @@ class Home:
                 _line(self.fb, label, 41 + i * 35)
             if self.audio_error:
                 _text(self.fb, "Аудио: ошибка", 14, 255, RED)
-        elif p == "pets":
-            ids = registry.ELENCO
-            if ids:
-                self.pet_idx %= len(ids)
-                key = ids[self.pet_idx]
-                _text(self.fb, "Выбор друга:", 20, 55, INK)
-                # Current candidate gets an unambiguous selection state on tap.
-                selected = self.selected_pet == key
-                if selected:
-                    self.fb.fill_rect(12, 86, 216, 39, ACCENT)
-                    self.fb.fill_rect(12, 86, 4, 39, CREAM)
-                _text(self.fb, registry.NOMES.get(key, key), 20, 94,
-                      INK, 2)
-                _line(self.fb, "< Предыдущий", 156)
-                _line(self.fb, "> Следующий", 194)
-                if key == "pip":
-                    _text(self.fb, "Коснись имени: играть", 12, 130, INK)
-                    # A separate explicit tap selects Pip's native C life
-                    # engine. It requires real time + an initialized RTC.
-                    self.fb.fill_rect(12, 228, 216, 23, ACCENT)
-                    _text(self.fb, "Пип C-ядро: " + (
-                        "ВКЛ" if self.pip_native_opt_in else "ВЫКЛ"),
-                        19, 229, INK)
-                else:
-                    _text(self.fb, "Коснись имени: играть", 12, 130, INK)
-        elif p == "modes":
-            for i, (mode, label) in enumerate(MODES):
-                _line(self.fb, label, 52 + i * 45, mode == self.selected_mode)
-            _text(self.fb, "Выбери режим", 12, 200, INK)
         elif p == "games":
             for i, label in enumerate(GAMES):
                 _line(self.fb, label, 52 + i * 45)
@@ -206,7 +174,7 @@ class Home:
         self.p.tela.mostrar()
 
     def _launch_feedback(self, mode=None):
-        """Show the selected mode/pet before the blocking game launcher."""
+        """Acknowledge launch before starting the saved game or native Pip."""
         self.draw()
         # One short, deliberate visual acknowledgment; not a per-frame sleep.
         (self.clock.sleep_ms(140) if hasattr(self.clock, 'sleep_ms')
@@ -218,15 +186,12 @@ class Home:
         # The launcher keeps the same HAL instance; returning from the game's
         # 'Home' action keeps persistent slots, not a second copy of the game.
         es3c28p_launch.run_with_profile(
-            self.p, mode=mode or self.selected_mode,
-            pet=self.selected_pet, allow_wifi=True,
-            pip_native=(self.pip_native_opt_in
-                        if self.selected_pet == "pip" else None))
+            self.p, mode=mode, pet=None, allow_wifi=True,
+            pip_native=None)
         # Shared game can toggle "Звук/Тихо". Reflect the actual audio
         # state when returning to the hardware home, not stale UI state.
         self.audio_opt_in = bool(getattr(self.p.som, "ligado", False))
         self.page = "home"
-        self.selected_pet = None
 
     def _set_audio(self, enable, *, show_error=True):
         """Default-on speaker, never fail device boot if codec/I2S is absent."""
@@ -361,16 +326,27 @@ class Home:
     def choose(self, x, y):
         p = self.page
         if p != "home" and y >= 252:
-            self.page = "home" if p in ("pets","modes","games","tests","settings") else "tests" if p in ("result","test_screen","test_touch") else "settings"
+            self.page = "home" if p in ("games","tests","settings") else "tests" if p in ("result","test_screen","test_touch") else "settings"
             return
         if p == "home":
             i = hit_row(x,y,len(HOME))
             if i is None:
                 return
             if i == 0:
-                self.page = "modes"
+                self._launch_feedback()
             elif i == 1:
-                self.page = "pets"
+                from ports import es3c28p_pip_full
+                # Dedicated C pet: does not change current Zoo character or
+                # mode. Home's hardware profile and sound toggle are reused.
+                self.draw()
+                try:
+                    es3c28p_pip_full.run(self.p, clock=self.clock)
+                    self.audio_error = None
+                except Exception as exc:
+                    self.notice = "Пип C: ошибка, см. USB"
+                    print("ES3C28P native Pip:", type(exc).__name__, exc)
+                    self.page = "result"
+                self.audio_opt_in = bool(getattr(self.p.som, "ligado", False))
             elif i == 2:
                 self.page = "games"
             elif i == 3:
@@ -379,24 +355,6 @@ class Home:
                 self.page = "tests"
             elif i == 5:
                 self.page = "settings"
-        elif p == "pets":
-            from zoo import registry
-            n=len(registry.ELENCO)
-            if n:
-                if registry.ELENCO[self.pet_idx] == "pip" and 228 <= y < 252:
-                    self.pip_native_opt_in = not self.pip_native_opt_in
-                elif 156 <= y < 189:
-                    self.pet_idx = (self.pet_idx - 1) % n
-                elif 194 <= y < 227:
-                    self.pet_idx = (self.pet_idx + 1) % n
-                elif 80 <= y < 150:
-                    self.selected_pet=registry.ELENCO[self.pet_idx]
-                    self._launch_feedback()
-        elif p == "modes":
-            i = hit_row(x,y,len(MODES),top=52,stride=45)
-            if i is not None:
-                self.selected_mode=MODES[i][0]
-                self._launch_feedback()
         elif p == "games":
             i = hit_row(x,y,len(GAMES),top=52,stride=45)
             if i == 0:
@@ -431,20 +389,10 @@ class Home:
                 self.p.tela.osd_enabled = not self.p.tela.osd_enabled
 
     def choose_gesture(self, down, last):
-        """On the Zoo page a horizontal swipe changes animals.
-
-        A dragged contact on other pages must not accidentally activate the
-        button at its initial position.
-        """
+        """Ignore drags; only short released taps activate Home controls."""
         if down is None or last is None:
             return
         dx, dy = last[0] - down[0], last[1] - down[1]
-        if self.page == "pets" and abs(dx) >= 38 and abs(dx) > abs(dy):
-            from zoo import registry
-            if registry.ELENCO:
-                step = 1 if dx < 0 else -1
-                self.pet_idx = (self.pet_idx + step) % len(registry.ELENCO)
-            return
         if abs(dx) + abs(dy) > 30:
             return
         self.choose(*down)
