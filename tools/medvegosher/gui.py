@@ -13,7 +13,7 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 
-from tools.medvegosher import core
+from tools.medvegosher import core, profiles
 
 
 def app_directory():
@@ -39,12 +39,16 @@ class Flasher(tk.Tk):
         self.events = queue.Queue()
         self.working = False
         self.package = tk.StringVar(value=str(app_directory()))
+        self.profile_choice = tk.StringVar(value=profiles.DEFAULT_PROFILE.label)
+        self.profile_note = tk.StringVar()
+        self.profile_by_label = {p.label: p for p in profiles.PROFILES}
         self.port = tk.StringVar()
         self.speed = tk.StringVar(value=str(core.SPEED))
         self.wifi_ssid = tk.StringVar()
         self.wifi_pass = tk.StringVar()
         self.status = tk.StringVar(value="Выберите COM-порт и проверьте комплект.")
         self._layout()
+        self._profile_changed()
         self._ports()
         self.after(80, self._drain)
 
@@ -53,11 +57,23 @@ class Flasher(tk.Tk):
         outer.pack(fill="both", expand=True)
         ttk.Label(outer, text="MedveGosher",
                   font=("Segoe UI", 19, "bold")).pack(anchor="w")
-        ttk.Label(outer, text="Бйорни • ESP32-S3 / LCDWIKI ES3C28P 2.8 • 16 МиБ Flash",
+        ttk.Label(outer, text="Бйорни • Целевые платы MedveGoshi прежде других ESP32",
                   foreground="#555555").pack(anchor="w", pady=(1, 10))
 
         setup = ttk.LabelFrame(outer, text="Плата и комплект", padding=10)
         setup.pack(fill="x")
+        board_row = ttk.Frame(setup)
+        board_row.pack(fill="x", pady=(0, 7))
+        ttk.Label(board_row, text="Плата:").pack(side="left")
+        self.profile_combo = ttk.Combobox(
+            board_row, textvariable=self.profile_choice,
+            values=tuple(p.label for p in profiles.TARGET_PROFILES) +
+                   tuple(p.label for p in profiles.OTHER_PROFILES),
+            state="readonly", width=56)
+        self.profile_combo.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        self.profile_combo.bind("<<ComboboxSelected>>", self._profile_changed)
+        ttk.Label(setup, textvariable=self.profile_note, wraplength=695,
+                  foreground="#8c3b1e").pack(anchor="w", pady=(0, 7))
         row = ttk.Frame(setup)
         row.pack(fill="x")
         ttk.Label(row, text="COM-порт:").pack(side="left")
@@ -89,6 +105,12 @@ class Flasher(tk.Tk):
             button = ttk.Button(buttons, text=name, command=callback)
             button.pack(side="left", fill="x", expand=True, padx=3)
             self.actions.append(button)
+            if name == "Заводская прошивка":
+                self.factory_button = button
+            elif name == "Обновить с сохранением":
+                self.update_button = button
+            elif name == "Тест MicroPython":
+                self.micropython_button = button
         ttk.Label(actions, wraplength=705, foreground="#8c3b1e",
                   text="Заводская запись полностью заменяет Flash. Обновление "
                        "сначала копирует известные файлы питомцев и Wi-Fi на ПК, "
@@ -113,6 +135,7 @@ class Flasher(tk.Tk):
         apply = ttk.Button(wr, text="Сохранить Wi-Fi", command=self._save_wifi)
         apply.pack(side="left", padx=(12, 0))
         self.actions.extend((scan, apply))
+        self.wifi_buttons = (scan, apply)
         ttk.Label(wifi, text="Пароль не записывается в журнал. После записи "
                            "Wi-Fi перезагрузите плату.",
                   foreground="#555555").pack(anchor="w", pady=(6, 0))
@@ -123,10 +146,36 @@ class Flasher(tk.Tk):
                                             font=("Consolas", 9))
         self.log.pack(fill="both", expand=True)
         ttk.Label(outer, foreground="#555555", wraplength=730,
-                  text="Прошивка только для LCDWIKI ES3C28P. BOOT + RST — режим прошивки; "
-                       "обычный запуск — для Wi-Fi и резервных копий. "
-                       "Аппаратные тесты на конкретном экземпляре обязательны.").pack(
+                  text="BOOT + RST — ROM-загрузчик; обычный запуск — для Wi-Fi "
+                       "и резервных копий. ESP32-S3 определяется, но саму "
+                       "модель платы ROM не сообщает. AMOLED V2 не поддерживается.").pack(
                        anchor="w", pady=(8, 0))
+
+    def _selected_profile(self):
+        return self.profile_by_label[self.profile_choice.get()]
+
+    def _profile_changed(self, event=None):
+        p = self._selected_profile()
+        mode = ("Доступна экспериментальная прошивка" if p.flash_enabled
+                else "Только определение чипа / Flash; запись заблокирована")
+        self.profile_note.set(p.description + " | " + mode)
+        self._refresh_controls()
+
+    def _refresh_controls(self):
+        p = self._selected_profile()
+        enabled = not self.working
+        for button in self.actions:
+            button.configure(state="normal" if enabled else "disabled")
+        self.factory_button.configure(
+            state="normal" if enabled and p.flash_enabled else "disabled")
+        self.update_button.configure(
+            state="normal" if enabled and p.update_supported else "disabled")
+        self.micropython_button.configure(
+            state="normal" if enabled and p.id == "lcdwiki-es3c28p" else "disabled")
+        for button in self.wifi_buttons:
+            button.configure(
+                state="normal" if enabled and p.wifi_supported else "disabled")
+        self.profile_combo.configure(state="readonly" if enabled else "disabled")
 
     def _append(self, msg):
         self.log.configure(state="normal")
@@ -161,8 +210,7 @@ class Flasher(tk.Tk):
             return
         self.working = True
         self.status.set(title + "...")
-        for btn in self.actions:
-            btn.configure(state="disabled")
+        self._refresh_controls()
         def worker():
             try:
                 action()
@@ -193,8 +241,7 @@ class Flasher(tk.Tk):
                     self.working = False
                     self.status.set(value)
                     self._append(value)
-                    for btn in self.actions:
-                        btn.configure(state="normal")
+                    self._refresh_controls()
                     (messagebox.showinfo if ok else messagebox.showerror)(
                         "MedveGosher", value)
         except queue.Empty:
@@ -210,8 +257,8 @@ class Flasher(tk.Tk):
             raise RuntimeError("Операция отменена пользователем")
         return gate["port"]
 
-    def _bundle(self):
-        package = core.Bundle(self.package.get())
+    def _bundle(self, profile, directory):
+        package = core.Bundle(directory, profile)
         self._report("Проверка комплекта (SHA256 + связность firmware/app)...")
         digest = package.verify()
         self._report("Комплект ES3C28P проверен. Индекс игры: " + digest[:16] + "...")
@@ -224,9 +271,17 @@ class Flasher(tk.Tk):
         return port
 
     def _verify(self):
-        self._start("Проверка комплекта", lambda: self._bundle())
+        profile, directory = self._selected_profile(), self.package.get()
+        if not profile.flash_enabled:
+            messagebox.showwarning("Профиль", "Для выбранной платы ещё нет "
+                                   "проверенного заводского пакета.")
+            return
+        self._start("Проверка комплекта",
+                    lambda: self._bundle(profile, directory))
 
     def _factory(self):
+        profile = profiles.require_flashable(self._selected_profile())
+        directory = self.package.get()
         if not self.port.get():
             messagebox.showwarning("COM", "Выберите COM-порт")
             return
@@ -238,8 +293,8 @@ class Flasher(tk.Tk):
         port, baud = self.port.get(), int(self.speed.get())
         ssid, password = self.wifi_ssid.get(), self.wifi_pass.get()
         def operation():
-            pkg = self._bundle()
-            core.flash(port, pkg.factory, self._report, baud=baud)
+            pkg = self._bundle(profile, directory)
+            core.flash(port, pkg.factory, self._report, baud=baud, profile=profile)
             if ssid:
                 next_port = self._prompt_device(
                     "Заводская прошивка записана. Отпустите BOOT, перезапустите "
@@ -252,6 +307,11 @@ class Flasher(tk.Tk):
         self._start("Заводская прошивка", operation)
 
     def _update(self):
+        profile = profiles.require_flashable(self._selected_profile())
+        if not profile.update_supported:
+            messagebox.showwarning("Профиль", "Обновление на этой плате не поддерживается")
+            return
+        directory = self.package.get()
         if not self.port.get():
             messagebox.showwarning("COM", "Выберите COM-порт")
             return
@@ -266,7 +326,7 @@ class Flasher(tk.Tk):
         folder = Path.home() / "Documents" / "MedveGoshi backups" / (
             datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
         def operation():
-            pkg = self._bundle()
+            pkg = self._bundle(profile, directory)
             self._report("Режим 1/3: перед BOOT загрузите обычную игру для чтения файлов.")
             core.backup(port, folder, self._report)
             self._report("Резервная копия сохранена: " + str(folder))
@@ -275,7 +335,7 @@ class Flasher(tk.Tk):
                 "удерживайте BOOT, нажмите и отпустите RST, отпустите BOOT. "
                 "При изменении COM-порта выберите новый порт и нажмите OK.")
             self._report("Режим 2/3: заводская запись нового комплекта...")
-            core.flash(flash_port, pkg.factory, self._report, baud=baud)
+            core.flash(flash_port, pkg.factory, self._report, baud=baud, profile=profile)
             restore_port = self._prompt_device(
                 "Заводская запись завершена. Отпустите BOOT и запустите "
                 "MicroPython (RST). Укажите текущий COM-порт для "
@@ -293,8 +353,18 @@ class Flasher(tk.Tk):
         self._start("Обновление", operation)
 
     def _probe(self):
-        port = self.port.get()
-        self._start("Проверка ESP32-S3", lambda: core.probe(port, self._report))
+        port, selected = self.port.get(), self._selected_profile()
+        def operation():
+            hardware = core.probe(port, self._report)
+            if hardware.chip != selected.chip:
+                self._report("ВНИМАНИЕ: обнаружен %s, выбран профиль %s" %
+                             (hardware.chip, selected.chip))
+            elif selected.flash_bytes and hardware.flash_bytes != selected.flash_bytes:
+                self._report("ВНИМАНИЕ: размер Flash не соответствует профилю")
+            else:
+                self._report("Совпадает семейство процессора. "
+                             "Модель платы подтвердите по маркировке!")
+        self._start("Определение ESP32 / Flash", operation)
 
     def _device_test(self):
         port = self.port.get()
