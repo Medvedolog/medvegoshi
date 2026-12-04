@@ -69,8 +69,9 @@ jobs:
           try {
             Wait-Process -Id $proc.Id -Timeout 45 -ErrorAction Stop
           } catch {
+            $diagnostic = if (Test-Path $smoke) { Get-Content $smoke -Raw -Encoding utf8 } else { "(no smoke report; launcher/import may have failed)" }
             Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-            throw "Frozen EXE did not exit within 45 seconds"
+            throw "Frozen EXE did not exit within 45 seconds: $diagnostic"
           }
           $proc.Refresh()
           if ($proc.ExitCode -ne 0) { throw "Frozen EXE failed with exit code $($proc.ExitCode)" }
