@@ -83,6 +83,12 @@ def run_with_profile(profile, *, mode="pet", pet=None, allow_wifi=True,
         game.cfg["casa"]=mode
     if not game.salvar("config.json",game.cfg):
         raise RuntimeError("Cannot save game selection")
+    if (mode == "pet" and game.cfg["personagem"] == "pip" and
+            game.cfg.get("pip_native") is True and pet == "pip"):
+        # Explicit Zoo Pip selection starts its independent animated arrival.
+        # Do not overwrite or reset the native C save.
+        game.iniciar_anim("pip_entrada")
+        game.pip_som("happy", "feliz")
     try:
         return game.principal()
     except BackToHome:

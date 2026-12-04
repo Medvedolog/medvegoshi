@@ -586,6 +586,10 @@ def chamado_pet():
 
 
 def recuperar_tempo_desligado():
+    # The native C state advances from its own persisted RTC snapshot.
+    # Do not simulate Capigoshi offline hunger/egg ageing on top of it.
+    if runtime_profile_id == 'ips-28-es3c28p' and pip_em_uso():
+        return
     agora = relogio.epoch()
     if agora and pet['epoch'] and agora > pet['epoch']:
         total = (agora - pet['epoch']) // 60
@@ -608,6 +612,11 @@ def fim_da_vida():
 
 
 def fase_vida():
+    # Native Pip-KeyPet has no egg / toddler / old-age / death lifecycle.
+    # This is presentation-only: the original Zoo slot is preserved intact
+    # so opting out still restores the original legacy state unchanged.
+    if runtime_profile_id == 'ips-28-es3c28p' and pip_em_uso():
+        return 'adulto'
     if pet['morto']:
         return 'estrela'
     dias = pet['idade_min'] / DIA_MIN
@@ -689,10 +698,15 @@ def trocar_pet(id):
     anim, anim_ini, acc_pet = '', 0, 0
     ultimo_save = time.ticks_ms()
     baloes.clear()
+    if runtime_profile_id == 'ips-28-es3c28p' and pip_em_uso():
+        iniciar_anim('pip_entrada')
     return novo
 
 
 def envelhecer(dt):
+    # The C Pip is age-less; its own engine manages sleep, needs and moods.
+    if runtime_profile_id == 'ips-28-es3c28p' and pip_em_uso():
+        return
     antes = fase_vida()
     if antes == 'estrela':
         if not hora_de_dormir(hora_atual()):         # de manha aparece um ovo novo
@@ -1353,6 +1367,26 @@ def desenhar_baloes(agora, cx, topo, meia):
         d.chamado(c, cx, topo, meia, agora, tipo == 'urgente')
 
 
+def desenhar_pip_entrada(agora, ph):
+    """A native-Pip-only arrival, distinct from eggs and generic hatching."""
+    from ports.es3c28p_pip_entry import pose
+    elapsed = time.ticks_diff(agora, anim_ini)
+    height, scale, eyes, mouth = pose(elapsed)
+    x = int(L['x'])
+    y = d.FEET + height
+    d.sombra(x, ph, 18)
+    _, top, _ = d.personagem(
+        'pip', x, y, eyes, mouth, fase='adulto',
+        s=scale, pip_state=('happy', agora))
+    if 300 <= elapsed < 1250:
+        # A tiny sparkle is much cheaper than the legacy egg fragments.
+        d.coracao(x-34, top+15, d.STAT['alegria'])
+        d.coracao(x+35, top+20, d.STAT['alegria'])
+    if elapsed >= 600:
+        d.fala('Привет! Я Пип!', x, top)
+    d.hud_pet(pet)
+
+
 def desenhar_jogo(agora):
     global anim
     modo = cfg['modo']
@@ -1378,6 +1412,11 @@ def desenhar_jogo(agora):
     da = time.ticks_diff(agora, anim_ini)
     if anim and da > 2200:
         anim = ''
+    if (runtime_profile_id == 'ips-28-es3c28p' and pip_em_uso()
+            and modo == 'pet' and anim == 'pip_entrada'
+            and da < 1600):
+        desenhar_pip_entrada(agora, ph)
+        return
     if vida == 'estrela':                              # noite de despedida: so o ceu
         if modo == 'companion':
             d.etiqueta(rotulo_hora(hora), 8, 2)
