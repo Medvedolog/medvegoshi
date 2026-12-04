@@ -1,0 +1,128 @@
+"""Reviewed MedveGosher hardware profiles.
+
+A silicon family is NOT a flashable board. Only a reviewed board profile
+with a matching signed-by-CI SHA256 bundle can enable writes. Generic families
+allow read-only ROM diagnostics and remain unflashable by design.
+"""
+from dataclasses import dataclass
+
+ESP_CHIPS = (
+    "esp32", "esp32s2", "esp32s3", "esp32c2", "esp32c3",
+    "esp32c6", "esp32h2", "esp32p4",
+)
+
+
+@dataclass(frozen=True)
+class BoardProfile:
+    id: str
+    label: str
+    chip: str
+    description: str
+    flash_bytes: int = 0
+    factory_offset: int = 0
+    factory_file: str = ""
+    native_file: str = ""
+    app_file: str = ""
+    board_tag: str = ""
+    data_format: str = ""
+    wifi_supported: bool = False
+    update_supported: bool = False
+
+    @property
+    def flash_enabled(self):
+        return bool(self.factory_file and self.native_file and
+                    self.app_file and self.flash_bytes and self.board_tag and
+                    self.data_format)
+
+    @property
+    def diagnostic_only(self):
+        return not self.flash_enabled
+
+
+PROFILES = (
+    BoardProfile(
+        id="lcdwiki-es3c28p",
+        label="LCDWIKI ES3C28P 2.8 IPS (готовый профиль)",
+        chip="esp32s3",
+        description="240x320 ILI9341 / FT6336G / ES8311, 16 MiB Flash, "
+                    "8 MiB PSRAM; экспериментальная прошивка MedveGoshi.",
+        flash_bytes=16 * 1024 * 1024,
+        factory_offset=0,
+        factory_file="medvegoshi-es3c28p-FACTORY-UNTESTED.bin",
+        native_file="medvegoshi-es3c28p-experimental.bin",
+        app_file="medvegoshi-es3c28p-app-UNTESTED.zip",
+        board_tag="ES3C28P",
+        data_format="raw LittleFS2 in vfs partition at 0x200000",
+        wifi_supported=True,
+        update_supported=True,
+    ),
+    BoardProfile(
+        id="waveshare-lcd-183",
+        label="Waveshare ESP32-S3 Touch LCD 1.83 (диагностика)",
+        chip="esp32s3",
+        description="ST7789/CST816D. Отдельная прошивка, несовместимая "
+                    "с factory-образом ES3C28P.",
+    ),
+    BoardProfile(
+        id="waveshare-amoled-18-v1",
+        label="Waveshare ESP32-S3 Touch AMOLED 1.8 V1 (диагностика)",
+        chip="esp32s3",
+        description="SH8601/FT3168. Собирается экспериментальная прошивка, "
+                    "но проверенного заводского пакета для MedveGosher пока нет.",
+    ),
+    BoardProfile(
+        id="esp32-generic", label="ESP32 / WROOM / WROVER (диагностика)",
+        chip="esp32", description="Требуется прошивка под конкретную плату и её Flash.",
+    ),
+    BoardProfile(
+        id="esp32s2-generic", label="ESP32-S2 (диагностика)",
+        chip="esp32s2", description="Только определение чипа и параметров Flash.",
+    ),
+    BoardProfile(
+        id="esp32s3-generic", label="ESP32-S3, другие платы (диагностика)",
+        chip="esp32s3", description="Нельзя использовать ES3C28P factory только "
+                                  "на основании совпадения ESP32-S3.",
+    ),
+    BoardProfile(
+        id="esp32c2-generic", label="ESP32-C2 (диагностика)",
+        chip="esp32c2", description="Только определение чипа и Flash.",
+    ),
+    BoardProfile(
+        id="esp32c3-generic", label="ESP32-C3 (диагностика)",
+        chip="esp32c3", description="Только определение чипа и Flash.",
+    ),
+    BoardProfile(
+        id="esp32c6-generic", label="ESP32-C6 (диагностика)",
+        chip="esp32c6", description="Только определение чипа и Flash.",
+    ),
+    BoardProfile(
+        id="esp32h2-generic", label="ESP32-H2 (диагностика)",
+        chip="esp32h2", description="Без встроенного Wi-Fi. Только чип и Flash.",
+    ),
+    BoardProfile(
+        id="esp32p4-generic", label="ESP32-P4 (диагностика)",
+        chip="esp32p4", description="Без встроенного Wi-Fi. Только чип и Flash.",
+    ),
+)
+
+BY_ID = {p.id: p for p in PROFILES}
+assert len(BY_ID) == len(PROFILES)
+assert all(p.chip in ESP_CHIPS for p in PROFILES)
+DEFAULT_PROFILE = BY_ID["lcdwiki-es3c28p"]
+
+
+def get_profile(profile):
+    if isinstance(profile, BoardProfile) and BY_ID.get(profile.id) is profile:
+        return profile
+    if isinstance(profile, str) and profile in BY_ID:
+        return BY_ID[profile]
+    raise ValueError("Неизвестный либо неподтверждённый профиль платы")
+
+
+def require_flashable(profile):
+    profile = get_profile(profile)
+    if not profile.flash_enabled:
+        raise ValueError(
+            "Для %s пока нет проверенного factory-комплекта. "
+            "Доступна только диагностика." % profile.label)
+    return profile
