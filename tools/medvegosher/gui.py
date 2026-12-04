@@ -47,6 +47,7 @@ class Flasher(tk.Tk):
         self.profile_by_label = {p.label: p for p in profiles.PROFILES}
         self.port = tk.StringVar()
         self.speed = tk.StringVar(value=str(core.SPEED))
+        self.flash_percent = tk.IntVar(value=0)
         self.wifi_ssid = tk.StringVar()
         self.wifi_pass = tk.StringVar()
         self.status = tk.StringVar(value="Выберите COM-порт и проверьте комплект.")
@@ -92,8 +93,8 @@ class Flasher(tk.Tk):
         self.port_refresh_button.pack(side="left")
         ttk.Label(connection, text="Скорость:").pack(side="left", padx=(18, 5))
         self.speed_combo = ttk.Combobox(
-            connection, textvariable=self.speed, width=11, state="readonly",
-            values=("921600", "460800", "115200"))
+            connection, textvariable=self.speed, width=11, state="normal",
+            values=tuple(str(n) for n in core.BAUD_PRESETS))
         self.speed_combo.pack(side="left")
 
         self.notebook = ttk.Notebook(outer)
@@ -122,6 +123,10 @@ class Flasher(tk.Tk):
                    command=self._show_log).pack(side="right", padx=(8, 0))
         self.busy_bar = ttk.Progressbar(
             status_row, mode="indeterminate", length=95)
+        self.flash_bar = ttk.Progressbar(
+            status_row, mode="determinate", maximum=100, length=140,
+            variable=self.flash_percent)
+        self.percent_label = ttk.Label(status_row, text="0%")
 
     def _layout_flash(self):
         tab = self.flash_tab
@@ -343,6 +348,7 @@ class Flasher(tk.Tk):
                 state="normal" if enabled and not external and p.wifi_supported
                 else "disabled")
         self.profile_combo.configure(state="readonly" if enabled else "disabled")
+        self.speed_combo.configure(state="normal" if enabled else "disabled")
         self.external_combo.configure(
             state="normal" if enabled and external else "disabled")
         self.offset_combo.configure(
@@ -407,14 +413,31 @@ class Flasher(tk.Tk):
     def _report(self, msg):
         self.events.put(("line", str(msg)))
 
-    def _start(self, title, action):
+    def _progress(self, percent):
+        self.events.put(("progress", int(percent)))
+
+    def _baud(self):
+        try:
+            return core.parse_baud(self.speed.get())
+        except ValueError as exc:
+            messagebox.showerror("Скорость COM", str(exc))
+            return None
+
+    def _start(self, title, action, flashing=False):
         if self.working:
             return
         self.working = True
         self.status.set(title + "...")
         self._refresh_controls()
-        self.busy_bar.pack(side="right", padx=(8, 0))
-        self.busy_bar.start(12)
+        self.flash_percent.set(0)
+        self._flashing = flashing
+        if flashing:
+            self.flash_bar.pack(side="right", padx=(8, 0))
+            self.percent_label.configure(text="0%")
+            self.percent_label.pack(side="right", padx=(4, 0))
+        else:
+            self.busy_bar.pack(side="right", padx=(8, 0))
+            self.busy_bar.start(12)
         def worker():
             try:
                 action()
@@ -430,6 +453,11 @@ class Flasher(tk.Tk):
                 kind, *data = self.events.get_nowait()
                 if kind == "line":
                     self._append(data[0])
+                elif kind == "progress":
+                    pct = max(0, min(100, data[0]))
+                    if self._flashing and pct >= self.flash_percent.get():
+                        self.flash_percent.set(pct)
+                        self.percent_label.configure(text="%d%%" % pct)
                 elif kind == "set_ssid":
                     self.wifi_ssid.set(data[0])
                 elif kind == "wifi_list":
@@ -448,6 +476,9 @@ class Flasher(tk.Tk):
                     self._refresh_controls()
                     self.busy_bar.stop()
                     self.busy_bar.pack_forget()
+                    self.flash_bar.pack_forget()
+                    self.percent_label.pack_forget()
+                    self._flashing = False
                     if not ok:
                         self._show_log()
                     (messagebox.showinfo if ok else messagebox.showerror)(
@@ -525,12 +556,15 @@ class Flasher(tk.Tk):
                 (profile.label, image.path.name, hex(image.offset),
                  image.size, image.sha256)):
                 return
-            port, baud = self.port.get(), int(self.speed.get())
+            baud = self._baud()
+            if baud is None:
+                return
+            port = self.port.get()
             self._start("Запись внешнего BIN",
                         lambda: core.flash_external(
                             port, image.path, offset=image.offset,
                             report=self._report, baud=baud, profile=profile,
-                            acknowledged=True))
+                            acknowledged=True, progress=self._progress), flashing=True)
             return
         profile = profiles.require_flashable(profile)
         if not self.port.get():
@@ -541,11 +575,15 @@ class Flasher(tk.Tk):
                 "Это ESP32-S3 LCDWIKI ES3C28P?\n"
                 "Для входа в загрузчик удерживайте BOOT, нажмите RST, отпустите BOOT."):
             return
-        port, baud = self.port.get(), int(self.speed.get())
+        baud = self._baud()
+        if baud is None:
+            return
+        port = self.port.get()
         ssid, password = self.wifi_ssid.get(), self.wifi_pass.get()
         def operation():
             pkg = self._bundle(profile, directory)
-            core.flash(port, pkg.factory, self._report, baud=baud, profile=profile)
+            core.flash(port, pkg.factory, self._report, baud=baud, profile=profile,
+                       progress=self._progress)
             if ssid:
                 next_port = self._prompt_device(
                     "Заводская прошивка записана. Отпустите BOOT, перезапустите "
@@ -555,7 +593,7 @@ class Flasher(tk.Tk):
                 self._report("Настройки Wi-Fi сохранены через USB без вывода пароля.")
             else:
                 self._report("Для Wi-Fi откройте вкладку настройки после запуска устройства.")
-        self._start("Заводская прошивка", operation)
+        self._start("Заводская прошивка", operation, flashing=True)
 
     def _update(self):
         if self.image_mode.get() == "external":
@@ -577,7 +615,10 @@ class Flasher(tk.Tk):
                 "3) Восстановить сохранённые файлы.\n\n"
                 "Нестандартные файлы не сохраняются. Начать?"):
             return
-        port, baud = self.port.get(), int(self.speed.get())
+        baud = self._baud()
+        if baud is None:
+            return
+        port = self.port.get()
         ssid, password = self.wifi_ssid.get(), self.wifi_pass.get()
         folder = Path.home() / "Documents" / "MedveGoshi backups" / (
             datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
@@ -591,7 +632,8 @@ class Flasher(tk.Tk):
                 "удерживайте BOOT, нажмите и отпустите RST, отпустите BOOT. "
                 "При изменении COM-порта выберите новый порт и нажмите OK.")
             self._report("Режим 2/3: заводская запись нового комплекта...")
-            core.flash(flash_port, pkg.factory, self._report, baud=baud, profile=profile)
+            core.flash(flash_port, pkg.factory, self._report, baud=baud, profile=profile,
+                       progress=self._progress)
             restore_port = self._prompt_device(
                 "Заводская запись завершена. Отпустите BOOT и запустите "
                 "MicroPython (RST). Укажите текущий COM-порт для "
@@ -606,7 +648,7 @@ class Flasher(tk.Tk):
             if ssid:
                 core.configure_wifi(restore_port, ssid, password)
                 self._report("Wi-Fi задан в новом комплекте.")
-        self._start("Обновление", operation)
+        self._start("Обновление", operation, flashing=True)
 
     def _probe(self):
         port, selected = self.port.get(), self._selected_profile()
