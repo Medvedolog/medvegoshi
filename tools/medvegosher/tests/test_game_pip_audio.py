@@ -84,5 +84,37 @@ class DiagnosticWaveformTests(unittest.TestCase):
         self.assertEqual(audio._end, es3c28p_audio.FRAMES * 8)
 
 
+
+class HomeMenuAndIconTests(unittest.TestCase):
+    def test_home_menu_has_standalone_native_pip_without_duplicate_pickers(self):
+        from ports import es3c28p_home
+        self.assertEqual(es3c28p_home.HOME, (
+            "Играть", "Пип C-ядро", "Игры", "Wi-Fi",
+            "Диагностика", "Настройки"))
+        self.assertNotIn("Питомцы", es3c28p_home.HOME)
+        self.assertNotIn("Режим", es3c28p_home.HOME)
+
+    def test_home_press_highlights_on_touchdown(self):
+        source = (ROOT / "ports/es3c28p_home.py").read_text(encoding="utf-8")
+        self.assertIn("self.home_pressed = hit_row(touched[0], touched[1]", source)
+        self.assertIn("selected=(self.home_pressed == i)", source)
+        self.assertIn("self.draw()  # Highlight on touch-down", source)
+
+    def test_native_pip_is_independent_from_zoo_skin(self):
+        source = (ROOT / "ports/es3c28p_pip_full.py").read_text(encoding="utf-8")
+        self.assertIn("native.eyes_draw_into", source)
+        self.assertIn("profile.som.play_pip", source)
+        self.assertIn("session_factory(\"pip\", epoch, enabled=True)", source)
+        self.assertNotIn("desenho.personagem", source)
+
+    def test_feeding_and_petting_use_matching_icons_and_actions(self):
+        art = (ROOT / "desenho.py").read_text(encoding="utf-8")
+        game = (ROOT / "main.py").read_text(encoding="utf-8")
+        self.assertIn("# Fork and knife, not grass:", art)
+        self.assertIn("coracao(cx, cy - 4", art)
+        self.assertIn("pip_evento('feed' if i == 0 else 'stroke')", game)
+        self.assertIn("iniciar_anim('carinho')", game)
+
+
 if __name__ == "__main__":
     unittest.main()
