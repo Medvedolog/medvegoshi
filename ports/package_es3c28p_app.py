@@ -9,6 +9,7 @@ from ports import package_amoled_v1_app as v1
 from ports.es3c28p_soundbank import RAW_NAMES, MAX_RAW_BYTES
 
 EXTRA = ("ports/es3c28p.py", "ports/es3c28p_audio.py",
+         "ports/es3c28p_audio_feeder.py",
          "ports/es3c28p_launch.py", "ports/es3c28p_home.py",
          "ports/es3c28p_games.py", "ports/es3c28p_typography.py",
          "ports/es3c28p_soundbank.py", "ports/es3c28p_pip_entry.py")
