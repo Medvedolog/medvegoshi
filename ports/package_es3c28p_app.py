@@ -12,7 +12,8 @@ EXTRA = ("ports/es3c28p.py", "ports/es3c28p_audio.py",
          "ports/es3c28p_audio_feeder.py",
          "ports/es3c28p_launch.py", "ports/es3c28p_home.py",
          "ports/es3c28p_games.py", "ports/es3c28p_typography.py",
-         "ports/es3c28p_soundbank.py", "ports/es3c28p_pip_entry.py")
+         "ports/es3c28p_soundbank.py", "ports/es3c28p_pip_entry.py",
+         "ports/es3c28p_pip_full.py")
 APP_FILES = tuple((src, "es3_game_app.py" if dst == "v1_game_app.py" else dst)
                   for src, dst in v1.APP_FILES) + tuple((p, p) for p in EXTRA)
 STATUS = ("MedveGoshi LCDWIKI ES3C28P 2.8 IPS - hardware display/touch confirmed; audio unverified.\n"
