@@ -196,11 +196,12 @@ class CoreTests(unittest.TestCase):
                 return ""
             return ""
         out = self.root / "backup"
-        result = core.backup("COM3", out, remote_fn=simulate_remote)
+        result = core.backup("COM3", out, report=lambda msg: None,
+                             remote_fn=simulate_remote)
         self.assertEqual(set(result), set(files))
         self.assertEqual((out / "wifi.json").read_bytes(), files["wifi.json"])
         sent = []
-        core.restore("COM3", out,
+        core.restore("COM3", out, report=lambda msg: None,
                      remote_fn=lambda port, args: sent.append(args) or "")
         self.assertEqual(len(sent), 2)
         self.assertTrue(all(call[0:2] == ["fs", "cp"] for call in sent))
