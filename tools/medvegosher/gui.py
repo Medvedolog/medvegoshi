@@ -443,13 +443,10 @@ class Flasher(tk.Tk):
         self._refresh_controls()
         self.flash_percent.set(0)
         self._flashing = flashing
-        if flashing:
-            self.flash_bar.pack(side="right", padx=(8, 0))
-            self.percent_label.configure(text="0%")
-            self.percent_label.pack(side="right", padx=(4, 0))
-        else:
-            self.busy_bar.pack(side="right", padx=(8, 0))
-            self.busy_bar.start(12)
+        # Show a spinner until esptool actually reports a percentage.
+        # Backup/ROM-probe stages do not have a meaningful flash percentage.
+        self.busy_bar.pack(side="right", padx=(8, 0))
+        self.busy_bar.start(12)
         def worker():
             try:
                 action()
@@ -468,6 +465,11 @@ class Flasher(tk.Tk):
                 elif kind == "progress":
                     pct = max(0, min(100, data[0]))
                     if self._flashing and pct >= self.flash_percent.get():
+                        if not self.flash_bar.winfo_manager():
+                            self.busy_bar.stop()
+                            self.busy_bar.pack_forget()
+                            self.flash_bar.pack(side="right", padx=(8, 0))
+                            self.percent_label.pack(side="right", padx=(4, 0))
                         self.flash_percent.set(pct)
                         self.percent_label.configure(text="%d%%" % pct)
                 elif kind == "set_ssid":
