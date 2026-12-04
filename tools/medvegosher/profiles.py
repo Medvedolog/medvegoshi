@@ -27,6 +27,7 @@ class BoardProfile:
     data_format: str = ""
     wifi_supported: bool = False
     update_supported: bool = False
+    target: bool = False
 
     @property
     def flash_enabled(self):
@@ -42,7 +43,7 @@ class BoardProfile:
 PROFILES = (
     BoardProfile(
         id="lcdwiki-es3c28p",
-        label="LCDWIKI ES3C28P 2.8 IPS (готовый профиль)",
+        label="LCDWIKI ES3C28P · IPS 2,8\" · прошивка",
         chip="esp32s3",
         description="240x320 ILI9341 / FT6336G / ES8311, 16 MiB Flash, "
                     "8 MiB PSRAM; экспериментальная прошивка MedveGoshi.",
@@ -55,20 +56,23 @@ PROFILES = (
         data_format="raw LittleFS2 in vfs partition at 0x200000",
         wifi_supported=True,
         update_supported=True,
+        target=True,
     ),
     BoardProfile(
         id="waveshare-lcd-183",
-        label="Waveshare ESP32-S3 Touch LCD 1.83 (диагностика)",
+        label="Waveshare Touch LCD 1,83\" · ожидает комплект",
         chip="esp32s3",
-        description="ST7789/CST816D. Отдельная прошивка, несовместимая "
-                    "с factory-образом ES3C28P.",
+        description="ESP32-S3 / ST7789 / CST816D. Целевая IPS-платформа "
+                    "MedveGoshi; требуется отдельный проверенный комплект.",
+        target=True,
     ),
     BoardProfile(
         id="waveshare-amoled-18-v1",
-        label="Waveshare ESP32-S3 Touch AMOLED 1.8 V1 (диагностика)",
+        label="Waveshare Touch AMOLED 1,8\" V1 · ожидает комплект",
         chip="esp32s3",
-        description="SH8601/FT3168. Собирается экспериментальная прошивка, "
-                    "но проверенного заводского пакета для MedveGosher пока нет.",
+        description="ESP32-S3 / SH8601 / FT3168. Нужен проверенный "
+                    "заводской пакет и аппаратный тест именно версии V1; V2 несовместима.",
+        target=True,
     ),
     BoardProfile(
         id="esp32-generic", label="ESP32 / WROOM / WROVER (диагностика)",
@@ -126,3 +130,8 @@ def require_flashable(profile):
             "Для %s пока нет проверенного factory-комплекта. "
             "Доступна только диагностика." % profile.label)
     return profile
+
+
+TARGET_PROFILES = tuple(p for p in PROFILES if p.target)
+OTHER_PROFILES = tuple(p for p in PROFILES if not p.target)
+assert len(TARGET_PROFILES) == 3
