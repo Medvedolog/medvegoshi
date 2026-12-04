@@ -1,4 +1,4 @@
-# MedveGosher — Windows x64, LCDWIKI ES3C28P
+# MedveGosher — Windows x64, три целевые платформы MedveGoshi
 
 Прошивальщик MedveGoshi с графическим интерфейсом **Tkinter** и оригинальной иконкой персонажа **Бйорни**. Windows-пользователям не нужно устанавливать Python, esptool, mpremote или драйверы Python. Для USB-порта может потребоваться системный драйвер производителя USB-UART.
 
