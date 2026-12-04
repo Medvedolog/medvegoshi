@@ -1,0 +1,94 @@
+"""Regression checks for the compact MedveGosher GUI.
+
+AST tests run without any graphical session; the optional Windows smoke test
+also checks the actual Tk widget tree without connecting to serial hardware.
+"""
+import ast
+import os
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+GUI_SOURCE = Path(__file__).resolve().parents[1] / "gui.py"
+
+
+class TabbedLayoutTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.code = GUI_SOURCE.read_text(encoding="utf-8")
+        cls.tree = ast.parse(cls.code)
+        cls.flasher = next(
+            item for item in cls.tree.body
+            if isinstance(item, ast.ClassDef) and item.name == "Flasher")
+
+    def method(self, name):
+        return next(
+            item for item in self.flasher.body
+            if isinstance(item, ast.FunctionDef) and item.name == name)
+
+    def test_log_is_not_stacked_below_flash_controls(self):
+        layout = self.method("_layout")
+        self.assertIn("self.notebook", ast.unparse(layout))
+        self.assertNotIn("ScrolledText(", ast.unparse(layout))
+        self.assertIn("ScrolledText(", ast.unparse(self.method("_layout_log")))
+        self.assertIn("self.notebook.select(self.log_tab)",
+                      ast.unparse(self.method("_show_log")))
+
+    def test_four_tabs_and_compact_window(self):
+        self.assertEqual(self.code.count("self.notebook.add(tab, text=label)"), 1)
+        for label in ('"Прошивка"', '"Wi-Fi"', '"Диагностика"', '"Журнал"'):
+            self.assertIn(label, ast.unparse(self.method("_layout")))
+        init = ast.unparse(self.method("__init__"))
+        self.assertIn("self.geometry('780x610')", init)
+        self.assertIn("self.minsize(680, 520)", init)
+
+    def test_modes_remain_separate_and_operations_are_connected(self):
+        self.assertIn("self.bundle_panel.pack_forget()",
+                      ast.unparse(self.method("_update_source_panel")))
+        self.assertIn("self.external_panel.pack_forget()",
+                      ast.unparse(self.method("_update_source_panel")))
+        self.assertIn("self._update_source_panel()",
+                      ast.unparse(self.method("_source_changed")))
+        for callback in ("self._factory", "self._update",
+                         "self._scan_wifi", "self._save_wifi",
+                         "self._probe", "self._device_test"):
+            self.assertIn(callback, self.code)
+        refresh = ast.unparse(self.method("_refresh_controls"))
+        self.assertIn("self.factory_button.configure", refresh)
+        self.assertIn("self.update_button.configure", refresh)
+        self.assertIn("self.wifi_buttons", refresh)
+
+    @unittest.skipUnless(os.name == "nt", "Optional Tk smoke test on Windows CI")
+    def test_tk_runtime_tabs_and_mode_switch(self):
+        try:
+            import tkinter as tk
+            from tools.medvegosher import gui
+            with patch("tools.medvegosher.core.ports", return_value=[]):
+                window = gui.Flasher()
+        except tk.TclError as exc:
+            self.skipTest("Windows runner has no interactive desktop: %s" % exc)
+        try:
+            window.update_idletasks()
+            names = tuple(window.notebook.tab(tab, "text")
+                          for tab in window.notebook.tabs())
+            self.assertEqual(names, ("Прошивка", "Wi-Fi",
+                                     "Диагностика", "Журнал"))
+            self.assertTrue(window.bundle_panel.winfo_ismapped())
+            self.assertFalse(window.external_panel.winfo_ismapped())
+            window.image_mode.set("external")
+            window.external_bin.set("example.bin")
+            window._source_changed()
+            window.update_idletasks()
+            self.assertFalse(window.bundle_panel.winfo_ismapped())
+            self.assertTrue(window.external_panel.winfo_ismapped())
+            self.assertEqual(str(window.factory_button["state"]), "normal")
+            window._show_log()
+            self.assertEqual(window.notebook.select(), str(window.log_tab))
+            window._append("Test output")
+            self.assertIn("Test output", window.log.get("1.0", "end"))
+        finally:
+            window.destroy()
+
+
+if __name__ == "__main__":
+    unittest.main()
