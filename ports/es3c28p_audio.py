@@ -62,8 +62,8 @@ class ES3Audio(V1Audio):
     # absorbs occasional long SPI and garbage-collection pauses.
     I2S_BUFFER_BYTES = 16384
 
-    def _render_diagnostic(self):
-        """Low-level mono sine PCM16 -> 32-bit stereo slots, no allocations."""
+    def _render_sine(self):
+        """ES3 synthesized sine PCM16 -> 32-bit stereo slots, no allocations."""
         mono, out = self._mono, self._stereo
         frames = min(FRAMES, self._tone_total - self._tone_at)
         for i in range(frames):
@@ -153,8 +153,12 @@ class ES3Audio(V1Audio):
         self._offset, self._end = 0, len(self._stereo)
 
     def _render(self):
-        if self._kind == _TONE and getattr(self, "_diagnostic_tone", False):
-            return self._render_diagnostic()
+        # The ES3C28P speaker uses smooth sine synthesis for ALL generated
+        # tones, including ordinary pet sounds. The diagnostic-only fix did
+        # not help short melodies that still inherited V1 square waves.
+        # PCM assets and C native Pip voice remain unchanged.
+        if self._kind == _TONE:
+            return self._render_sine()
         if self._kind == _RAW:
             n = min(self._raw_remaining, FRAMES * 4)
             data = memoryview(self._raw_buf)[:n]
@@ -183,10 +187,10 @@ class ES3Audio(V1Audio):
                 self._tone_total = max(1, ms * SAMPLE_RATE // 1000)
                 self._tone_at = self._phase = 0
                 self._seq_active = True
-            # Reuse bounded nonblocking V1 tone PCM conversion.
+            # Render sequence notes as sine, not the V1 square wave.
             self._kind = _TONE
             try:
-                super()._render()
+                self._render_sine()
             finally:
                 self._kind = _SEQUENCE
             if not self._seq_freq:
