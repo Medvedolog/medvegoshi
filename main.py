@@ -351,6 +351,13 @@ def noite_pet():
     return hora_de_dormir(hora_atual())
 
 
+def pip_life_nonstandard():
+    """Native Pip's *visual* lifecycle never shows a Capigoshi egg,
+    even while its C brain is paused in the other modes or accelerated time."""
+    return (runtime_profile_id == 'ips-28-es3c28p' and
+            cfg['personagem'] == 'pip' and cfg.get('pip_native') is True)
+
+
 def pip_em_uso():
     # Experimental opt-in, real-time Care only. The legacy implementation
     # remains the fallback for an unavailable clock, module, or state.
@@ -588,7 +595,7 @@ def chamado_pet():
 def recuperar_tempo_desligado():
     # The native C state advances from its own persisted RTC snapshot.
     # Do not simulate Capigoshi offline hunger/egg ageing on top of it.
-    if runtime_profile_id == 'ips-28-es3c28p' and pip_em_uso():
+    if pip_life_nonstandard():
         return
     agora = relogio.epoch()
     if agora and pet['epoch'] and agora > pet['epoch']:
@@ -615,7 +622,7 @@ def fase_vida():
     # Native Pip-KeyPet has no egg / toddler / old-age / death lifecycle.
     # This is presentation-only: the original Zoo slot is preserved intact
     # so opting out still restores the original legacy state unchanged.
-    if runtime_profile_id == 'ips-28-es3c28p' and pip_em_uso():
+    if pip_life_nonstandard():
         return 'adulto'
     if pet['morto']:
         return 'estrela'
@@ -705,7 +712,7 @@ def trocar_pet(id):
 
 def envelhecer(dt):
     # The C Pip is age-less; its own engine manages sleep, needs and moods.
-    if runtime_profile_id == 'ips-28-es3c28p' and pip_em_uso():
+    if pip_life_nonstandard():
         return
     antes = fase_vida()
     if antes == 'estrela':

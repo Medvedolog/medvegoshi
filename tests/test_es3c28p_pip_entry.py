@@ -39,7 +39,7 @@ class NativePipEntryTests(unittest.TestCase):
         pet = dict(original)
         env = {
             "runtime_profile_id": "ips-28-es3c28p",
-            "pip_em_uso": lambda: True,
+            "pip_life_nonstandard": lambda: True,
             "pet": pet, "DIA_MIN": 1440, "DIAS_OVO": 1,
             "DIAS_FILHOTE": 3,
         }
@@ -51,8 +51,29 @@ class NativePipEntryTests(unittest.TestCase):
         self.assertEqual(pet, original)
         # Disabling native opt-in reveals the original egg. It was never
         # converted, reset, hatched or overwritten by the presentation mode.
-        env["pip_em_uso"] = lambda: False
+        env["pip_life_nonstandard"] = lambda: False
         self.assertEqual(env["fase_vida"](), "ovo")
+
+    def test_native_pip_visual_state_not_conditioned_on_real_time_mode(self):
+        tree = ast.parse(MAIN.read_text(encoding="utf-8"))
+        fn = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                  and node.name == "pip_life_nonstandard")
+        env = {
+            "runtime_profile_id": "ips-28-es3c28p",
+            "cfg": {"personagem": "pip", "pip_native": True,
+                    "modo": "explore", "hora": "sim"},
+        }
+        exec(compile(ast.Module(body=[fn], type_ignores=[]),
+                     str(MAIN), "exec"), env)
+        self.assertTrue(env["pip_life_nonstandard"]())
+        env["cfg"]["pip_native"] = False
+        self.assertFalse(env["pip_life_nonstandard"]())
+        env["cfg"]["pip_native"] = True
+        env["cfg"]["personagem"] = "capi"
+        self.assertFalse(env["pip_life_nonstandard"]())
+        env["cfg"]["personagem"] = "pip"
+        env["runtime_profile_id"] = "amoled-v1"
+        self.assertFalse(env["pip_life_nonstandard"]())
 
     def test_arrival_uses_native_pip_mood_not_egg(self):
         fn = main_function("desenhar_pip_entrada")
