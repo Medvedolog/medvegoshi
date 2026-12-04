@@ -37,6 +37,7 @@ class Fixture:
             "factory_image": core.FACTORY,
             "filesystem": "raw LittleFS2 in vfs partition at 0x200000",
             "application_index_sha256": index_hash,
+            "application_source_sha": "a" * 40,
         }), encoding="utf-8")
         files = [core.APP, core.NATIVE, core.FACTORY, core.META]
         (self.base / core.SUMS).write_text(
@@ -298,6 +299,80 @@ class ExternalFirmwareTests(unittest.TestCase):
             acknowledged=True)
         self.assertEqual(len(stub.calls), 1)
         self.assertEqual(stub.calls[0][-2], "0x0")
+
+
+
+class ExistingFirmwareKitTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.standalone = self.root / "exe"
+        self.standalone.mkdir()
+        (self.standalone / "MedveGosher.exe").write_bytes(b"sample-exe")
+        (self.standalone / "bjorni.ico").write_bytes(b"sample-icon")
+
+    def test_partial_kit_marks_firmware_missing(self):
+        from tools.medvegosher import assemble_kit as kit
+        path = kit.assemble(self.standalone, self.root / "release")
+        self.assertTrue(path.is_file())
+        with zipfile.ZipFile(path) as archive:
+            files = set(archive.namelist())
+            self.assertIn("MedveGosher/MedveGosher.exe", files)
+            manifest = json.loads(archive.read("MedveGosher/KIT-MANIFEST.json"))
+            self.assertFalse(manifest["firmware"]["lcdwiki-es3c28p"]["included"])
+            self.assertFalse(manifest["firmware"]["waveshare-amoled-18-v1"]["included"])
+        with self.assertRaises(RuntimeError):
+            kit.assemble(self.standalone, self.root / "must-fail",
+                         require_es3=True)
+
+    def test_complete_es3_kit_keeps_bin_unmodified_next_to_exe(self):
+        from tools.medvegosher import assemble_kit as kit
+        fw = self.root / "paired"
+        fw.mkdir()
+        Fixture(fw)
+        kit.verify_es3(fw, "a" * 40)
+        es3 = {
+            "path": fw, "source_sha": "a" * 40, "run_id": 321,
+            "artifact_id": 654, "name": kit.ES3_NAME,
+        }
+        path = kit.assemble(self.standalone, self.root / "release", es3=es3,
+                            require_es3=True)
+        with zipfile.ZipFile(path) as archive:
+            self.assertIn("MedveGosher/" + core.FACTORY, archive.namelist())
+            self.assertEqual(hashlib.sha256(
+                archive.read("MedveGosher/" + core.FACTORY)).hexdigest(),
+                sha(fw / core.FACTORY))
+            manifest = json.loads(archive.read("MedveGosher/KIT-MANIFEST.json"))
+            entry = manifest["firmware"]["lcdwiki-es3c28p"]
+            self.assertEqual((entry["workflow_run_id"], entry["source_sha"]),
+                             (321, "a" * 40))
+        self.assertTrue((self.root / "release" / (kit.PACKAGE + ".sha256")).is_file())
+
+    def test_existing_artifact_selection_filters_foreign_and_expired(self):
+        from tools.medvegosher import assemble_kit as kit
+        class Resolver(kit.ArtifactResolver):
+            def _api(self, path):
+                if "artifacts?" in path:
+                    return {"artifacts": [
+                        {"id": 1, "name": kit.ES3_NAME, "created_at": "2026-01-03",
+                         "expired": True,
+                         "workflow_run": {"id": 10, "head_branch": "feature/russian-game-ui"}},
+                        {"id": 2, "name": kit.ES3_NAME, "created_at": "2026-01-02",
+                         "expired": False,
+                         "workflow_run": {"id": 20, "head_branch": "other"}},
+                        {"id": 3, "name": kit.ES3_NAME, "created_at": "2026-01-01",
+                         "expired": False,
+                         "workflow_run": {"id": 30, "head_branch": "feature/russian-game-ui"}},
+                    ]}
+                return {"jobs": [{"name": kit.ES3_JOB, "conclusion": "success"}]}
+        resolver = Resolver("org/repo", "fake-token", "feature/russian-game-ui")
+        self.assertEqual([x["id"] for x in resolver.candidates(kit.ES3_NAME)], [3])
+        self.assertEqual([x["id"] for x in resolver.candidates(kit.ES3_NAME, pinned="30")], [3])
+        self.assertEqual(resolver.candidates(kit.ES3_NAME, pinned="10"), [])
+        self.assertTrue(resolver.verified_firmware_job(30, kit.ES3_JOB))
+
+
 
 
 class IconTests(unittest.TestCase):
