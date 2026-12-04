@@ -330,7 +330,16 @@ class Home:
                         self.clock.sleep_ms(20)
                     if self.p.som.busy:
                         raise RuntimeError("I2S DMA stalled / no playback progress")
-                    self.notice = "Тон 880 Гц: I2S OK"
+                    # DMA accepted a tone, but that cannot certify clean
+                    # acoustic output. Expose feeder timing to catch stalls.
+                    gaps = getattr(self.p.som, "service_delays_64ms", 0)
+                    max_gap = getattr(self.p.som, "max_service_gap_ms", 0)
+                    print("ES3C28P 880Hz 800ms tone playback done; "
+                          "feeder gaps >64ms:", gaps, "max gap ms:", max_gap)
+                    if gaps:
+                        self.notice = "Звук: провалы потока, см. USB"
+                    else:
+                        self.notice = "Тон 880 Гц: выведен"
                 except Exception as exc:
                     self.audio_error = type(exc).__name__ + ": " + str(exc)
                     print("ES3C28P speaker diagnostic:", self.audio_error)
