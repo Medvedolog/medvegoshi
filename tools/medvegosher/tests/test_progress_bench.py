@@ -31,6 +31,24 @@ class SerialProgressTests(unittest.TestCase):
         out.write("Writing at 0x30... (100 %)\r")
         self.assertEqual(seen, [45, 100])
 
+    def test_native_esptool_progress_hook_restores_logger(self):
+        import sys
+        import types
+        from unittest.mock import patch
+        output, progress = [], []
+        logger = types.SimpleNamespace(progress_bar=lambda *a, **k: output.append(a))
+        original = logger.progress_bar
+        fake = types.ModuleType("esptool.logger")
+        fake.log = logger
+        with patch.dict(sys.modules, {"esptool.logger": fake}):
+            with core._esptool_flash_progress(progress.append):
+                logger.progress_bar(1, 4, "Writing", "")
+                logger.progress_bar(2, 4, "Writing", "")
+                logger.progress_bar(2, 4, "Uploading stub", "")
+            self.assertIs(logger.progress_bar, original)
+        self.assertEqual(progress, [25, 50])
+        self.assertEqual(len(output), 3)
+
     def test_offscreen_benchmark_is_not_mislabeled_pet_fps(self):
         calls = []
         def remote(port, commands):
