@@ -7,6 +7,11 @@ The port is the only one that opts into the shared drawing hooks.
 """
 from ports import v1_menu_font as font
 
+try:
+    import medve_rgb565 as _native_font
+except ImportError:
+    _native_font = None  # Host previews and older firmware retain Python AA.
+
 W, H = 240, 284
 SMALL_H = 15
 
@@ -64,8 +69,10 @@ def _draw_small(fb, s, x, y, color):
 
 
 class Typography:
-    def __init__(self, fb):
+    def __init__(self, fb, rgb565_buffer=None):
         self.fb = fb
+        # The ES3C28P framebuffer already owns a bytearray. Do not copy it.
+        self._native_buffer = rgb565_buffer
 
     def metrics(self, text, esc=1):
         s = _safe(text)
@@ -107,7 +114,17 @@ class Typography:
             width = max(0, W - max(0, int(x)) - 2)
             s = self._fit(s, width, scale)
         if s:
-            if scale:
+            if (self._native_buffer is not None and
+                    _native_font is not None and
+                    getattr(_native_font, 'FONT_ABI', 0) == 1):
+                # Compute only glyph indices in Python. Packed spans, clipping,
+                # 2-bit RGB565 blending and pixel writes run in one C call.
+                glyphs = bytes(font._glyph(ch) for ch in s)
+                _native_font.draw_text_into(
+                    self._native_buffer, W, H, glyphs,
+                    int(x), int(y), color, not scale,
+                    font._BODY_WIDTHS, font._BODY_OFFSETS, font._BODY_SPANS)
+            elif scale:
                 font.draw(self.fb, s, int(x), int(y), color, 1)
             else:
                 _draw_small(self.fb, s, int(x), int(y), color)
