@@ -53,6 +53,11 @@ def save_volume_step(step, path=VOLUME_PATH):
 # V1's register 0x07=0x10 is not valid for this timing. Do not edit
 # the untested AMOLED V1 code while bringing up this physical ES3C28P.
 class ES3Audio(V1Audio):
+    # 16 KiB / 128 KiB/s = 128 ms of I2S stream headroom.
+    # Background feeder normally wakes every 4 ms; extra DMA capacity
+    # absorbs occasional long SPI and garbage-collection pauses.
+    I2S_BUFFER_BYTES = 16384
+
     def tocar(self, name):
         if not self.ligado or not isinstance(name, str):
             return False
@@ -254,7 +259,8 @@ def remap(machine):
     return Remapped
 
 def make_audio(i2c, *, machine_module=None, clock=None, select_module=None,
-               native_module=None, volume=DEFAULT_VOLUME):
+               native_module=None, volume=DEFAULT_VOLUME,
+               background=True, thread_module=None):
     if type(volume) is not int or not 1 <= volume <= MAX_VOLUME:
         raise ValueError("Unsafe ES8311 volume")
     try:
@@ -276,5 +282,21 @@ def make_audio(i2c, *, machine_module=None, clock=None, select_module=None,
     if not all(callable(getattr(native_module, name, None))
                for name in ("voice_start", "voice_render_into")):
         native_module = None
-    return ES3Audio(i2c, remap(machine_module), native_module,
-                    clock, select_module, volume)
+    backend = ES3Audio(i2c, remap(machine_module), native_module,
+                       clock, select_module, volume)
+    if not background:
+        return backend
+    if thread_module is None:
+        try:
+            import _thread as thread_module
+        except ImportError:
+            print("ES3C28P: no _thread; using frame-driven audio")
+            return backend
+    from ports.es3c28p_audio_feeder import AudioFeeder
+    try:
+        return AudioFeeder(backend, thread_module, clock)
+    except (OSError, RuntimeError) as exc:
+        # Worker creation failed before it could own the codec. The original
+        # single-threaded audio remains available and functional.
+        print("ES3C28P: background audio unavailable:", exc)
+        return backend
