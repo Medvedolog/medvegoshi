@@ -447,7 +447,7 @@ class FailureRecoveryTests(unittest.TestCase):
                     "config.json": b'{"pet":"bjorny"}'}
         def remote(port, args):
             if args[0] == "exec":
-                return "MG-DATA:wifi.json,config.json\\n"
+                return "MG-DATA:wifi.json,config.json"
             if args[:2] == ["fs", "cp"]:
                 Path(args[3]).write_bytes(original[args[2][1:]])
                 return ""
