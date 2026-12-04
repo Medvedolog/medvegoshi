@@ -82,6 +82,34 @@ class ZooFramePerformanceTests(unittest.TestCase):
 
 
 class DiagnosticWaveformTests(unittest.TestCase):
+    def test_all_es3_tones_use_sine_and_sequence_does_not_fall_back_to_square(self):
+        audio = es3c28p_audio.ES3Audio.__new__(es3c28p_audio.ES3Audio)
+        audio._mono = bytearray(es3c28p_audio.FRAMES * 2)
+        audio._stereo = bytearray(es3c28p_audio.FRAMES * 8)
+        audio._tone_total = 12800
+        audio._tone_at = 100
+        audio._phase = 0
+        audio._freq = 784
+        audio._kind = es3c28p_audio._TONE
+        audio._diagnostic_tone = False
+        audio._render()
+        frames = [int.from_bytes(audio._stereo[i+2:i+4], "little", signed=True)
+                  for i in range(0, audio._end, 8)]
+        self.assertGreater(len(set(frames)), 12)
+        self.assertLess(max(abs(b-a) for a,b in zip(frames, frames[1:])), 1500)
+        # A melody must dispatch to the same smooth sine path even when
+        # switching between consecutive notes and silence.
+        audio._kind = es3c28p_audio._SEQUENCE
+        audio._sequence = ((784, 80), (0, 30))
+        audio._seq_index = 0
+        audio._seq_active = False
+        audio._render()
+        self.assertEqual(audio._kind, es3c28p_audio._SEQUENCE)
+        self.assertGreater(audio._end, 0)
+        frames = [int.from_bytes(audio._stereo[i+2:i+4], "little", signed=True)
+                  for i in range(0, audio._end, 8)]
+        self.assertGreater(len(set(frames)), 12)
+
     def test_diagnostic_tone_is_bounded_and_not_square(self):
         audio = es3c28p_audio.ES3Audio.__new__(es3c28p_audio.ES3Audio)
         audio._mono = bytearray(es3c28p_audio.FRAMES * 2)
