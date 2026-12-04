@@ -203,15 +203,37 @@ def arco(x, y, rx, ry, c, m, g=2):
         ell(x, y, rx - i, ry - i, c, False, m)
 
 
-def poly(x, y, pts, c):
+# Polygon scratch buffers are reused within the single-threaded scene renderer.
+# The framebuf.poly call consumes the coordinates synchronously.
+_poly_scratch = {}
+_POLY_SCRATCH_MAX = 48
+
+
+def poly(x, y, pts, c, scale=1.0):
     native = getattr(_fb, 'native_art', False)
-    a = [0] * len(pts) if native else array('h', bytes(2 * len(pts)))
-    for i in range(0, len(pts), 2):
-        qx, qy = x + pts[i], y + pts[i + 1]
-        if _T:
-            qx, qy = _p(qx, qy)
-        a[i] = qx if native else ri(qx)
-        a[i + 1] = qy if native else ri(qy)
+    size = len(pts)
+    # Large/unusual third-party geometry remains allocation-bounded.
+    if size <= _POLY_SCRATCH_MAX:
+        key = (bool(native), size)
+        a = _poly_scratch.get(key)
+        if a is None:
+            a = [0] * size if native else array('h', [0] * size)
+            _poly_scratch[key] = a
+    else:
+        a = [0] * size if native else array('h', [0] * size)
+    if _T:
+        for i in range(0, size, 2):
+            qx, qy = _p(x + pts[i] * scale, y + pts[i + 1] * scale)
+            a[i] = qx if native else ri(qx)
+            a[i + 1] = qy if native else ri(qy)
+    elif native:
+        for i in range(0, size, 2):
+            a[i] = x + pts[i] * scale
+            a[i + 1] = y + pts[i + 1] * scale
+    else:
+        for i in range(0, size, 2):
+            a[i] = ri(x + pts[i] * scale)
+            a[i + 1] = ri(y + pts[i + 1] * scale)
     _fb.poly(0, 0, a, C(c), True)
 
 
@@ -531,7 +553,9 @@ def _rel(cx, pe, s, ol, anel):
         ell(x, y, RX, RY, c)
 
     def P(dx, dy, pts, c):
-        poly(cx + dx * s, pe + dy * s, [v * s for v in pts], c)
+        # Scale coordinates in the reusable polygon buffer, not via a list
+        # allocation for every ear, mouth and body detail on every frame.
+        poly(cx + dx * s, pe + dy * s, pts, c, s)
 
     def R(dx, dy, w, h, c):
         rect(cx + dx * s, pe + dy * s, w * s, max(1, h * s), c)
