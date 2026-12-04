@@ -6,7 +6,7 @@ import tempfile
 import unittest
 import zipfile
 
-from tools.medvegosher import core
+from tools.medvegosher import core, profiles
 
 
 def sha(path):
@@ -28,6 +28,11 @@ class Fixture:
             target.write(fw)
             target.write(b"\xff" * (core.FLASH_BYTES - len(fw)))
         (self.base / core.META).write_text(json.dumps({
+            "schema_version": 1,
+            "board_id": "ES3C28P",
+            "target_chip": "esp32s3",
+            "flash_size_bytes": core.FLASH_BYTES,
+            "factory_offset": 0,
             "status": "BUILT_NOT_HARDWARE_TESTED",
             "factory_image": core.FACTORY,
             "filesystem": "raw LittleFS2 in vfs partition at 0x200000",
@@ -76,13 +81,83 @@ class CoreTests(unittest.TestCase):
                 seen.append(args)
         messages = []
         core.flash("COM7", self.root / core.FACTORY, messages.append,
-                   esptool_module=Stub())
+                   esptool_module=Stub(),
+                   probe_fn=lambda port: core.ProbeResult(
+                       "esp32s3", core.FLASH_BYTES, "fixture"))
         self.assertEqual(seen[0][:4], ["--chip", "esp32s3", "--port", "COM7"])
         self.assertEqual(seen[0][-3:], ["write-flash", "0x0",
                                         str(self.root / core.FACTORY)])
         self.assertIn("921600", seen[0])
         with self.assertRaises(ValueError):
             core.flash("tcp://host:23", self.root / core.FACTORY, esptool_module=Stub())
+
+    def test_target_profiles_first_and_generic_locked(self):
+        target = profiles.TARGET_PROFILES
+        self.assertEqual(tuple(p.id for p in target),
+                         ("lcdwiki-es3c28p", "waveshare-lcd-183",
+                          "waveshare-amoled-18-v1"))
+        self.assertTrue(target[0].flash_enabled)
+        self.assertFalse(target[1].flash_enabled)
+        self.assertFalse(target[2].flash_enabled)
+        self.assertFalse(any(p.flash_enabled for p in profiles.OTHER_PROFILES))
+        with self.assertRaises(ValueError):
+            core.Bundle(self.root, "waveshare-amoled-18-v1")
+        with self.assertRaises(ValueError):
+            core.Bundle(self.root, "esp32c3-generic")
+
+    def test_wrong_board_metadata_rejected(self):
+        path = self.root / core.META
+        metadata = json.loads(path.read_text())
+        metadata["board_id"] = "WAVESHARE-AMOLED-V1"
+        path.write_text(json.dumps(metadata))
+        manifest = self.root / core.SUMS
+        manifest.write_text(manifest.read_text().replace(
+            next(row for row in manifest.read_text().splitlines()
+                 if row.endswith(core.META)).split("  ")[0],
+            sha(path)))
+        with self.assertRaisesRegex(core.BundleError, "профилю"):
+            core.Bundle(self.root).verify()
+
+    def test_auto_detection_of_non_s3_family(self):
+        seen = []
+        class Stub:
+            def main(self, args):
+                seen.append(args)
+                print("Chip is ESP32-C3 (QFN32)")
+                print("Detected flash size: 4 MB")
+        result = core.probe("COM12", esptool_module=Stub())
+        self.assertEqual((result.chip, result.flash_bytes),
+                         ("esp32c3", 4 * 1024 * 1024))
+        self.assertEqual(seen[0][:4], ["--chip", "auto", "--port", "COM12"])
+        with self.assertRaisesRegex(RuntimeError, "Чип"):
+            core.require_compatible_hardware(profiles.DEFAULT_PROFILE, result)
+
+    def test_refuse_write_on_wrong_chip_or_flash_size(self):
+        calls = []
+        class Stub:
+            def main(self, args):
+                calls.append(args)
+        expected = self.root / core.FACTORY
+        for chip, flash in (("esp32c3", core.FLASH_BYTES),
+                            ("esp32s3", 4 * 1024 * 1024)):
+            with self.assertRaises(RuntimeError):
+                core.flash("COM6", expected, esptool_module=Stub(),
+                           probe_fn=lambda port: core.ProbeResult(chip, flash, "test"))
+        self.assertEqual(calls, [])
+        with self.assertRaises(ValueError):
+            core.flash("COM6", expected, esptool_module=Stub(),
+                       profile="esp32c3-generic")
+        self.assertEqual(calls, [])
+
+    def test_unknown_flash_size_blocks_write(self):
+        with self.assertRaisesRegex(RuntimeError, "Размер Flash"):
+            core.parse_probe_output("Chip is ESP32-S3 (QFN56)\\nManufacturer: c8")
+        with self.assertRaises(RuntimeError):
+            core.parse_probe_output("Detected flash size: 16 MB")
+        result = core.parse_probe_output(
+            "Chip is ESP32-S3 (QFN56)\\nDetected flash size: 16 MB")
+        self.assertTrue(core.require_compatible_hardware(
+            profiles.DEFAULT_PROFILE, result))
 
     def test_credentials_cannot_inject_device_script(self):
         ssid = "x';print(1)#"
