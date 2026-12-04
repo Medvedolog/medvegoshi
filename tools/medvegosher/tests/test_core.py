@@ -395,5 +395,75 @@ class IconTests(unittest.TestCase):
                 self.assertEqual(image.size, (256,256))
 
 
+
+class FailureRecoveryTests(unittest.TestCase):
+    """Fail-closed host scenarios; no ESP32 connected to CI."""
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        Fixture(self.root)
+        self.detect = lambda port: core.ProbeResult(
+            "esp32s3", core.FLASH_BYTES, "fixture")
+
+    def test_com_port_busy_does_not_claim_flash_success(self):
+        class BusyPort:
+            def main(self, args):
+                raise PermissionError("COM7: Access is denied (in use)")
+        reports = []
+        with self.assertRaises(PermissionError):
+            core.flash("COM7", self.root / core.FACTORY,
+                       report=reports.append, esptool_module=BusyPort(),
+                       probe_fn=self.detect)
+        self.assertFalse(any("Прошивка записана" in item for item in reports))
+
+    def test_usb_disconnect_aborts_write_no_false_100_percent(self):
+        class Disconnect:
+            def main(self, args):
+                print("Writing at 0x00001000... (20 %)", end="\\r")
+                raise OSError("USB serial disconnected")
+        reports, progress = [], []
+        with self.assertRaisesRegex(OSError, "disconnected"):
+            core.flash("COM8", self.root / core.FACTORY,
+                       report=reports.append, progress=progress.append,
+                       esptool_module=Disconnect(), probe_fn=self.detect)
+        self.assertNotIn(100, progress)
+        self.assertFalse(any("Прошивка записана" in item for item in reports))
+
+    def test_corrupt_bin_is_rejected_before_usb_write(self):
+        image = self.root / core.FACTORY
+        with image.open("r+b") as output:
+            output.seek(100)
+            output.write(b"BAD-IMAGE")
+        class Stub:
+            def main(self, args):
+                raise AssertionError("Should never use serial")
+        with self.assertRaises(core.BundleError):
+            core.flash("COM7", image, esptool_module=Stub(),
+                       probe_fn=self.detect)
+
+    def test_failed_upgrade_keeps_backup_on_disk(self):
+        original = {"wifi.json": b'{"ssid":"bear"}',
+                    "config.json": b'{"pet":"bjorny"}'}
+        def remote(port, args):
+            if args[0] == "exec":
+                return "MG-DATA:wifi.json,config.json\\n"
+            if args[:2] == ["fs", "cp"]:
+                Path(args[3]).write_bytes(original[args[2][1:]])
+                return ""
+            raise AssertionError(args)
+        backup = self.root / "safe-backup"
+        core.backup("COM7", backup, report=lambda msg: None, remote_fn=remote)
+        class Disconnect:
+            def main(self, args):
+                raise ConnectionError("USB cable removed")
+        with self.assertRaises(ConnectionError):
+            core.flash("COM7", self.root / core.FACTORY,
+                       esptool_module=Disconnect(), probe_fn=self.detect)
+        for name, content in original.items():
+            self.assertEqual((backup / name).read_bytes(), content)
+        # A destructive full image write cannot be undone without another flash.
+
+
 if __name__ == "__main__":
     unittest.main()
