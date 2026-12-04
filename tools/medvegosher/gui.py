@@ -724,6 +724,32 @@ class Flasher(tk.Tk):
 
 
 def main():
+    # The frozen EXE must be testable on Windows CI, not only its .py sources.
+    # This mode creates the real Tk widgets and then exits without touching USB.
+    if len(sys.argv) == 3 and sys.argv[1] == "--smoke-test":
+        import json
+        destination = Path(sys.argv[2]).resolve()
+        original_ports = core.ports
+        window = None
+        try:
+            core.ports = lambda: []
+            window = Flasher()
+            window.update_idletasks()
+            tabs = [window.notebook.tab(tab, "text")
+                    for tab in window.notebook.tabs()]
+            assert tabs == ["Прошивка", "Wi-Fi", "Диагностика", "Журнал"]
+            assert window.profile_combo.winfo_exists()
+            assert window.speed_combo.cget("state") == "normal"
+            assert core.parse_baud(window.speed.get()) == core.SPEED
+            destination.write_text(
+                json.dumps({"ok": True, "tabs": tabs,
+                            "frozen": bool(getattr(sys, "frozen", False))},
+                           ensure_ascii=False), encoding="utf-8")
+        finally:
+            core.ports = original_ports
+            if window is not None:
+                window.destroy()
+        return
     Flasher().mainloop()
 
 
