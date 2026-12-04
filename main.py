@@ -527,7 +527,7 @@ def acao_pet(i):
         return
     som.tocar('clique')
     if i in (0, 1):
-        native, reaction = pip_evento('feed' if i == 0 else 'play')
+        native, reaction = pip_evento('feed' if i == 0 else 'stroke')
         if native:
             if i == 0:
                 if reaction in ('nauseous', 'disgusted'):
@@ -536,12 +536,9 @@ def acao_pet(i):
                 else:
                     iniciar_anim('comer')
                     pip_som('nom', 'comer')
-            elif reaction == 'no':
-                falar('Я устал...')
-                pip_som('yawn', None)
             else:
-                iniciar_anim('pular')
-                pip_som('happy', 'feliz')
+                iniciar_anim('carinho')
+                pip_som('love', 'amor')
             pip_salvar()
             salvar(arquivo_pet(cfg['personagem']), pet)
             return
@@ -554,13 +551,10 @@ def acao_pet(i):
             iniciar_anim('comer')
             som.tocar('comer')
     elif i == 1:
-        if pet['energia'] < 15:
-            falar('Я устал...')
-        else:
-            pet['alegria'] = lim(pet['alegria'] + BRINCAR_ALEGRIA)
-            pet['energia'] = lim(pet['energia'] - BRINCAR_CANSA)
-            iniciar_anim('pular')
-            som.tocar('feliz')
+        # The heart button is affection, not a ball/play button.
+        pet['alegria'] = lim(pet['alegria'] + BRINCAR_ALEGRIA)
+        iniciar_anim('carinho')
+        som.tocar('amor')
     elif i == 2:
         pet['cocos'] = 0
         pet['saude'] = lim(pet['saude'] + BANHO_SAUDE)
