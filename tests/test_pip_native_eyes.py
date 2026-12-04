@@ -39,7 +39,14 @@ class NativePipEyesTest(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertEqual(len(calls[0][0]), 60 * 36 * 2)
         self.assertEqual(calls[1][3][2:4], (1., 1.))
-        self.assertIsNone(c.prepare(85, 36, neutral))
+        # The wrapper must admit the whole C tile range, without allocating
+        # beyond the upstream adapter maximum.
+        self.assertIsNotNone(c.prepare(85, 36, neutral))
+        self.assertIsNotNone(c.prepare(160, 96, neutral))
+        self.assertEqual(len(c.data), 160 * 96 * 2)
+        self.assertIsNone(c.prepare(161, 36, neutral))
+        self.assertIsNone(c.prepare(160, 97, neutral))
+        self.assertEqual(c.dimensions, (160, 96))
         screen = SimpleNamespace(blit=lambda *_: None)
         with patch.object(eyes, "_TRIED", True), patch.object(eyes, "_CACHE", c):
             self.assertIsNone(eyes.try_tile(screen, 205, 30, 60, 36, "normal", "neutral", 0))
