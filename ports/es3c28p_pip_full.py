@@ -119,10 +119,12 @@ def run(profile, *, clock=time, native=None, session_factory=open_pip):
                     result = True
                     break
                 if action:
-                    mood = session.event(action, profile.relogio.epoch())
-                    if mood is None:
-                        raise RuntimeError("Нативный Пип не обработал действие: " + action)
+                    session.event(action, profile.relogio.epoch())
+                    # A native event may legitimately return no transient mood.
+                    # The verified C status is the authoritative state.
                     snapshot = session.status()
+                    if snapshot is None:
+                        raise RuntimeError("Нативный Пип не обработал действие: " + action)
                     reaction_until = clock.ticks_add(now, 850)
                     sound = {"feed": "nom", "play": "happy", "stroke": "purr"}[action]
                     if getattr(profile.som, "ligado", False):
