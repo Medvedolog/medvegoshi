@@ -646,8 +646,16 @@ class Flasher(tk.Tk):
                 "удерживайте BOOT, нажмите и отпустите RST, отпустите BOOT. "
                 "При изменении COM-порта выберите новый порт и нажмите OK.")
             self._report("Режим 2/3: заводская запись нового комплекта...")
-            core.flash(flash_port, pkg.factory, self._report, baud=baud, profile=profile,
-                       progress=self._progress)
+            try:
+                core.flash(flash_port, pkg.factory, self._report, baud=baud,
+                           profile=profile, progress=self._progress)
+            except Exception:
+                self._report("ОШИБКА ЗАПИСИ: автоматический откат Flash невозможен. "
+                             "Устройство может не загружаться.")
+                self._report("Резервная копия файлов сохранена: " + str(folder))
+                self._report("Восстановление: повторно запишите рабочий factory BIN "
+                             "в режиме BOOT, затем восстановите файлы из копии.")
+                raise
             restore_port = self._prompt_device(
                 "Заводская запись завершена. Отпустите BOOT и запустите "
                 "MicroPython (RST). Укажите текущий COM-порт для "
