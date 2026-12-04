@@ -18,7 +18,7 @@ def menu_functions():
 
 class MenuTests(unittest.TestCase):
     def setUp(self):
-        self.labels, self.rects = [], []
+        self.labels, self.rects, self.paint = [], [], []
         self.env = {
             "W": 240, "H": 284, "MENU_FUNDO": 272,
             "ri": lambda x: int(x + 0.5), "C": lambda color: color,
@@ -27,21 +27,23 @@ class MenuTests(unittest.TestCase):
             "NOMES": {"capi": "Капи", "pip": "Пип"},
             "TRAY": 1, "TRAY_BTN": 2, "ACC": 3, "INK": 4,
             "CREME": 5, "BRANCO": 6,
-            "rect": lambda x,y,w,h,c: self.rects.append(("rect",x,y,w,h)),
-            "rrect": lambda x,y,w,h,r,c: self.rects.append(("rrect",x,y,w,h)),
+            "rect": lambda x,y,w,h,c: (self.rects.append(("rect",x,y,w,h)),
+                                         self.paint.append(("rect",x,y,w,h,c))),
+            "rrect": lambda x,y,w,h,r,c: (self.rects.append(("rrect",x,y,w,h)),
+                                           self.paint.append(("rrect",x,y,w,h,c))),
             "hl": lambda *args: None,
             "texto": lambda *args: self.labels.append((args[0],args[1],args[2])),
         }
         exec(compile(ast.Module(body=menu_functions(), type_ignores=[]),
                      str(SCRIPT), "exec"), self.env)
 
-    def draw(self, *, speed="real", confirm=None):
+    def draw(self, *, speed="real", confirm=None, mode="pet", pending=None, pressed=None):
         def capture(label,x,y,color,esc=1,box=None):
             self.labels.append((label,x,y))
             return True
-        self.env["_menu_es3"](272,"pet","capi",speed,2,"12:01",True,
-                               "pip" if confirm else None,
-                               confirm,"",1,capture)
+        self.env["_menu_es3"](272,mode,"capi",speed,2,"12:01",True,
+                               pending if pending is not None else ("pip" if confirm else None),
+                               confirm,"",1,capture,pressed)
 
     def hit(self,x,y,*,mode="real",confirm=None):
         return self.env["_menu_es3_toque"](x,y,mode,confirm)
@@ -58,7 +60,7 @@ class MenuTests(unittest.TestCase):
                     self.assertLessEqual(x+w,240)
                     self.assertLessEqual(y+h,272)
                 labels=[s for s,*_ in self.labels]
-                self.assertEqual(labels.count("В игру"),2)
+                self.assertEqual(labels.count("В игру"),1)
                 self.assertEqual(labels.count("Домой"),1)
                 self.assertIn("Питомец",labels)
                 self.assertNotIn("Настройки\n",labels)
@@ -66,8 +68,8 @@ class MenuTests(unittest.TestCase):
     def test_hit_targets_match_visible_controls(self):
         expected = (
             (180,18,"real",None,("fechar",None)),
-            (140,254,"real",None,("fechar",None)),
-            (40,254,"real",None,("home",None)),
+            (140,254,"real",None,("home",None)),
+            (40,254,"real",None,None),
             (18,60,"real",None,("modo","pet")),
             (212,112,"real",None,("personagem",1)),
             (31,112,"real",None,("personagem",-1)),
@@ -85,6 +87,21 @@ class MenuTests(unittest.TestCase):
             with self.subTest(x=x,y=y,mode=mode,confirm=conf):
                 self.assertEqual(self.hit(x,y,mode=mode,confirm=conf),answer)
         self.assertIsNone(self.hit(238,273))
+        self.assertIsNone(self.hit(210,254))  # footer has no duplicated exit
+
+    def test_persistent_choice_and_transient_press_are_distinct(self):
+        self.draw(mode="companion", pending="pip", confirm="trocar",
+                  pressed=("modo", "companion"))
+        # A pressed mode gets a white outline, with the selected orange inset.
+        self.assertIn(("rrect",85,47,68,28,6), self.paint)
+        self.assertIn(("rrect",87,49,64,24,3), self.paint)
+        # The candidate's name remains visibly selected after touch feedback.
+        self.assertIn(("rrect",59,96,122,33,3), self.paint)
+        self.assertIn("Пип?", [s for s,*_ in self.labels])
+        self.paint.clear(); self.labels.clear()
+        self.draw(mode="pet", pressed=("cartao",None))
+        self.assertIn(("rrect",59,96,122,33,6), self.paint)
+        self.assertIn(("rrect",61,98,118,29,3), self.paint)
 
     def test_menu_does_not_render_procedural_animals(self):
         menu = next(n for n in menu_functions() if n.name == "_menu_es3")
