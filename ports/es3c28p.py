@@ -59,6 +59,14 @@ class Tela:
         self._osd_fb = framebuf.FrameBuffer(
             self._osd_buf, W, OSD_H, framebuf.RGB565)
         self._bottom = bytes(W * (PANEL_H - Y0 - H) * 2)
+        # Reuse the same 4096-byte DMA chunks every frame. The old loop
+        # allocated ~40 new memoryview slices per 240x320 SPI transfer.
+        self._tx_chunks = tuple(
+            view[i:i + 4096]
+            for payload in (self._osd_buf, self.buf, self._bottom)
+            for view in (memoryview(payload),)
+            for i in range(0, len(view), 4096)
+        )
         self.osd_enabled = True
         self._clock = clock
         self._frame_started = clock.ticks_ms()
@@ -218,10 +226,8 @@ class Tela:
             self.dc.value(1)
             # 18px OSD + 284px game + 18px clean bottom, in one RAMWR.
             # No change to the shared game's 240x284 framebuffer ABI.
-            for payload in (self._osd_buf, self.buf, self._bottom):
-                view = memoryview(payload)
-                for i in range(0, len(view), 4096):
-                    self.spi.write(view[i:i + 4096])
+            for chunk in self._tx_chunks:
+                self.spi.write(chunk)
         finally:
             self.cs.value(1)
             self.tx_ms = self._clock.ticks_diff(self._clock.ticks_ms(), tx_start)
