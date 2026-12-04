@@ -87,7 +87,7 @@ class CoreTests(unittest.TestCase):
                        "esp32s3", core.FLASH_BYTES, "fixture"))
         self.assertEqual(seen[0][:4], ["--chip", "esp32s3", "--port", "COM7"])
         self.assertEqual(seen[0][-3:], ["write-flash", "0x0",
-                                        str(self.root / core.FACTORY)])
+                                        str((self.root / core.FACTORY).resolve())])
         self.assertIn("921600", seen[0])
         with self.assertRaises(ValueError):
             core.flash("tcp://host:23", self.root / core.FACTORY, esptool_module=Stub())
@@ -219,7 +219,7 @@ class ExternalFirmwareTests(unittest.TestCase):
 
     def test_select_unbundled_old_version_from_any_folder(self):
         img = core.inspect_external_bin(self.image, "0x0", 4 * 1024 * 1024)
-        self.assertEqual(img.path, self.image)
+        self.assertEqual(img.path, self.image.resolve())
         self.assertEqual(img.size, self.image.stat().st_size)
         self.assertTrue(img.starts_with_esp_header)
         self.assertEqual(img.sha256, sha(self.image))
@@ -233,7 +233,7 @@ class ExternalFirmwareTests(unittest.TestCase):
         (child / "old.bin").write_bytes(b"old")
         (child / "skip.zip").write_bytes(b"zip")
         found = core.local_firmware_bins(self.root)
-        self.assertEqual(set(found), {str(self.image), str(child / "old.bin")})
+        self.assertEqual(set(found), {str(self.image.resolve()), str((child / "old.bin").resolve())})
 
     def test_wrong_address_size_or_extension_refused(self):
         for offset in ("-1", "0x1001", "one", "", "-0x1000"):
@@ -260,7 +260,7 @@ class ExternalFirmwareTests(unittest.TestCase):
             acknowledged=True)
         self.assertEqual(result.offset, 0x10000)
         self.assertEqual(calls[0][:4], ["--chip", "esp32c3", "--port", "COM15"])
-        self.assertEqual(calls[0][-3:], ["write-flash", "0x10000", str(self.image)])
+        self.assertEqual(calls[0][-3:], ["write-flash", "0x10000", str(self.image.resolve())])
 
     def test_external_flash_requires_ack_and_probed_chip(self):
         class Stub:
