@@ -1661,11 +1661,19 @@ def icone_hud(k, x, y, c):
 
 def icone_botao(i, cx, cy, mono=None):
     if i == 0:
-        capim(cx, cy + 7, mono or (30, 124, 66), 1.2)
+        # Fork and knife, not grass: a generic feeding action for every pet.
+        c = mono or CREME
+        # Fork: four tines and a central handle.
+        for dx in (-9, -6, -3, 0):
+            rect(cx + dx, cy - 9, 1, 8, c)
+        rect(cx - 9, cy - 2, 10, 2, c)
+        rect(cx - 5, cy, 2, 10, c)
+        # Knife: flat edge, angled tip, full-height handle.
+        poly(cx + 5, cy - 9, (0, 0, 6, 0, 6, 11, 3, 11), c)
+        rect(cx + 8, cy + 1, 3, 9, c)
     elif i == 1:
-        ell(cx, cy, 8, 8, mono or (255, 154, 31))
-        arco(cx, cy, 8, 8, escuro(mono, 0.6) if mono else (210, 90, 30), 2, 2)
-        ell(cx - 3, cy - 3, 2, 2, BRANCO)
+        # Heart identifies the tactile affection / petting button.
+        coracao(cx, cy - 4, mono or STAT['alegria'])
     elif i == 2:
         a = mono or (90, 170, 235)
         ell(cx, cy + 3, 6, 6, a); poly(cx, cy, (-6, 3, 6, 3, 0, -9), a); ell(cx - 2, cy + 3, 1.5, 1.5, BRANCO)
@@ -1831,7 +1839,7 @@ def hud_pet(valores):
     for i in range(4):
         x = 28 + i * 46
         rrect(x, 244, 42, 30, 7, TRAY_BTN)
-        icone_botao(i, x + 21, 259, (170, 230, 170) if i == 0 else None)
+        icone_botao(i, x + 21, 259)
 
 
 def botao_pet(x, y):
