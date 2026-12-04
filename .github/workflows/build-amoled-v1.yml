@@ -4,6 +4,11 @@ on:
   workflow_dispatch:
   push:
     branches: ["feature/russian-game-ui"]
+    paths-ignore:
+      - "tools/medvegosher/**"
+      - ".github/workflows/build-medvegosher.yml"
+      - "README.md"
+      - "CHANGELOG.md"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
