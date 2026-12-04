@@ -67,6 +67,7 @@ class Tela:
         self.touch_hz = 0
         self.draw_ms = 0
         self.tx_ms = 0
+        self.gc_ms = 0
         self._touch_reads = 0
         self.mirror_x = False
         try:
@@ -198,7 +199,8 @@ class Tela:
             fb.text("F%d.%d C%d S%d T%d" % (fps // 10, fps % 10,
                     self.cpu_mhz, SPI_HZ // 1000000, self.touch_hz),
                     2, 0, 0xFFFF)
-            fb.text("DRAW %dms TX %dms" % (self.draw_ms, self.tx_ms),
+            fb.text("DRAW %dms TX %dms GC%d" % (
+                    self.draw_ms, self.tx_ms, getattr(self, "gc_ms", 0)),
                     2, 9, 0xFFFF)
 
     def mostrar(self):
