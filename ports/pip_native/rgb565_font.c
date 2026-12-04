@@ -70,7 +70,7 @@ bool medve_font_draw(uint8_t *dst, size_t dst_bytes, int width, int height,
         uint8_t glyph = glyphs[n];
         size_t at = read_offset(offsets, glyph);
         size_t end = read_offset(offsets, (size_t)glyph + 1u);
-        int origin = (xq + 2) / 4 - FONT_PAD;
+        int origin = floor_quarter(xq + 2) - FONT_PAD;
         while (at < end) {
             uint8_t hi = spans[at];
             uint8_t lo = spans[at + 1u];
