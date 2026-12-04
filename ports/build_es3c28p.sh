@@ -49,6 +49,7 @@ make -C "$MP/ports/esp32" submodules
 make -C "$MP/ports/esp32" -j2 BOARD=ESP32_GENERIC_S3 BOARD_VARIANT=SPIRAM_OCT USER_C_MODULES="$ROOT/ports/pip_native/micropython.cmake"
 BUILT="$MP/ports/esp32/build-ESP32_GENERIC_S3-SPIRAM_OCT"
 grep -Eq 'MP_QSTR_pip_native.*&pip_native_module' "$BUILT/genhdr/moduledefs.h"
+grep -Eq 'MP_QSTR_medve_rgb565.*&medve_rgb565_module' "$BUILT/genhdr/moduledefs.h"
 test -s "$BUILT/firmware.bin"
 cp "$BUILT/firmware.bin" "$OUT/medvegoshi-es3c28p-experimental.bin"
 cp "$ROOT/zoo/upstream/pip/LICENSE" "$OUT/PIP-UPSTREAM-LICENSE.txt"
@@ -70,7 +71,7 @@ data = {
     "status": "BUILT_NOT_HARDWARE_TESTED", "installable": False,
     "application_source_sha": source, "application_index_sha256": digest,
     "micropython_sha": micropython, "esp_idf": "v5.5.2",
-    "native_modules": ["pip_native"],
+    "native_modules": ["pip_native", "medve_rgb565"],
     "application_entry": "es3_game_app.py",
     "included": ["full game", "Zoo", "Russian UI", "ILI9341V",
                  "FT6336G", "ES8311 experimental", "SDMMC diagnostic",
