@@ -5,6 +5,10 @@ on:
     branches: ["feature/russian-game-ui"]
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   firmware-python:
     runs-on: ubuntu-latest
