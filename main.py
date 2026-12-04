@@ -260,6 +260,7 @@ limpou_presentes = 0
 menu_borda, menu_alvo, menu_arrasta = 0.0, 0, False
 menu_pend = None                       # personagem escolhido nas setas, ainda sem confirmar
 menu_conf = None                       # 'trocar' ou 'zerar': acoes distintas
+menu_flash = None                      # (action, value, until) transient tap feedback
 
 # baloes: um por personagem ('p' principal, 'v' vizinho)
 PRIOR = {'urgente': 5, 'grito': 4, 'fala': 3, 'chamado': 2, 'pensa': 1}
@@ -1647,6 +1648,13 @@ def desenhar_vivo(agora, ph, hora, modo):
         d.etiqueta(rotulo_hora(hora), 8, 2)
 
 
+def _menu_flash_at(agora):
+    """Return only the still-visible action, without keeping stale highlights."""
+    if menu_flash and time.ticks_diff(menu_flash[2], agora) > 0:
+        return (menu_flash[0], menu_flash[1])
+    return None
+
+
 def desenhar_sobreposicoes(agora):
     if bat_avisou:
         d.bateria_fraca(agora)
@@ -1657,7 +1665,7 @@ def desenhar_sobreposicoes(agora):
                 relogio_txt(hora_real()), cfg['som'], menu_pend, menu_conf, legenda_vida(), fase_vida(),
                 rede.situacao() if runtime_allow_wifi else 0, runtime_clock_write, menu_text)
         if globals().get('runtime_profile_id') == 'ips-28-es3c28p':
-            d.menu(*args, home_enabled=True)
+            d.menu(*args, home_enabled=True, pressed=_menu_flash_at(agora))
         else:
             d.menu(*args)
     else:
@@ -1669,20 +1677,23 @@ def desenhar_sobreposicoes(agora):
 
 # ------------------------------------------------------------ menu de ajustes
 def fechar_menu():
-    global menu_alvo, menu_pend, menu_conf
+    global menu_alvo, menu_pend, menu_conf, menu_flash
     menu_alvo = 0
-    menu_pend = menu_conf = None
+    menu_pend = menu_conf = menu_flash = None
     if not salvar('config.json', cfg):
         sistema('Не удалось сохранить')
 
 
 def acao_menu(x, y, hit=None):
-    global menu_pend, menu_conf
+    global menu_pend, menu_conf, menu_flash
     r = hit or d.menu_toque(x, y, cfg['hora'], menu_conf, runtime_clock_write,
                             globals().get('runtime_profile_id') == 'ips-28-es3c28p')
     if not r:
         return
     k, v = r
+    if (runtime_profile_id == 'ips-28-es3c28p' and
+            k in ('modo', 'personagem', 'cartao', 'hora', 'vel', 'som')):
+        menu_flash = (k, v, time.ticks_add(time.ticks_ms(), 350))
     som.tocar('clique')
     if k == 'som':
         cfg['som'] = not cfg['som']
@@ -1985,8 +1996,8 @@ def passo(agora, dt):
     # state is still simulated and touch-polled at the normal cadence.
     if runtime_profile_id == 'ips-28-es3c28p' and menu_borda >= 1:
         key = (cfg['modo'], cfg['personagem'], cfg['hora'], cfg['vel'],
-               cfg['som'], menu_pend, menu_conf, legenda_vida(),
-               fase_vida(), relogio_txt(hora_real()), sis_txt,
+               cfg['som'], menu_pend, menu_conf, _menu_flash_at(agora),
+               legenda_vida(), fase_vida(), relogio_txt(hora_real()), sis_txt,
                bool(sis_txt and time.ticks_diff(sis_ate, agora) > 0),
                rede.situacao() if runtime_allow_wifi else 0)
         if not tela.game_menu_frame_needed(
