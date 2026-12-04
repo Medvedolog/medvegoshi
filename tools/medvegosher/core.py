@@ -214,6 +214,38 @@ def require_compatible_hardware(profile, detected):
     return True
 
 
+@contextlib.contextmanager
+def _esptool_flash_progress(progress):
+    """Hook the esptool 5.x logger's native progress API, not terminal output.
+
+    The native hook is temporary and restored even on failed writes.
+    Older/fake esptool implementations can still use _Reporter as fallback.
+    """
+    if progress is None:
+        yield
+        return
+    try:
+        from esptool.logger import log
+        previous = log.progress_bar
+    except (ImportError, AttributeError):
+        yield
+        return
+
+    def send(cur_iter, total_iters, prefix="", suffix="", bar_length=30):
+        description = (str(prefix) + " " + str(suffix)).lower()
+        if total_iters and any(t in description for t in
+                               ("writing", "flashing", "write flash")):
+            pct = max(0, min(100, int(100 * cur_iter / total_iters)))
+            progress(pct)
+        return previous(cur_iter, total_iters, prefix, suffix, bar_length)
+
+    log.progress_bar = send
+    try:
+        yield
+    finally:
+        log.progress_bar = previous
+
+
 def flash(port, image, report=print, baud=SPEED, esptool_module=None,
           profile=DEFAULT_PROFILE, probe_fn=None, progress=None):
     """Profile-constrained complete factory flash after ROM and SHA checks."""
@@ -239,7 +271,7 @@ def flash(port, image, report=print, baud=SPEED, esptool_module=None,
             "--before", "default-reset", "--after", "hard-reset",
             "write-flash", hex(profile.factory_offset), str(image)]
     try:
-        with contextlib.redirect_stdout(_Reporter(report, progress)), contextlib.redirect_stderr(_Reporter(report, progress)):
+        with _esptool_flash_progress(progress), contextlib.redirect_stdout(_Reporter(report, progress)), contextlib.redirect_stderr(_Reporter(report, progress)):
             esptool_module.main(args)
     except SystemExit as exc:
         if exc.code not in (0, None):
@@ -351,7 +383,7 @@ def flash_external(port, image, offset="0x0", report=print, baud=SPEED,
             "--before", "default-reset", "--after", "hard-reset",
             "write-flash", hex(checked.offset), str(checked.path)]
     try:
-        with contextlib.redirect_stdout(_Reporter(report, progress)), contextlib.redirect_stderr(_Reporter(report, progress)):
+        with _esptool_flash_progress(progress), contextlib.redirect_stdout(_Reporter(report, progress)), contextlib.redirect_stderr(_Reporter(report, progress)):
             esptool_module.main(args)
     except SystemExit as exc:
         if exc.code not in (0, None):
