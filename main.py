@@ -264,6 +264,9 @@ menu_conf = None                       # 'trocar' ou 'zerar': acoes distintas
 # baloes: um por personagem ('p' principal, 'v' vizinho)
 PRIOR = {'urgente': 5, 'grito': 4, 'fala': 3, 'chamado': 2, 'pensa': 1}
 baloes = {}
+# The current visitor line and Pip greeting can be dismissed independently.
+speech_dismissed_visit = None
+speech_dismissed_intro_time = None
 sis_txt, sis_ate = '', 0
 
 # companion
@@ -290,7 +293,8 @@ def iniciar_anim(n):
 def balao(quem, tipo, conteudo, ms=None):
     agora = time.ticks_ms()
     if ms is None:
-        ms = max(2500, 400 + 80 * len(conteudo))
+        n = len(conteudo.replace('|', ''))
+        ms = 2600 if tipo == 'grito' else max(5200, 900 + 150 * n)
     atual = baloes.get(quem)
     if atual and time.ticks_diff(atual[2], agora) > 0 and PRIOR[atual[0]] > PRIOR[tipo]:
         return
@@ -756,7 +760,7 @@ AMIGOS_DIA = ('passarinho', 'tartaruga', 'borboleta', 'sapo', 'vizinho', 'vizinh
 FALAS = {'passarinho': 'Чик-чирик!', 'tartaruga': 'Привет, Тата!',
          'borboleta': 'Как красиво!', 'sapo': 'Привет, Ква!'}
 PENSAMENTOS = ('capim', 'bola', 'nota', 'coracao', 'peixe')
-VIZ_TURNO = 2600                       # conversa: um balao por vez
+VIZ_TURNO = 4500                       # leave time to read each visitor line
 
 
 def atividade_companion():
@@ -1389,13 +1393,15 @@ def desenhar_pip_entrada(agora, ph):
         # A tiny sparkle is much cheaper than the legacy egg fragments.
         d.coracao(x-34, top+15, d.STAT['alegria'])
         d.coracao(x+35, top+20, d.STAT['alegria'])
-    if elapsed >= 600:
+    if elapsed >= 600 and speech_dismissed_intro_time != anim_ini:
         d.fala('Привет! Я Пип!', x, top)
     d.hud_pet(pet)
 
 
 def desenhar_jogo(agora):
     global anim
+    # Do not keep clickable rectangles from a bubble that vanished this frame.
+    d.iniciar_frame_baloes()
     modo = cfg['modo']
     hora = hora_atual()
     ph = d.fase_de(hora)
@@ -1486,7 +1492,7 @@ def desenhar_jogo(agora):
     if viz:
         i = time.ticks_diff(agora, visita_ini) // VIZ_TURNO
         linhas = conversa()
-        if i < len(linhas):
+        if 0 <= i < len(linhas) and speech_dismissed_visit != (visita_ini, i):
             turno = linhas[i]
             if turno[0] == 'p':
                 boca = 'aberta' if (agora // 180) % 2 else 'sorriso'
@@ -1748,8 +1754,35 @@ def animar_menu():
 
 
 # ------------------------------------------------------------ toque
+def dispensar_fala(x, y, agora):
+    """Dismiss just the visible text balloon, consuming its touch event."""
+    global speech_dismissed_visit, speech_dismissed_intro_time, vida_out
+    if not d.balao_toque(x, y):
+        return False
+    # The base and the autonomous life engine keep separate speech states.
+    baloes.pop('p', None)
+    if L.get('bubble') is not None:
+        L['bubble'] = None
+    if vida_out is not None:
+        vida_out['say'] = None
+        vida_out['shout'] = None
+    # Visitor dialogue is regenerated from the clock on every frame.
+    if cfg['modo'] == 'companion' and visita in d.ELENCO:
+        turn = time.ticks_diff(agora, visita_ini) // VIZ_TURNO
+        if 0 <= turn < len(conversa()):
+            speech_dismissed_visit = (visita_ini, turn)
+    # The native-Pip greeting is also drawn anew until the intro ends.
+    if anim == 'pip_entrada':
+        speech_dismissed_intro_time = anim_ini
+    d.iniciar_frame_baloes()
+    return True
+
+
 def pressionar(x, y, agora):
     global menu_arrasta, menu_borda, ultimo_toque, toque_vida
+    if menu_alvo == 0 and menu_borda < 1 and dispensar_fala(x, y, agora):
+        ultimo_toque = agora
+        return
     if menu_alvo == 0 and menu_borda < 1:
         if y < 48:                                    # puxar o menu de cima
             menu_arrasta = True
