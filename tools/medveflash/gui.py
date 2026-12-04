@@ -259,6 +259,7 @@ class Flasher(tk.Tk):
                 "Нестандартные файлы не сохраняются. Начать?"):
             return
         port, baud = self.port.get(), int(self.speed.get())
+        ssid, password = self.wifi_ssid.get(), self.wifi_pass.get()
         folder = Path.home() / "Documents" / "MedveGoshi backups" / (
             datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
         def operation():
@@ -283,7 +284,6 @@ class Flasher(tk.Tk):
                 self._report("Восстановление не завершено. Копия осталась: " + str(folder))
                 raise
             self._report("Сохранения восстановлены: " + str(folder))
-            ssid, password = self.wifi_ssid.get(), self.wifi_pass.get()
             if ssid:
                 core.configure_wifi(restore_port, ssid, password)
                 self._report("Wi-Fi задан в новом комплекте.")
