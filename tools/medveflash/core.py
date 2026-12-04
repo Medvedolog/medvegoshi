@@ -317,21 +317,21 @@ def micropython_diagnostics(port, remote_fn=remote):
     On-device screen/audio/touch still require the built-in Diagnostics UI.
     """
     script = (
-        "import gc,sys,os,machine\\n"
-        "print('MG-FW:'+str(sys.implementation))\\n"
-        "print('MG-RAM:'+str(gc.mem_free()))\\n"
-        "print('MG-STORAGE:'+str(os.statvfs('/')[3]))\\n"
-        "p=machine.Pin\\n"
-        "bus=machine.I2C(0,scl=p(15),sda=p(16),freq=400000)\\n"
-        "print('MG-I2C:'+','.join(hex(x) for x in bus.scan()))\\n"
-        "try:\\n import pip_native\\n print('MG-PIP:'+str(pip_native.ABI_VERSION))\\n"
-        "except Exception as e:\\n print('MG-PIP:ERR:'+str(e))\\n"
-        "try:\\n import medve_rgb565\\n print('MG-RGB565:'+str(medve_rgb565.FONT_ABI))\\n"
-        "except Exception as e:\\n print('MG-RGB565:ERR:'+str(e))\\n"
+        "import gc,sys,os,machine\n"
+        "print('MG-FW:'+str(sys.implementation))\n"
+        "print('MG-RAM:'+str(gc.mem_free()))\n"
+        "print('MG-STORAGE:'+str(os.statvfs('/')[3]))\n"
+        "p=machine.Pin\n"
+        "bus=machine.I2C(0,scl=p(15),sda=p(16),freq=400000)\n"
+        "print('MG-I2C:'+','.join(hex(x) for x in bus.scan()))\n"
+        "try:\n import pip_native\n print('MG-PIP:'+str(pip_native.ABI_VERSION))\n"
+        "except Exception as e:\n print('MG-PIP:ERR:'+str(e))\n"
+        "try:\n import medve_rgb565\n print('MG-RGB565:'+str(medve_rgb565.FONT_ABI))\n"
+        "except Exception as e:\n print('MG-RGB565:ERR:'+str(e))\n"
     )
     output = remote_fn(port, ["exec", script])
     lines = [line.strip() for line in output.splitlines()
              if line.strip().startswith("MG-")]
     if not any(line.startswith("MG-FW:") for line in lines):
         raise RuntimeError("Устройство не вернуло отчёт MicroPython")
-    return "\\n".join(lines)
+    return "\n".join(lines)
