@@ -177,6 +177,14 @@ class Flasher(tk.Tk):
                 kind, *data = self.events.get_nowait()
                 if kind == "line":
                     self._append(data[0])
+                elif kind == "set_ssid":
+                    self.wifi_ssid.set(data[0])
+                elif kind == "prompt":
+                    gate, message = data
+                    gate["accepted"] = messagebox.askokcancel(
+                        "МедвеПрошивальщик", message)
+                    gate["port"] = self.port.get()
+                    gate["ready"].set()
                 elif kind == "done":
                     ok, value = data
                     self.working = False
@@ -189,6 +197,15 @@ class Flasher(tk.Tk):
         except queue.Empty:
             pass
         self.after(80, self._drain)
+
+    def _prompt_device(self, message):
+        # Pauses only the worker. Tk dialogs always run on the GUI thread.
+        gate = {"ready": threading.Event(), "accepted": False, "port": None}
+        self.events.put(("prompt", gate, message))
+        gate["ready"].wait()
+        if not gate["accepted"]:
+            raise RuntimeError("Операция отменена пользователем")
+        return gate["port"]
 
     def _bundle(self):
         package = core.Bundle(self.package.get())
@@ -216,10 +233,19 @@ class Flasher(tk.Tk):
                 "Для входа в загрузчик удерживайте BOOT, нажмите RST, отпустите BOOT."):
             return
         port, baud = self.port.get(), int(self.speed.get())
+        ssid, password = self.wifi_ssid.get(), self.wifi_pass.get()
         def operation():
             pkg = self._bundle()
             core.flash(port, pkg.factory, self._report, baud=baud)
-            self._report("Для настройки Wi-Fi выйдите из режима BOOT и нажмите «Сохранить Wi-Fi».")
+            if ssid:
+                next_port = self._prompt_device(
+                    "Заводская прошивка записана. Отпустите BOOT, перезапустите "
+                    "плату, выберите нужный COM-порт и нажмите OK, "
+                    "чтобы сохранить настройки Wi-Fi.")
+                core.configure_wifi(next_port, ssid, password)
+                self._report("Настройки Wi-Fi сохранены через USB без вывода пароля.")
+            else:
+                self._report("Для Wi-Fi откройте вкладку настройки после запуска устройства.")
         self._start("Заводская прошивка", operation)
 
     def _update(self):
@@ -240,17 +266,27 @@ class Flasher(tk.Tk):
             self._report("Режим 1/3: перед BOOT загрузите обычную игру для чтения файлов.")
             core.backup(port, folder, self._report)
             self._report("Резервная копия сохранена: " + str(folder))
-            self._report("Режим 2/3: вход в загрузчик BOOT+RST. Ожидание 10 секунд...")
-            time.sleep(10)
-            core.flash(port, pkg.factory, self._report, baud=baud)
-            self._report("Режим 3/3: ожидание запуска MicroPython...")
-            time.sleep(5)
+            flash_port = self._prompt_device(
+                "Резервная копия сохранена. Переведите плату в загрузчик: "
+                "удерживайте BOOT, нажмите и отпустите RST, отпустите BOOT. "
+                "При изменении COM-порта выберите новый порт и нажмите OK.")
+            self._report("Режим 2/3: заводская запись нового комплекта...")
+            core.flash(flash_port, pkg.factory, self._report, baud=baud)
+            restore_port = self._prompt_device(
+                "Заводская запись завершена. Отпустите BOOT и запустите "
+                "MicroPython (RST). Укажите текущий COM-порт для "
+                "восстановления сохранений, затем нажмите OK.")
+            self._report("Режим 3/3: восстановление файлов MicroPython...")
             try:
-                core.restore(port, folder, self._report)
+                core.restore(restore_port, folder, self._report)
             except Exception:
                 self._report("Восстановление не завершено. Копия осталась: " + str(folder))
                 raise
             self._report("Сохранения восстановлены: " + str(folder))
+            ssid, password = self.wifi_ssid.get(), self.wifi_pass.get()
+            if ssid:
+                core.configure_wifi(restore_port, ssid, password)
+                self._report("Wi-Fi задан в новом комплекте.")
         self._start("Обновление", operation)
 
     def _probe(self):
