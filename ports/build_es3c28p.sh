@@ -67,6 +67,11 @@ from pathlib import Path
 import sys
 out, source, digest, micropython = sys.argv[1:]
 data = {
+    "schema_version": 1,
+    "board_id": "ES3C28P",
+    "target_chip": "esp32s3",
+    "flash_size_bytes": 16777216,
+    "factory_offset": 0,
     "board": "ES3C28P assumed, not probed",
     "status": "BUILT_NOT_HARDWARE_TESTED", "installable": False,
     "application_source_sha": source, "application_index_sha256": digest,
