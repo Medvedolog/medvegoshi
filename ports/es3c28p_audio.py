@@ -2,6 +2,7 @@
 The microphone path is NOT active, pending physical codec ADC bring-up.
 """
 import os
+import math
 from ports.amoled_v1_audio import (V1Audio, DEFAULT_VOLUME, MAX_VOLUME,
                                    DAC_VOLUME, _TONE, _PIP, SAMPLE_RATE,
                                    FRAMES, FRAME_BYTES)
@@ -10,6 +11,9 @@ from ports.es3c28p_soundbank import (MELODIES, RAW_NAMES, VOICE_NAMES,
 from ports.es3c28p import AUDIO
 
 _RAW, _SEQUENCE = 4, 5
+# A bounded smooth ES3C28P diagnostic signal. The inherited square wave
+# has strong harmonics and is not suitable for judging codec distortion.
+_SINE64 = tuple(int(4096 * math.sin(2 * math.pi * n / 64)) for n in range(64))
 
 class NoCodec(RuntimeError):
     pass
@@ -58,6 +62,30 @@ class ES3Audio(V1Audio):
     # absorbs occasional long SPI and garbage-collection pauses.
     I2S_BUFFER_BYTES = 16384
 
+    def _render_diagnostic(self):
+        """Low-level mono sine PCM16 -> 32-bit stereo slots, no allocations."""
+        mono, out = self._mono, self._stereo
+        frames = min(FRAMES, self._tone_total - self._tone_at)
+        for i in range(frames):
+            # Linear interpolation avoids the sharp discontinuities of the
+            # old square-wave diagnostic without expensive per-sample sin().
+            table_phase = self._phase * 64
+            idx, remainder = divmod(table_phase, SAMPLE_RATE)
+            v0 = _SINE64[idx & 63]
+            v1 = _SINE64[(idx + 1) & 63]
+            v = v0 + (v1 - v0) * remainder // SAMPLE_RATE
+            envelope = min(64, self._tone_at, self._tone_total - 1 - self._tone_at)
+            v = v * envelope // 64
+            lo, hi = v & 255, (v >> 8) & 255
+            p = i * FRAME_BYTES
+            out[p] = out[p+1] = out[p+4] = out[p+5] = 0
+            out[p+2] = out[p+6] = lo
+            out[p+3] = out[p+7] = hi
+            self._phase = (self._phase + self._freq) % SAMPLE_RATE
+            self._tone_at += 1
+        self._more = self._tone_at < self._tone_total
+        self._offset, self._end = 0, frames * FRAME_BYTES
+
     def tocar(self, name):
         if not self.ligado or not isinstance(name, str):
             return False
@@ -90,6 +118,7 @@ class ES3Audio(V1Audio):
             handle.close()
 
     def _start(self, now):
+        self._diagnostic_tone = self._pending == (_TONE, (880, 800))
         if self._pending is None or self._pending[0] not in (_RAW, _SEQUENCE):
             return super()._start(now)
         self._close_sample()
@@ -124,6 +153,8 @@ class ES3Audio(V1Audio):
         self._offset, self._end = 0, len(self._stereo)
 
     def _render(self):
+        if self._kind == _TONE and getattr(self, "_diagnostic_tone", False):
+            return self._render_diagnostic()
         if self._kind == _RAW:
             n = min(self._raw_remaining, FRAMES * 4)
             data = memoryview(self._raw_buf)[:n]
