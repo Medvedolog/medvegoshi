@@ -83,6 +83,7 @@ ESP32_BUILD="$MP/ports/esp32/build-ESP32_GENERIC_S3-SPIRAM_OCT"
 MODULE_DEFS="$ESP32_BUILD/genhdr/moduledefs.h"
 grep -Eq 'MP_QSTR_amoled.*&mp_module_amoled' "$MODULE_DEFS"
 grep -Eq 'MP_QSTR_pip_native.*&pip_native_module' "$MODULE_DEFS"
+grep -Eq 'MP_QSTR_medve_rgb565.*&medve_rgb565_module' "$MODULE_DEFS"
 FW="$ESP32_BUILD/firmware.bin"
 [ -s "$FW" ] || { echo "Firmware image was not produced" >&2; exit 1; }
 mkdir -p "$OUTPUT"
@@ -106,7 +107,7 @@ info = {
     "application_index_sha256": os.environ["MEDVEGOSHI_APP_INDEX_SHA256"],
     "application_archive": "medvegoshi-v1-app-UNTESTED.zip",
     "application_mpy_cross_verified": True,
-    "registered_native_modules": ["amoled", "pip_native"],
+    "registered_native_modules": ["amoled", "pip_native", "medve_rgb565"],
     "display": "SH8601 QSPI",
     "touch": "FT3168",
     "micropython_sha": micro,
