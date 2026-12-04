@@ -132,45 +132,103 @@ def ports():
     return [(p.device, p.description) for p in list_ports.comports()]
 
 
-def flash(port, image, report=print, baud=SPEED, esptool_module=None):
+@dataclass(frozen=True)
+class ProbeResult:
+    chip: str
+    flash_bytes: int
+    output: str
+
+
+_CHIP_RE = re.compile(
+    r"(?i)(?:Chip is|Detected chip type:|Chip type:)\s*"
+    r"(ESP32(?:-(?:S2|S3|C2|C3|C6|H2|P4))?)\b"
+)
+_FLASH_RE = re.compile(
+    r"(?i)Detected flash size:\s*(\d+)\s*(MiB|MB|KiB|KB)\b"
+)
+
+
+def parse_probe_output(output):
+    """Fail closed: a USB serial port and an ESP32-S3 are not board IDs."""
+    chips = {chip.lower().replace("-", "") for chip in _CHIP_RE.findall(output)}
+    if len(chips) != 1 or next(iter(chips)) not in ESP_CHIPS:
+        raise RuntimeError("Невозможно однозначно определить модель чипа ESP32")
+    match = _FLASH_RE.search(output)
+    if not match:
+        raise RuntimeError("Размер Flash не определяется: запись запрещена")
+    number, unit = match.groups()
+    scale = 1024 * 1024 if unit.lower() in ("mb", "mib") else 1024
+    size = int(number) * scale
+    if size < 1024 * 1024 or size > 256 * 1024 * 1024:
+        raise RuntimeError("Некорректный объём Flash")
+    return ProbeResult(chips.pop(), size, output)
+
+
+def probe(port, report=print, esptool_module=None):
+    """Read-only ROM probe. Esptool v5 autodetects the silicon family."""
+    if not isinstance(port, str) or not re.fullmatch(r"COM\d{1,3}", port, re.I):
+        raise ValueError("Выберите корректный COM-порт")
+    if esptool_module is None:
+        import esptool as esptool_module
+    capture = _Capture()
+    try:
+        with contextlib.redirect_stdout(capture), contextlib.redirect_stderr(capture):
+            esptool_module.main(["--chip", "auto", "--port", port,
+                                 "--baud", "115200", "flash-id"])
+    except SystemExit as exc:
+        if exc.code not in (0, None):
+            raise RuntimeError("esptool не смог прочитать Flash ID") from exc
+    result = parse_probe_output(capture.getvalue())
+    report("Чип: %s, Flash: %d МиБ" %
+           (result.chip.upper(), result.flash_bytes // (1024 * 1024)))
+    return result
+
+
+def require_compatible_hardware(profile, detected):
+    profile = require_flashable(profile)
+    if not isinstance(detected, ProbeResult):
+        raise RuntimeError("Не получены данные аппаратной проверки")
+    if detected.chip != profile.chip:
+        raise RuntimeError("Чип %s не совпадает с профилем %s" %
+                           (detected.chip, profile.chip))
+    if detected.flash_bytes != profile.flash_bytes:
+        raise RuntimeError("Объём Flash %d не совпадает с профилем %d" %
+                           (detected.flash_bytes, profile.flash_bytes))
+    return True
+
+
+def flash(port, image, report=print, baud=SPEED, esptool_module=None,
+          profile=DEFAULT_PROFILE, probe_fn=None):
+    """Profile-constrained complete factory flash after ROM and SHA checks."""
+    profile = require_flashable(profile)
     if not isinstance(port, str) or not re.fullmatch(r"COM\d{1,3}", port, re.I):
         raise ValueError("Выберите корректный COM-порт")
     if type(baud) is not int or baud not in (115200, 460800, 921600):
         raise ValueError("Неподдерживаемая скорость")
-    image = Path(image)
-    if not image.is_file() or image.stat().st_size != FLASH_BYTES:
-        raise BundleError("Нужен проверенный заводской образ размером 16 МиБ")
+    image = Path(image).resolve()
+    if image.name != profile.factory_file:
+        raise BundleError("Выбранный BIN не соответствует профилю платы")
+    package = Bundle(image.parent, profile)
+    package.verify()  # Never flash a standalone arbitrary 16 MiB binary.
+    if image != package.factory:
+        raise BundleError("Неверный заводской образ")
     if esptool_module is None:
         import esptool as esptool_module
-    report("ESP32-S3, COM: %s, скорость: %d" % (port, baud))
-    args = ["--chip", "esp32s3", "--port", port, "--baud", str(baud),
+    detected = (probe_fn(port) if probe_fn is not None
+                else probe(port, report=report, esptool_module=esptool_module))
+    require_compatible_hardware(profile, detected)
+    report("Профиль: %s | COM: %s | скорость: %d" %
+           (profile.label, port, baud))
+    args = ["--chip", profile.chip, "--port", port, "--baud", str(baud),
             "--before", "default-reset", "--after", "hard-reset",
-            "write-flash", "0x0", str(image)]
+            "write-flash", hex(profile.factory_offset), str(image)]
     try:
-        # CLI module entry point supported by Espressif. Never use shell=True.
-        # PyInstaller --windowed has no console stdout: route progress to GUI.
         with contextlib.redirect_stdout(_Reporter(report)), contextlib.redirect_stderr(_Reporter(report)):
             esptool_module.main(args)
     except SystemExit as exc:
         if exc.code not in (0, None):
             raise RuntimeError("esptool: код ошибки %s" % exc.code) from exc
-    report("Заводская прошивка записана. Отсоедините режим BOOT для запуска.")
-
-
-def probe(port, report=print, esptool_module=None):
-    if not re.fullmatch(r"COM\d{1,3}", port, re.I):
-        raise ValueError("Выберите COM-порт")
-    if esptool_module is None:
-        import esptool as esptool_module
-    for cmd in ("chip-id", "flash-id"):
-        report("Проверка: " + cmd)
-        try:
-            with contextlib.redirect_stdout(_Reporter(report)), contextlib.redirect_stderr(_Reporter(report)):
-                esptool_module.main(["--chip", "esp32s3", "--port", port,
-                                     "--baud", "115200", cmd])
-        except SystemExit as exc:
-            if exc.code not in (0, None):
-                raise RuntimeError("%s завершился с ошибкой" % cmd) from exc
+    report("Прошивка записана. Отсоедините режим BOOT для запуска.")
 
 
 class _Capture(io.TextIOBase):
