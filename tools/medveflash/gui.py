@@ -84,7 +84,8 @@ class Flasher(tk.Tk):
         for name, callback in (
                 ("Заводская прошивка", self._factory),
                 ("Обновить с сохранением", self._update),
-                ("Проверить плату", self._probe)):
+                ("Проверить плату", self._probe),
+                ("Тест MicroPython", self._device_test)):
             button = ttk.Button(buttons, text=name, command=callback)
             button.pack(side="left", fill="x", expand=True, padx=3)
             self.actions.append(button)
@@ -100,8 +101,8 @@ class Flasher(tk.Tk):
         w = ttk.Frame(wifi)
         w.pack(fill="x")
         ttk.Label(w, text="SSID:").pack(side="left")
-        ttk.Entry(w, textvariable=self.wifi_ssid, width=28).pack(side="left",
-                                                              padx=(7, 15))
+        self.ssid_combo = ttk.Combobox(w, textvariable=self.wifi_ssid, width=28)
+        self.ssid_combo.pack(side="left", padx=(7, 15))
         ttk.Label(w, text="Пароль:").pack(side="left")
         ttk.Entry(w, textvariable=self.wifi_pass, show="*", width=20).pack(
             side="left", padx=(7, 0), fill="x", expand=True)
@@ -179,6 +180,8 @@ class Flasher(tk.Tk):
                     self._append(data[0])
                 elif kind == "set_ssid":
                     self.wifi_ssid.set(data[0])
+                elif kind == "wifi_list":
+                    self.ssid_combo.configure(values=data[0])
                 elif kind == "prompt":
                     gate, message = data
                     gate["accepted"] = messagebox.askokcancel(
@@ -293,6 +296,16 @@ class Flasher(tk.Tk):
         port = self.port.get()
         self._start("Проверка ESP32-S3", lambda: core.probe(port, self._report))
 
+    def _device_test(self):
+        port = self.port.get()
+        def operation():
+            self._report("Проверка MicroPython и штатной аппаратуры через USB...")
+            result = core.micropython_diagnostics(port)
+            self._report(result)
+            self._report("Ожидаемые I²C адреса: 0x18 ES8311, 0x38 FT6336G.")
+            self._report("Экран, звук и сенсор проверьте также в меню самой платы.")
+        self._start("Тест MicroPython", operation)
+
     def _save_wifi(self):
         port, ssid, password = self.port.get(), self.wifi_ssid.get(), self.wifi_pass.get()
         def operation():
@@ -305,6 +318,7 @@ class Flasher(tk.Tk):
         def operation():
             names = core.scan_wifi(port)
             self._report("Найденные сети: " + ", ".join(names))
+            self.events.put(("wifi_list", names))
             if len(names) == 1:
                 self.events.put(("set_ssid", names[0]))
         self._start("Сканирование Wi-Fi", operation)
