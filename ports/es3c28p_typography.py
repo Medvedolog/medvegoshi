@@ -73,6 +73,15 @@ class Typography:
         self.fb = fb
         # The ES3C28P framebuffer already owns a bytearray. Do not copy it.
         self._native_buffer = rgb565_buffer
+        self._native_glyphs = None
+        self._native_views = None
+        if (rgb565_buffer is not None and _native_font is not None and
+                getattr(_native_font, 'FONT_ABI', 0) == 1):
+            # Reuse glyph-index storage; avoid allocating a new bytes object
+            # for every label on every game frame.
+            self._native_glyphs = bytearray(32)
+            self._native_views = tuple(
+                memoryview(self._native_glyphs)[:n] for n in range(33))
 
     def metrics(self, text, esc=1):
         s = _safe(text)
@@ -114,14 +123,13 @@ class Typography:
             width = max(0, W - max(0, int(x)) - 2)
             s = self._fit(s, width, scale)
         if s:
-            if (self._native_buffer is not None and
-                    _native_font is not None and
-                    getattr(_native_font, 'FONT_ABI', 0) == 1):
-                # Compute only glyph indices in Python. Packed spans, clipping,
-                # 2-bit RGB565 blending and pixel writes run in one C call.
-                glyphs = bytes(font._glyph(ch) for ch in s)
+            if self._native_views is not None:
+                # The glyph views were allocated once at screen startup.
+                # Packed spans, clipping and RGB565 writes run in one C call.
+                for i, ch in enumerate(s):
+                    self._native_glyphs[i] = font._glyph(ch)
                 _native_font.draw_text_into(
-                    self._native_buffer, W, H, glyphs,
+                    self._native_buffer, W, H, self._native_views[len(s)],
                     int(x), int(y), color, not scale,
                     font._BODY_WIDTHS, font._BODY_OFFSETS, font._BODY_SPANS)
             elif scale:
