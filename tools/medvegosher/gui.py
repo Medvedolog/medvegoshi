@@ -752,7 +752,7 @@ def main():
                     for tab in window.notebook.tabs()]
             assert tabs == ["Прошивка", "Wi-Fi", "Диагностика", "Журнал"]
             assert window.profile_combo.winfo_exists()
-            assert window.speed_combo.cget("state") == "normal"
+            assert str(window.speed_combo.cget("state")) == "normal"
             assert core.parse_baud(window.speed.get()) == core.SPEED
             destination.write_text(
                 json.dumps({"ok": True, "tabs": tabs,
