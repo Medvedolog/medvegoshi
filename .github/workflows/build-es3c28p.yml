@@ -28,7 +28,7 @@ jobs:
           test -s medvegoshi-es3c28p-FACTORY-UNTESTED.bin
           test "$(stat -c%s medvegoshi-es3c28p-FACTORY-UNTESTED.bin)" = 16777216
           test -s medvegoshi-es3c28p-experimental.bin
-          python3 -c 'import json; d=json.load(open("BUILD-METADATA.json")); assert d["status"]=="BUILT_NOT_HARDWARE_TESTED" and not d["installable"]'
+          python3 -c 'import json; d=json.load(open("BUILD-METADATA.json")); assert d["status"]=="BUILT_NOT_HARDWARE_TESTED" and not d["installable"]; assert (d["schema_version"],d["board_id"],d["target_chip"],d["flash_size_bytes"],d["factory_offset"]) == (1,"ES3C28P","esp32s3",16777216,0)'
       - name: Upload ES3C28P single-image factory firmware and diagnostics
         uses: actions/upload-artifact@v4
         with:
