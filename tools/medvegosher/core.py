@@ -27,6 +27,23 @@ SUMS = "SHA256SUMS"
 FLASH_BYTES = 16 * 1024 * 1024
 VFS_OFFSET = 0x200000
 SPEED = 921600
+BAUD_MIN = 9600
+BAUD_MAX = 2000000
+BAUD_PRESETS = (115200, 230400, 460800, 921600, 1500000, 2000000)
+
+
+def parse_baud(value):
+    """Validate manual serial baud without silently substituting a preset."""
+    if isinstance(value, bool):
+        raise ValueError("Скорость должна быть целым числом")
+    raw = str(value).strip()
+    if not re.fullmatch(r"[0-9]+", raw):
+        raise ValueError("Скорость должна быть целым числом, бит/с")
+    baud = int(raw)
+    if not BAUD_MIN <= baud <= BAUD_MAX:
+        raise ValueError("Допустимая скорость: %d–%d бит/с" % (BAUD_MIN, BAUD_MAX))
+    return baud
+
 # Explicitly reviewed locations. User-defined files are NOT preserved.
 USER_FILES = ("wifi.json", "config.json", "clima.json", "capi.json",
               "brain.bin", "brain.bak", "es3c28p_volume.cfg")
@@ -198,13 +215,12 @@ def require_compatible_hardware(profile, detected):
 
 
 def flash(port, image, report=print, baud=SPEED, esptool_module=None,
-          profile=DEFAULT_PROFILE, probe_fn=None):
+          profile=DEFAULT_PROFILE, probe_fn=None, progress=None):
     """Profile-constrained complete factory flash after ROM and SHA checks."""
     profile = require_flashable(profile)
     if not isinstance(port, str) or not re.fullmatch(r"COM\d{1,3}", port, re.I):
         raise ValueError("Выберите корректный COM-порт")
-    if type(baud) is not int or baud not in (115200, 460800, 921600):
-        raise ValueError("Неподдерживаемая скорость")
+    baud = parse_baud(baud)
     image = Path(image).resolve()
     if image.name != profile.factory_file:
         raise BundleError("Выбранный BIN не соответствует профилю платы")
@@ -223,7 +239,7 @@ def flash(port, image, report=print, baud=SPEED, esptool_module=None,
             "--before", "default-reset", "--after", "hard-reset",
             "write-flash", hex(profile.factory_offset), str(image)]
     try:
-        with contextlib.redirect_stdout(_Reporter(report)), contextlib.redirect_stderr(_Reporter(report)):
+        with contextlib.redirect_stdout(_Reporter(report, progress)), contextlib.redirect_stderr(_Reporter(report, progress)):
             esptool_module.main(args)
     except SystemExit as exc:
         if exc.code not in (0, None):
@@ -299,7 +315,7 @@ def local_firmware_bins(directory):
 
 def flash_external(port, image, offset="0x0", report=print, baud=SPEED,
                    esptool_module=None, profile=DEFAULT_PROFILE, probe_fn=None,
-                   acknowledged=False):
+                   acknowledged=False, progress=None):
     """Expert mode for older / third-party images with explicit user consent.
 
     Writes arbitrary BIN data; do not apply MedveGoshi app bundle checks.
@@ -312,8 +328,7 @@ def flash_external(port, image, offset="0x0", report=print, baud=SPEED,
         raise PermissionError("Требуется подтверждение ручной прошивки")
     if not isinstance(port, str) or not re.fullmatch(r"COM\d{1,3}", port, re.I):
         raise ValueError("Выберите COM-порт")
-    if type(baud) is not int or baud not in (115200, 460800, 921600):
-        raise ValueError("Неподдерживаемая скорость")
+    baud = parse_baud(baud)
     draft = inspect_external_bin(image, offset)
     if esptool_module is None:
         import esptool as esptool_module
@@ -336,7 +351,7 @@ def flash_external(port, image, offset="0x0", report=print, baud=SPEED,
             "--before", "default-reset", "--after", "hard-reset",
             "write-flash", hex(checked.offset), str(checked.path)]
     try:
-        with contextlib.redirect_stdout(_Reporter(report)), contextlib.redirect_stderr(_Reporter(report)):
+        with contextlib.redirect_stdout(_Reporter(report, progress)), contextlib.redirect_stderr(_Reporter(report, progress)):
             esptool_module.main(args)
     except SystemExit as exc:
         if exc.code not in (0, None):
@@ -364,15 +379,49 @@ class _Capture(io.TextIOBase):
 
 
 class _Reporter(_Capture):
-    def __init__(self, report):
+    """Parse actual esptool progress, including carriage-return updates."""
+    _pct_re = re.compile(r"(?<![\d.])(100(?:\.0+)?|\d{1,2}(?:\.\d+)?)\s*%")
+
+    def __init__(self, report, progress=None):
         super().__init__()
         self.report = report
+        self.progress = progress
+        self._pending = ""
+        self._last_percent = -1
+
     def write(self, text):
         super().write(text)
-        for line in str(text).replace("\\r", "\\n").splitlines():
-            if line.strip():
-                self.report(line.strip())
+        self._pending += (text.decode("utf-8", "replace")
+                          if isinstance(text, bytes) else str(text))
+        sections = re.split(r"[\r\n]", self._pending)
+        self._pending = sections.pop()
+        for line in sections:
+            self._line(line)
+        self._progress(self._pending)
         return len(text)
+
+    def _progress(self, line):
+        if self.progress is None or not re.search(
+                r"(?i)writing at|write.flash|flashing", line):
+            return
+        matches = self._pct_re.findall(line)
+        if matches:
+            pct = int(float(matches[-1]))
+            if self._last_percent < pct <= 100:
+                self._last_percent = pct
+                self.progress(pct)
+
+    def _line(self, line):
+        self._progress(line)
+        line = line.strip()
+        if line and not (self._pct_re.search(line) and
+                         re.search(r"(?i)writing at|write.flash|flashing", line)):
+            self.report(line)
+
+    def flush(self):
+        if self._pending.strip():
+            self._line(self._pending)
+        self._pending = ""
 
 
 def remote(port, commands, *, mpremote_main=None):
