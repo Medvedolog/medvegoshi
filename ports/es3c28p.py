@@ -314,6 +314,34 @@ class Bateria:
     def tecla(self):
         return False
 
+class SerializedI2C:
+    """Serialize shared FT6336G touch and ES8311 codec bus transactions.
+
+    The audio thread may write ES8311 registers while the main thread reads
+    FT6336G. Both must use the same lock around complete I2C operations.
+    """
+
+    def __init__(self, bus, lock):
+        self._bus, self._lock = bus, lock
+
+    def readfrom_mem(self, *args, **kwargs):
+        self._lock.acquire()
+        try:
+            return self._bus.readfrom_mem(*args, **kwargs)
+        finally:
+            self._lock.release()
+
+    def writeto_mem(self, *args, **kwargs):
+        self._lock.acquire()
+        try:
+            return self._bus.writeto_mem(*args, **kwargs)
+        finally:
+            self._lock.release()
+
+    def __getattr__(self, name):
+        return getattr(self._bus, name)
+
+
 class SomDesligado:
     available = False
     microphone_available = False
@@ -354,6 +382,12 @@ def create_profile(*, enabled=False, audio_factory=None,
         import framebuf as framebuffer_module
     Pin = machine_module.Pin
     bus = machine_module.I2C(0, scl=Pin(15), sda=Pin(16), freq=400000)
+    try:
+        import _thread
+        bus = SerializedI2C(bus, _thread.allocate_lock())
+    except (ImportError, MemoryError):
+        # The audio factory falls back to main-thread I2S on no _thread.
+        pass
     screen = Tela(machine_module, framebuffer_module, clock)
     touch = Toque(bus, machine_module, clock)
     touch.monitor = screen
