@@ -86,7 +86,7 @@ else:
     d.usar(tela.fb)
 if runtime_profile_id == 'ips-28-es3c28p':
     d.usar_fonte_porta(tela.typography)
-    d.usar_escala_porta(0.75)  # 50% of previous 1.5x ES3C28P pet rendering
+    d.usar_escala_porta(1.0)  # Original pet size only; menu, fonts and UI stay unchanged
 gc.collect()
 
 
