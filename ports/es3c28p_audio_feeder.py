@@ -34,6 +34,10 @@ class AudioFeeder:
         self._closing = False
         self._stopped = False
         self._error = None
+        self.threaded = True
+        self.max_service_gap_ms = 0
+        self.service_delays_64ms = 0
+        self._last_service_ms = None
         # Do not let a startup failure strand the only ES8311 instance.
         threads.start_new_thread(self._serve, ())
 
@@ -177,6 +181,17 @@ class AudioFeeder:
                         self._backend.tocar(name)
                 self._inflight = False
 
+                # Report scheduling stalls instead of claiming to detect
+                # actual I2S DMA underruns (which machine.I2S does not expose).
+                if hasattr(self._clock, "ticks_ms"):
+                    now = self._clock.ticks_ms()
+                    if self._last_service_ms is not None and self._backend.busy:
+                        gap = self._clock.ticks_diff(now, self._last_service_ms)
+                        if gap > self.max_service_gap_ms:
+                            self.max_service_gap_ms = gap
+                        if gap > 64:
+                            self.service_delays_64ms += 1
+                    self._last_service_ms = now
                 self._backend.atualizar()
                 if not self._backend.available:
                     break
