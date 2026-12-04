@@ -56,7 +56,15 @@ jobs:
       - name: Compile independent MedveGosher.exe (Windows x64)
         shell: pwsh
         run: |
-          python -m PyInstaller --clean --noconfirm --onefile --windowed --name MedveGosher --paths . --icon build/win/bjorni.ico --add-data "build/win/bjorni.ico;." --collect-submodules esptool --collect-data esptool --collect-submodules mpremote tools/medvegosher/gui.py
+          $stubDir = (python -c "from esptool.loader import StubFlasher; print(StubFlasher.STUB_DIR)").Trim()
+          Write-Host "esptool stub directory: $stubDir"
+          if (!(Test-Path $stubDir)) { throw "Installed esptool has no flasher stub directory" }
+          $stubs = @(Get-ChildItem -Path $stubDir -Recurse -File -Filter "*.json")
+          Write-Host "Installed stub JSON files:" $stubs.Count
+          $stubs | Select-Object -First 12 -ExpandProperty FullName | ForEach-Object { Write-Host $_ }
+          if ($stubs.Count -eq 0) { throw "No esptool flasher stub JSON on build host" }
+          python -c "from tools.medvegosher.core import verify_esptool_stub_data; print(verify_esptool_stub_data())"
+          python -m PyInstaller --clean --noconfirm --onefile --windowed --name MedveGosher --paths . --icon build/win/bjorni.ico --add-data "build/win/bjorni.ico;." --add-data "$stubDir;esptool/targets/stub_flasher" --collect-submodules esptool --collect-data esptool --collect-submodules mpremote tools/medvegosher/gui.py
           if (!(Test-Path dist/MedveGosher.exe)) { throw "EXE not produced" }
           if ((Get-Item dist/MedveGosher.exe).Length -lt 1000000) { throw "EXE unexpectedly small" }
           python -c "import pefile; p=pefile.PE('dist/MedveGosher.exe'); assert p.FILE_HEADER.Machine == 0x8664, 'Not Windows x64'"
