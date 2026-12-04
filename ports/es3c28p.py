@@ -65,6 +65,7 @@ class Tela:
         self._frame_count = 0
         self.fps_x10 = 0
         self.touch_hz = 0
+        self.logic_ms = 0
         self.draw_ms = 0
         self.tx_ms = 0
         self.gc_ms = 0
@@ -199,9 +200,9 @@ class Tela:
             fb.text("F%d.%d C%d S%d T%d" % (fps // 10, fps % 10,
                     self.cpu_mhz, SPI_HZ // 1000000, self.touch_hz),
                     2, 0, 0xFFFF)
-            fb.text("DRAW %dms TX %dms GC%d" % (
-                    self.draw_ms, self.tx_ms, getattr(self, "gc_ms", 0)),
-                    2, 9, 0xFFFF)
+            fb.text("L%d D%d TX%d GC%d" % (
+                    self.logic_ms, self.draw_ms, self.tx_ms,
+                    getattr(self, "gc_ms", 0)), 2, 9, 0xFFFF)
 
     def mostrar(self):
         # ILI9341 RAMWR must cover all 320 rows. Previous code wrote just the
