@@ -130,7 +130,13 @@ class Home:
                 self.pet_idx %= len(ids)
                 key = ids[self.pet_idx]
                 _text(self.fb, "Выбор друга:", 20, 55, INK)
-                _text(self.fb, registry.NOMES.get(key, key), 20, 94, INK, 2)
+                # Current candidate gets an unambiguous selection state on tap.
+                selected = self.selected_pet == key
+                if selected:
+                    self.fb.fill_rect(12, 86, 216, 39, ACCENT)
+                    self.fb.fill_rect(12, 86, 4, 39, CREAM)
+                _text(self.fb, registry.NOMES.get(key, key), 20, 94,
+                      INK if selected else INK, 2)
                 _line(self.fb, "< Предыдущий", 156)
                 _line(self.fb, "> Следующий", 194)
                 if key == "pip":
@@ -198,6 +204,13 @@ class Home:
         if p != "home":
             _back(self.fb)
         self.p.tela.mostrar()
+
+    def _launch_feedback(self, mode=None):
+        """Show the selected mode/pet before the blocking game launcher."""
+        self.draw()
+        # One short, deliberate visual acknowledgment; not a per-frame sleep.
+        self.clock.sleep_ms(140)
+        self._launch(mode)
 
     def _launch(self, mode=None):
         from ports import es3c28p_launch
@@ -368,12 +381,12 @@ class Home:
                     self.pet_idx = (self.pet_idx + 1) % n
                 elif 80 <= y < 150:
                     self.selected_pet=registry.ELENCO[self.pet_idx]
-                    self._launch()
+                    self._launch_feedback()
         elif p == "modes":
             i = hit_row(x,y,len(MODES),top=52,stride=45)
             if i is not None:
                 self.selected_mode=MODES[i][0]
-                self._launch()
+                self._launch_feedback()
         elif p == "games":
             i = hit_row(x,y,len(GAMES),top=52,stride=45)
             if i == 0:
