@@ -46,7 +46,7 @@ class Tela:
         self._menu_idle_key = None
         self._menu_idle_at = 0
         from ports.es3c28p_typography import Typography
-        self.typography = Typography(self.fb)
+        self.typography = Typography(self.fb, self.buf)
         self.menu_text = self.typography.draw
         self.menu_notice = self.typography.notice
         self.scene_text = self.typography.draw
