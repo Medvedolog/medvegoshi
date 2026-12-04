@@ -5,6 +5,8 @@ add_library(usermod_pip_native INTERFACE)
 target_sources(usermod_pip_native INTERFACE
     "${CMAKE_CURRENT_LIST_DIR}/mod_pip_native.c"
     "${CMAKE_CURRENT_LIST_DIR}/eyes_tile.c"
+    "${CMAKE_CURRENT_LIST_DIR}/mod_medve_rgb565.c"
+    "${CMAKE_CURRENT_LIST_DIR}/rgb565_font.c"
     "${PIP_NATIVE_ROOT}/zoo/pip/pet_host_bridge.c"
     "${PIP_VENDOR_UI}/face.c"
     "${PIP_VENDOR_UI}/pet.c"
