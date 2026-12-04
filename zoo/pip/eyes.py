@@ -1,4 +1,4 @@
-"""Small clipped tile for the original Pip C eyes; optional runtime feature."""
+"""Bounded RGB565 tile for original Pip C eyes; transitional Zoo-only path."""
 _CACHE = None
 _TRIED = False
 
@@ -28,7 +28,10 @@ class Eyes:
         self.data = self.tile = self.last = None
 
     def prepare(self, w, h, pose):
-        if not (16 <= w <= 84 and 12 <= h <= 50):
+        # The C ABI accepts 160x96. The old 84x50 restriction forced the
+        # renderer to silently fall back to Python on scaled displays.
+        # This temporary Zoo tile is NOT the complete native Pip screen.
+        if not (16 <= w <= 160 and 12 <= h <= 96):
             return None
         if self.dimensions != (w, h):
             data = bytearray(w * h * 2)
