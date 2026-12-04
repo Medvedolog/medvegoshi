@@ -37,7 +37,7 @@ def run(*, enabled=False, audio=False):
         profile.close()
 
 
-def run_with_profile(profile, *, mode="pet", pet=None, allow_wifi=True,
+def run_with_profile(profile, *, mode=None, pet=None, allow_wifi=True,
                      pip_native=None):
     """Reuse the home menu's live hardware; no second driver instance.
     All pet switching goes through the original transactional Zoo handler.
@@ -45,7 +45,7 @@ def run_with_profile(profile, *, mode="pet", pet=None, allow_wifi=True,
     import sys
     if profile.profile_id != "ips-28-es3c28p":
         raise RuntimeError("Only ES3C28P home can call this entry")
-    if mode not in ("pet", "companion", "explore"):
+    if mode is not None and mode not in ("pet", "companion", "explore"):
         raise ValueError("Unknown game mode")
     if pip_native is not None and type(pip_native) is not bool:
         raise ValueError("Pip native choice must be explicit boolean")
@@ -64,6 +64,12 @@ def run_with_profile(profile, *, mode="pet", pet=None, allow_wifi=True,
             runtime_handoff.clear()
     if getattr(game,"runtime_profile_id",None)!=profile.profile_id:
         raise RuntimeError("Runtime board changed")
+    # Home "Играть" returns to the saved mode. Switching mode and pet is
+    # exclusively performed inside the in-game curtain.
+    if mode is None:
+        mode = game.cfg["modo"]
+        if mode not in ("pet", "companion", "explore"):
+            raise RuntimeError("Invalid saved game mode")
     if pet is not None and pet != game.cfg["personagem"]:
         game.trocar_pet(pet)
     # Selecting Pip in Zoo is now an explicit opt-in. Native Care runs
