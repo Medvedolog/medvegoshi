@@ -4,6 +4,10 @@ on:
   push:
     branches: ["feature/russian-game-ui"]
     tags: ["medvegoshi-es3c28p-v*"]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 jobs:
