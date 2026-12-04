@@ -1,8 +1,9 @@
 """Reviewed MedveGosher hardware profiles.
 
 A silicon family is NOT a flashable board. Only a reviewed board profile
-with a matching CI-generated SHA256-checked bundle can enable writes. Generic families
-allow read-only ROM diagnostics and remain unflashable by design.
+with a matching CI-generated SHA256-checked bundle enables automatic factory
+writes and save migration. All profiles permit deliberate expert-mode
+single-BIN flashing with explicit offset and chip/Flash safeguards.
 """
 from dataclasses import dataclass
 
@@ -36,7 +37,7 @@ class BoardProfile:
                     self.data_format)
 
     @property
-    def diagnostic_only(self):
+    def curated_firmware_unavailable(self):
         return not self.flash_enabled
 
 
