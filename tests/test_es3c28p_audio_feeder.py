@@ -35,7 +35,7 @@ class FakeBackend:
         self.sound_calls = []
         self.volumes = []
         self.closed = 0
-        self._pa = object()
+        self._pa = type("FakePA", (), {"value": lambda self: 1})()
         self._tx = object()
         self._warmup_until = None
 
