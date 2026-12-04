@@ -16,6 +16,7 @@ _fb = None
 _put_game_text = _measure_game_text = None
 _port_typography = None
 _port_pet_scale = 1.0
+_speech_bounds = None  # logical framebuffer hitbox; only last visible speech
 
 
 def usar_escala_porta(multiplier=1.0):
@@ -1694,12 +1695,28 @@ def icone_balao(k, x, y):
 
 
 # ------------------------------------------------------------ baloes
+def iniciar_frame_baloes():
+    """Invalidate the previous speech hitbox before a new game frame."""
+    global _speech_bounds
+    _speech_bounds = None
+
+
+def balao_toque(x, y):
+    """Only taps on a visible speech balloon dismiss it; not pet/UI taps."""
+    r = _speech_bounds
+    return r is not None and r[0] <= x < r[2] and r[1] <= y < r[3]
+
+
 def fala(s, cx, top):
-    """Balao de fala. '|' quebra linha (max. 2 linhas x 14 letras)."""
+    """Speech balloon. '|' separates lines; use readable 16px ES3C28P text."""
+    global _speech_bounds
     L = s.split('|')
-    # Use measured proportional cells for all lines, or keep the legacy
-    # bubble intact when any line is unsupported (including 1:1 and IPS).
-    sizes = [_medir_texto_jogo(l) for l in L] if _measure_game_text is not None else ()
+    # The 12px ES3C28P label projection is too jagged in long speech.
+    # esc=2 in that port selects the original 16px Noto body face;
+    # V1 stays on esc=1 (already drawn at its native panel resolution).
+    speech_esc = 2 if globals().get('_port_typography') is not None else 1
+    sizes = ([_medir_texto_jogo(l, speech_esc) for l in L]
+             if _measure_game_text is not None else ())
     native = sizes and all(sizes)
     if native:
         w = max(a[0] for a in sizes) + 14
@@ -1714,6 +1731,9 @@ def fala(s, cx, top):
     y = ri(top - h - 8)
     if native:
         y = max(2, y)
+    # Include the speech tail; clip to the logical 240x284 touch viewport.
+    _speech_bounds = (max(0, x - 2), max(0, y - 2),
+                      min(W, x + w + 2), min(H, y + h + 8))
     tx = ri(max(x + 8, min(x + w - 8, cx)))
     rrect(x - 1, y - 1, w + 2, h + 2, 4, BOL_OL); poly(tx, y + h, (-5, 0, 5, 0, 0, 7), BOL_OL)
     rrect(x, y, w, h, 3, CREME); poly(tx, y + h - 1, (-4, 0, 4, 0, 0, 6), CREME)
@@ -1721,7 +1741,7 @@ def fala(s, cx, top):
         lx = x + (w - (sizes[i][0] if native else len(l) * 8)) // 2
         if native:
             ly = y + 3 + i * line_h
-            texto_jogo(l, lx, ly, TEXTO, 1, (x, ly, w, line_h))
+            texto_jogo(l, lx, ly, TEXTO, speech_esc, (x, ly, w, line_h))
         else:
             texto(l, lx, y + 4 + i * line_h, TEXTO)
 
@@ -1736,6 +1756,7 @@ def pensamento(k, cx, top, t):
 
 
 def grito(s, cx, top, t):
+    global _speech_bounds
     size = _medir_texto_jogo(s, 2)
     # Leave room for the spiked outline and never center a clipped label.
     if size is not None and size[0] > W - 44:
@@ -1743,6 +1764,11 @@ def grito(s, cx, top, t):
     w, h = (size[0] + 24, size[1] + 12) if size else (len(s) * 16 + 22, 30)
     x = ri(max(10 + w / 2, min(W - 10 - w / 2, cx)))
     y = ri(top - 18)
+    # Include the animated spikes (up to 1.3x nominal radius).
+    _speech_bounds = (max(0, ri(x - w * 0.6 - 4)),
+                      max(0, ri(y - h * 0.75 - 4)),
+                      min(W, ri(x + w * 0.6 + 4)),
+                      min(H, ri(y + h * 0.75 + 4)))
     j = (t // 140) % 2
     pts, pts_ol = [], []
     for i in range(18):
