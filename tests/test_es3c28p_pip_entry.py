@@ -92,7 +92,8 @@ class NativePipEntryTests(unittest.TestCase):
             @staticmethod
             def ticks_diff(a,b): return a-b
         env = {
-            "time":Clock, "anim_ini":100, "L":{"x":120}, "d":Graphics(),
+            "time":Clock, "anim_ini":100, "speech_dismissed_intro_time":None,
+            "L":{"x":120}, "d":Graphics(),
             "pet":{"fome":80},
         }
         exec(compile(ast.Module(body=[fn], type_ignores=[]),
