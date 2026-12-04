@@ -1,0 +1,129 @@
+name: MedveGosher Windows x64 (standalone EXE and existing firmware kit)
+
+on:
+  workflow_dispatch:
+    inputs:
+      es3_run_id:
+        description: "Optional ES3C28P native firmware run ID (blank = newest verified artifact)"
+        required: false
+        type: string
+      v1_run_id:
+        description: "Optional AMOLED V1 native firmware run ID (blank = newest verified artifact)"
+        required: false
+        type: string
+  push:
+    branches: ["feature/russian-game-ui"]
+    tags: ["medvegosher-v*"]
+    paths:
+      - "tools/medvegosher/**"
+      - ".github/workflows/build-medvegosher.yml"
+      - "zoo/assets/bjorni-poses.png"
+
+concurrency:
+  group: medvegosher-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build-win64:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      PYTHONIOENCODING: utf-8
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install host packages (no ESP-IDF, no MicroPython build)
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check "Pillow>=11,<13" "pyinstaller>=6.10,<7" "esptool>=5,<6" "mpremote>=1.25,<2" "pyserial==3.5"
+      - name: Test MedveGosher on Windows before making EXE
+        shell: pwsh
+        run: |
+          python -m compileall -q tools/medvegosher
+          python -m unittest discover -s tools/medvegosher/tests -p "test_*.py" -v
+      - name: Icon from original Bjorny pixel art
+        shell: pwsh
+        run: |
+          python -m tools.medvegosher.make_icon --output build/win/bjorni.ico --preview build/win/bjorni-preview.png
+          if (!(Test-Path build/win/bjorni.ico)) { throw "Bjorny icon generation failed" }
+      - name: Compile independent MedveGosher.exe (Windows x64)
+        shell: pwsh
+        run: |
+          python -m PyInstaller --clean --noconfirm --onefile --windowed --name MedveGosher --paths . --icon build/win/bjorni.ico --add-data "build/win/bjorni.ico;." --collect-submodules esptool --collect-submodules mpremote tools/medvegosher/gui.py
+          if (!(Test-Path dist/MedveGosher.exe)) { throw "EXE not produced" }
+          if ((Get-Item dist/MedveGosher.exe).Length -lt 1000000) { throw "EXE unexpectedly small" }
+          python -c "import pefile; p=pefile.PE('dist/MedveGosher.exe'); assert p.FILE_HEADER.Machine == 0x8664, 'Not Windows x64'"
+          New-Item -ItemType Directory -Force build/standalone | Out-Null
+          Copy-Item dist/MedveGosher.exe build/standalone/
+          Copy-Item build/win/bjorni.ico build/standalone/
+          Copy-Item build/win/bjorni-preview.png build/standalone/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MedveGosher-Windows-x64-EXE
+          path: build/standalone/
+          if-no-files-found: error
+          retention-days: 30
+
+  make-kit:
+    needs: build-win64
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: MedveGosher-Windows-x64-EXE
+          path: build/standalone
+      - name: Fetch already compiled native firmware and assemble verified kit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ES3_RUN_ID: ${{ inputs.es3_run_id }}
+          V1_RUN_ID: ${{ inputs.v1_run_id }}
+          IS_TAG_RELEASE: ${{ startsWith(github.ref, 'refs/tags/medvegosher-v') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          opts=()
+          if [ -n "${ES3_RUN_ID:-}" ]; then opts+=(--es3-run-id "$ES3_RUN_ID"); fi
+          if [ -n "${V1_RUN_ID:-}" ]; then opts+=(--v1-run-id "$V1_RUN_ID"); fi
+          if [ "$IS_TAG_RELEASE" = "true" ]; then opts+=(--require-es3); fi
+          python -m tools.medvegosher.assemble_kit --standalone build/standalone --output build/release "${opts[@]}"
+          (cd build/release && sha256sum --check MedveGosher-win64-firmware-kit-UNTESTED.zip.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MedveGosher-win64-firmware-kit-UNTESTED
+          path: |
+            build/release/MedveGosher-win64-firmware-kit-UNTESTED.zip
+            build/release/MedveGosher-win64-firmware-kit-UNTESTED.zip.sha256
+          retention-days: 30
+          if-no-files-found: error
+
+  publish-prerelease:
+    if: startsWith(github.ref, 'refs/tags/medvegosher-v')
+    needs: make-kit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MedveGosher-win64-firmware-kit-UNTESTED
+          path: build/release
+      - name: Publish standalone flasher and existing validated firmware kit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" build/release/MedveGosher-win64-firmware-kit-UNTESTED.zip build/release/MedveGosher-win64-firmware-kit-UNTESTED.zip.sha256 --repo "$GITHUB_REPOSITORY" --prerelease --title "MedveGosher Windows x64 ($GITHUB_REF_NAME)" --notes "Экспериментальный Windows-прошивальщик с оригинальной иконкой Бйорни и уже собранными проверенными по SHA256 образами MedveGoshi. Источники и SHA прошивок указаны в KIT-MANIFEST.json; сборка MicroPython заново не запускается. Не проверено на аппаратном стенде."
