@@ -124,7 +124,7 @@ class Flasher(tk.Tk):
         ttk.Label(address_row, text="Адрес записи:").pack(side="left")
         self.offset_combo = ttk.Combobox(address_row, textvariable=self.external_offset,
                                          width=13, values=("0x0", "0x1000", "0x10000",
-                                                           "0x8000"), state="readonly")
+                                                           "0x8000"), state="disabled")
         self.offset_combo.pack(side="left", padx=(8, 10))
         ttk.Label(address_row, text="0x0: полный образ; другой адрес — только по инструкции автора",
                   foreground="#8c3b1e").pack(side="left")
@@ -224,7 +224,7 @@ class Flasher(tk.Tk):
                 else "disabled")
         self.profile_combo.configure(state="readonly" if enabled else "disabled")
         self.external_combo.configure(state="normal" if enabled and external else "disabled")
-        self.offset_combo.configure(state="readonly" if enabled and external else "disabled")
+        self.offset_combo.configure(state="normal" if enabled and external else "disabled")
         for button in (self.external_browse_button, self.external_refresh_button):
             button.configure(state="normal" if enabled and external else "disabled")
 
@@ -381,11 +381,11 @@ class Flasher(tk.Tk):
                 return
             if not messagebox.askyesno(
                 "Ручная прошивка — подтверждение",
-                "Плата: %s\\nФайл: %s\\nАдрес: %s\\nРазмер: %d байт\\n"
-                "SHA256: %s\\n\\n"
+                "Плата: %s\nФайл: %s\nАдрес: %s\nРазмер: %d байт\n"
+                "SHA256: %s\n\n"
                 "Это внешний BIN. MedveGosher НЕ проверяет его поддержку "
                 "дисплея, распиновку, разделы и сохранения. Восстановление "
-                "из предыдущей версии не выполняется.\\n\\n"
+                "из предыдущей версии не выполняется.\n\n"
                 "Убедитесь, что файл и адрес предназначены для вашей платы. Записать?" %
                 (profile.label, image.path.name, hex(image.offset),
                  image.size, image.sha256)):
