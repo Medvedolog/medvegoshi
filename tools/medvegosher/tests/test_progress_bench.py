@@ -31,6 +31,21 @@ class SerialProgressTests(unittest.TestCase):
         out.write("Writing at 0x30... (100 %)\r")
         self.assertEqual(seen, [45, 100])
 
+    def test_missing_esptool_stub_fails_closed(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            with self.assertRaisesRegex(RuntimeError, "flasher stub JSON"):
+                core.verify_esptool_stub_data(root)
+            path = root / "1" / "stub_flasher_32s3.json"
+            path.parent.mkdir(parents=True)
+            path.write_text('{"entry": 4, "text": "YQ=="}', encoding="utf-8")
+            self.assertEqual(core.verify_esptool_stub_data(root), path)
+            path.write_text('not json', encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "Некорректный"):
+                core.verify_esptool_stub_data(root)
+
     def test_native_esptool_progress_hook_restores_logger(self):
         import sys
         import types
