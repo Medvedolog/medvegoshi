@@ -75,16 +75,31 @@ MedveGosher показывает первыми **три платформы Medv
 долговременного распространения используйте отдельные
 релизы с приложенными BIN и манифестом источников.
 
+
 ## Выпуск
 
-При сборке ES3C28P на ветке `feature/russian-game-ui` GitHub Actions:
+Прошивки и прошивальщик **собираются независимо**:
 
-1. Собирает нативную прошивку и полное 16-МиБ factory-изображение в Linux/ESP-IDF.
-2. Запускает host-тесты и компилирует `MedveGosher.exe` на `windows-latest` с PyInstaller `--onefile --windowed`.
-3. Генерирует `bjorni.ico` из **первого кадра** `zoo/assets/bjorni-poses.png` (`tools/medvegosher/make_icon.py`). Иконка вшита в EXE, отображается в Проводнике и в ярлыке Windows.
-4. Формирует артефакт `MedveGosher-ES3C28P-Windows-x64-UNTESTED` с ZIP: EXE, `bjorni.ico`, заводской BIN, нативный BIN, ZIP приложения, `SHA256SUMS`, metadata, лицензионные файлы. Выпускает prerelease при пуше тега `medvegoshi-es3c28p-v*`.
+1. `build-es3c28p.yml` и `build-amoled-v1.yml` выпускают нативные
+   образы и ZIP приложений отдельно, только при изменениях прошивки.
+2. `build-medvegosher.yml` на `windows-2022` запускает тесты,
+   генерирует `bjorni.ico` и собирает самостоятельный `MedveGosher.exe`
+   с PyInstaller; для этого **не нужны собранные прошивки**.
+3. Отдельное задание `make-kit` берёт ранее собранные образы
+   из GitHub Actions, проверяет их SHA256 и формирует
+   `MedveGosher-win64-firmware-kit-UNTESTED.zip`.
+   ES3C28P factory BIN расположен рядом с EXE, AMOLED V1 —
+   в отдельном каталоге и **не является factory**.
+4. Готовые артефакты: `MedveGosher-Windows-x64-EXE`
+   и `MedveGosher-win64-firmware-kit-UNTESTED`.
+   По тегу `medvegosher-v*` создаётся prerelease;
+   без валидного ES3C28P-комплекта такой релиз не публикуется.
 
-Пакет всегда собран из **того же коммита**, что и заводская прошивка. Отдельно скачанные несовместимые BIN и ZIP применять нельзя.
+Поскольку BIN можно брать из **предыдущей успешной сборки**, SHA
+исходников прошивок и самой утилиты могут **различаться**. Это штатная
+возможность. Внутри конкретной прошивки native BIN, factory BIN,
+метаданные и приложение всегда скачиваются **из одного запуска**.
+`KIT-MANIFEST.json` сохраняет точные run ID и commit SHA.
 
 ## Выбор любого BIN — прошлые версии и сторонние прошивки
 
