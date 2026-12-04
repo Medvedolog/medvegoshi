@@ -87,8 +87,11 @@ class NativePipEntryTests(unittest.TestCase):
 
     def test_launch_is_explicit_only_for_native_pip_care_selection(self):
         source=(ROOT/"ports"/"es3c28p_launch.py").read_text(encoding="utf-8")
-        self.assertIn('game.iniciar_anim("pip_entrada")',source)
-        self.assertIn('game.pip_som("happy", "feliz")',source)
+        self.assertIn('game.pip_intro_pending = True',source)
+        game_source = MAIN.read_text(encoding="utf-8")
+        self.assertIn("if globals().get('pip_intro_pending', False):",game_source)
+        self.assertIn("iniciar_anim('pip_entrada')",game_source)
+        self.assertIn("pip_som('happy', 'feliz')",game_source)
         self.assertIn('game.cfg.get("pip_native") is True',source)
         self.assertIn('pet == "pip"',source)
 

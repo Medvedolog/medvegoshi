@@ -87,8 +87,9 @@ def run_with_profile(profile, *, mode="pet", pet=None, allow_wifi=True,
             game.cfg.get("pip_native") is True and pet == "pip"):
         # Explicit Zoo Pip selection starts its independent animated arrival.
         # Do not overwrite or reset the native C save.
-        game.iniciar_anim("pip_entrada")
-        game.pip_som("happy", "feliz")
+        # Startup Wi-Fi/time sync can take longer than the animation.
+        # Start it from principal() only after those operations finish.
+        game.pip_intro_pending = True
     try:
         return game.principal()
     except BackToHome:

@@ -1986,7 +1986,7 @@ def passo(agora, dt):
 
 
 def principal():
-    global reancorar
+    global reancorar, pip_intro_pending
     if relogio.ler() is None:
         if not runtime_clock_write:
             raise RuntimeError('AMOLED V1 RTC stopped or unreadable; refusing game loop')
@@ -1996,6 +1996,11 @@ def principal():
             rede.iniciar(sync_clock=runtime_clock_write, start_radio=not bool(cfg.get('offline')))
         iniciar_sim(hora_real())
         recuperar_tempo_desligado()
+        if globals().get('pip_intro_pending', False):
+            pip_intro_pending = False
+            if runtime_profile_id == 'ips-28-es3c28p' and pip_em_uso():
+                iniciar_anim('pip_entrada')
+                pip_som('happy', 'feliz')
         anterior = ultimo_gc = time.ticks_ms()
         while True:
             agora = time.ticks_ms()
