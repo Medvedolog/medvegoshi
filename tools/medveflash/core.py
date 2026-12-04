@@ -137,7 +137,9 @@ def flash(port, image, report=print, baud=SPEED, esptool_module=None):
             "write-flash", "0x0", str(image)]
     try:
         # CLI module entry point supported by Espressif. Never use shell=True.
-        esptool_module.main(args)
+        # PyInstaller --windowed has no console stdout: route progress to GUI.
+        with contextlib.redirect_stdout(_Reporter(report)), contextlib.redirect_stderr(_Reporter(report)):
+            esptool_module.main(args)
     except SystemExit as exc:
         if exc.code not in (0, None):
             raise RuntimeError("esptool: код ошибки %s" % exc.code) from exc
@@ -152,8 +154,9 @@ def probe(port, report=print, esptool_module=None):
     for cmd in ("chip-id", "flash-id"):
         report("Проверка: " + cmd)
         try:
-            esptool_module.main(["--chip", "esp32s3", "--port", port,
-                                 "--baud", "115200", cmd])
+            with contextlib.redirect_stdout(_Reporter(report)), contextlib.redirect_stderr(_Reporter(report)):
+                esptool_module.main(["--chip", "esp32s3", "--port", port,
+                                     "--baud", "115200", cmd])
         except SystemExit as exc:
             if exc.code not in (0, None):
                 raise RuntimeError("%s завершился с ошибкой" % cmd) from exc
@@ -162,13 +165,31 @@ def probe(port, report=print, esptool_module=None):
 class _Capture(io.TextIOBase):
     def __init__(self):
         self.parts = []
+    @property
+    def buffer(self):
+        return self  # Some mpremote versions write REPL output to stdout.buffer.
     def write(self, text):
-        self.parts.append(str(text))
+        if isinstance(text, bytes):
+            self.parts.append(text.decode("utf-8", "replace"))
+        else:
+            self.parts.append(str(text))
         return len(text)
     def flush(self):
         pass
     def getvalue(self):
         return "".join(self.parts)
+
+
+class _Reporter(_Capture):
+    def __init__(self, report):
+        super().__init__()
+        self.report = report
+    def write(self, text):
+        super().write(text)
+        for line in str(text).replace("\\r", "\\n").splitlines():
+            if line.strip():
+                self.report(line.strip())
+        return len(text)
 
 
 def remote(port, commands, *, mpremote_main=None):
