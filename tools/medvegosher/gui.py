@@ -268,7 +268,16 @@ class Flasher(tk.Tk):
                       "через меню самой платы.",
             wraplength=680, foreground="#555555",
             justify="left").pack(anchor="w", pady=(7, 0))
-        self.actions.extend((self.probe_button, self.micropython_button))
+        self.pet_bench_button = ttk.Button(
+            mpy, text="Замер производительности питомцев",
+            command=self._pet_benchmark)
+        self.pet_bench_button.pack(anchor="w", pady=(9, 0))
+        ttk.Label(mpy, text="RGB565: реальный тест вне экрана. FPS и время запуска "
+                  "питомца отображаются только при наличии телеметрии игры; "
+                  "тест через REPL может прервать текущую анимацию.",
+                  foreground="#555555", wraplength=650).pack(anchor="w", pady=(5, 0))
+        self.actions.extend((self.probe_button, self.micropython_button,
+                             self.pet_bench_button))
         ttk.Button(
             tab, text="Посмотреть результаты в журнале",
             command=self._show_log).pack(anchor="w", pady=(14, 0))
@@ -341,6 +350,9 @@ class Flasher(tk.Tk):
             state="normal" if enabled and not external and p.update_supported
             else "disabled")
         self.micropython_button.configure(
+            state="normal" if enabled and not external and
+            p.id == "lcdwiki-es3c28p" else "disabled")
+        self.pet_bench_button.configure(
             state="normal" if enabled and not external and
             p.id == "lcdwiki-es3c28p" else "disabled")
         for button in self.wifi_buttons:
@@ -673,6 +685,23 @@ class Flasher(tk.Tk):
             self._report("Ожидаемые I²C адреса: 0x18 ES8311, 0x38 FT6336G.")
             self._report("Экран, звук и сенсор проверьте также в меню самой платы.")
         self._start("Тест MicroPython", operation)
+
+    def _pet_benchmark(self):
+        port = self.port.get()
+        if not port:
+            messagebox.showwarning("COM", "Выберите COM-порт")
+            return
+        if not messagebox.askyesno("Замер производительности",
+                "Тест подключается к REPL и может остановить игру. "
+                "Он измеряет скорость RGB565 вне экрана, но не реальный FPS "
+                "дисплея. Продолжить?"):
+            return
+        def operation():
+            self._report("ESP32: графический RGB565-микробенчмарк...")
+            self._report(core.pet_performance_diagnostics(port))
+            self._report("OFFSCREEN-FPS не равен FPS питомца на дисплее. "
+                         "Точный FPS требует /medvegoshi/perf.json от прошивки.")
+        self._start("Замер графики / питомцев", operation)
 
     def _save_wifi(self):
         port, ssid, password = self.port.get(), self.wifi_ssid.get(), self.wifi_pass.get()
