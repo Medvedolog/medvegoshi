@@ -2002,6 +2002,10 @@ def passo(agora, dt):
         if not tela.game_menu_frame_needed(
                 int(menu_borda), int(menu_alvo), menu_arrasta, agora, key):
             return False
+    if runtime_profile_id == 'ips-28-es3c28p':
+        # Separate Python game/AI/update overhead from pure scene drawing.
+        # The OSD must not blame the SPI bus for slow pet calculations.
+        tela.logic_ms = time.ticks_diff(time.ticks_ms(), agora)
     put = getattr(tela, 'scene_text', None)
     if put is None:
         desenhar_jogo(agora)  # IPS and V1 diagnostic 1:1 retain original geometry
@@ -2061,7 +2065,9 @@ def principal():
             rendered = passo(agora, dt)
             if rendered is not False:
                 if runtime_profile_id == 'ips-28-es3c28p':
-                    tela.draw_ms = time.ticks_diff(time.ticks_ms(), agora)
+                    total_before_tx = time.ticks_diff(time.ticks_ms(), agora)
+                    tela.draw_ms = max(0, total_before_tx -
+                                       getattr(tela, 'logic_ms', 0))
                 tela.mostrar()
             elif runtime_profile_id == 'ips-28-es3c28p':
                 # Idle settings: keep touch responsive without busy-looping
