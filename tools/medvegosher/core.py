@@ -231,6 +231,120 @@ def flash(port, image, report=print, baud=SPEED, esptool_module=None,
     report("Прошивка записана. Отсоедините режим BOOT для запуска.")
 
 
+
+@dataclass(frozen=True)
+class ExternalImage:
+    path: Path
+    offset: int
+    size: int
+    sha256: str
+    starts_with_esp_header: bool
+
+
+def parse_flash_offset(text):
+    """Accept an explicit integer address; never guess one from a filename."""
+    if type(text) is int:
+        value = text
+    elif isinstance(text, str) and text.strip():
+        try:
+            value = int(text.strip(), 0)
+        except ValueError:
+            raise ValueError("Адрес записи должен быть числом, например 0x0 или 0x10000") from None
+    else:
+        raise ValueError("Укажите адрес записи")
+    if value < 0 or value % 4096:
+        raise ValueError("Адрес записи должен быть кратен сектору 4096 байт")
+    return value
+
+
+def inspect_external_bin(path, offset="0x0", flash_bytes=None):
+    """Review user-selected raw BIN without requiring a MedveGoshi manifest.
+
+    This only validates bounds and computes SHA256. A .bin file does not
+    prove hardware compatibility, correctness, or bootability.
+    """
+    filename = Path(path).expanduser().resolve()
+    if filename.suffix.lower() != ".bin" or not filename.is_file():
+        raise BundleError("Выберите существующий файл прошивки .bin")
+    address = parse_flash_offset(offset)
+    size = filename.stat().st_size
+    if size < 24:
+        raise BundleError("BIN слишком мал для ESP32")
+    if size > 256 * 1024 * 1024:
+        raise BundleError("BIN превышает допустимый размер")
+    if flash_bytes is not None:
+        if type(flash_bytes) is not int or flash_bytes <= 0:
+            raise ValueError("Некорректный объём Flash")
+        if address >= flash_bytes or size > flash_bytes - address:
+            raise BundleError("BIN не помещается во Flash по выбранному адресу")
+    with filename.open("rb") as stream:
+        magic = stream.read(1) == b"\xe9"
+    return ExternalImage(filename, address, size, _sha(filename), magic)
+
+
+def local_firmware_bins(directory):
+    """List optional BIN images next to the executable and in firmware/.
+
+    Files remain external and can be replaced without rebuilding the EXE.
+    """
+    root = Path(directory).expanduser()
+    found = []
+    for folder in (root, root / "firmware"):
+        if not folder.is_dir():
+            continue
+        found.extend(str(p.resolve()) for p in folder.iterdir()
+                     if p.is_file() and p.suffix.lower() == ".bin")
+    return tuple(sorted(set(found), key=lambda s: s.casefold()))
+
+
+def flash_external(port, image, offset="0x0", report=print, baud=SPEED,
+                   esptool_module=None, profile=DEFAULT_PROFILE, probe_fn=None,
+                   acknowledged=False):
+    """Expert mode for older / third-party images with explicit user consent.
+
+    Writes arbitrary BIN data; do not apply MedveGoshi app bundle checks.
+    It still requires a ROM chip/Flash probe, matching family, in-bounds
+    address and file length. There is NO implied support for foreign Wi-Fi
+    provisioning or preserving game files across incompatible firmwares.
+    """
+    p = get_profile(profile)
+    if acknowledged is not True:
+        raise PermissionError("Требуется подтверждение ручной прошивки")
+    if not isinstance(port, str) or not re.fullmatch(r"COM\d{1,3}", port, re.I):
+        raise ValueError("Выберите COM-порт")
+    if type(baud) is not int or baud not in (115200, 460800, 921600):
+        raise ValueError("Неподдерживаемая скорость")
+    draft = inspect_external_bin(image, offset)
+    if esptool_module is None:
+        import esptool as esptool_module
+    detected = (probe_fn(port) if probe_fn is not None
+                else probe(port, report=report, esptool_module=esptool_module))
+    if not isinstance(detected, ProbeResult) or detected.chip != p.chip:
+        raise RuntimeError("Выбранный профиль не соответствует обнаруженному процессору")
+    checked = inspect_external_bin(draft.path, draft.offset, detected.flash_bytes)
+    if checked.sha256 != draft.sha256 or checked.size != draft.size:
+        raise RuntimeError("Файл BIN изменился во время проверки")
+    report("ВНЕШНИЙ ОБРАЗ: %s (%d байт), адрес %s" %
+           (checked.path.name, checked.size, hex(checked.offset)))
+    report("SHA256: " + checked.sha256)
+    if not checked.starts_with_esp_header:
+        report("ПРЕДУПРЕЖДЕНИЕ: нет ESP image header в начале BIN; "
+               "объединённые файлы могут иметь другой заголовок.")
+    report("Профиль: %s, чип: %s, Flash: %d МиБ" %
+           (p.label, detected.chip, detected.flash_bytes // (1024 * 1024)))
+    args = ["--chip", detected.chip, "--port", port, "--baud", str(baud),
+            "--before", "default-reset", "--after", "hard-reset",
+            "write-flash", hex(checked.offset), str(checked.path)]
+    try:
+        with contextlib.redirect_stdout(_Reporter(report)), contextlib.redirect_stderr(_Reporter(report)):
+            esptool_module.main(args)
+    except SystemExit as exc:
+        if exc.code not in (0, None):
+            raise RuntimeError("Ошибка записи стороннего BIN: %s" % exc.code) from exc
+    report("BIN записан. Корректность запуска сторонней прошивки не проверена.")
+    return checked
+
+
 class _Capture(io.TextIOBase):
     def __init__(self):
         self.parts = []
