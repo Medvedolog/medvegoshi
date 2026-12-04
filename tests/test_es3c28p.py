@@ -115,6 +115,33 @@ class Tests(unittest.TestCase):
         panel._render_osd()
         self.assertEqual(panel._osd_fb.labels, [])
 
+    def test_shared_i2c_guard_prevents_touch_codec_overlap(self):
+        class AuditLock:
+            held = False
+            calls = 0
+            def acquire(self):
+                self.assert_free()
+                self.held = True
+                self.calls += 1
+            def release(self):
+                assert self.held
+                self.held = False
+            def assert_free(self):
+                assert not self.held
+        lock = AuditLock()
+        class Raw:
+            def readfrom_mem(self, addr, reg, n):
+                assert lock.held
+                return b"\\x83"
+            def writeto_mem(self, addr, reg, data):
+                assert lock.held
+                return None
+        bus = b.SerializedI2C(Raw(), lock)
+        self.assertEqual(bus.readfrom_mem(0x18, 0xFD, 1), b"\\x83")
+        bus.writeto_mem(0x18, 0x31, b"\\x60")
+        self.assertEqual(lock.calls, 2)
+        self.assertFalse(lock.held)
+
     def test_touch_dropouts_do_not_break_swipes(self):
         clock = FakeClock()
         touch = object.__new__(b.Toque)
