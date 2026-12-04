@@ -97,6 +97,7 @@ class Home:
         self.audio_error = None
         self.volume_step = load_volume_step()
         self.press = False
+        self.home_pressed = None
         self.down = None
         self.last_touched = None
         self.touch_point = None
@@ -118,7 +119,8 @@ class Home:
         p = self.page
         if p == "home":
             for i, label in enumerate(HOME):
-                _line(self.fb, label, 41 + i * 35)
+                _line(self.fb, label, 41 + i * 35,
+                      selected=(self.home_pressed == i))
             if self.audio_error:
                 _text(self.fb, "Аудио: ошибка", 14, 255, RED)
         elif p == "games":
@@ -339,6 +341,7 @@ class Home:
                 # Dedicated C pet: does not change current Zoo character or
                 # mode. Home's hardware profile and sound toggle are reused.
                 self.draw()
+                self.clock.sleep_ms(140)  # Keep the pressed row visible before launch.
                 try:
                     es3c28p_pip_full.run(self.p, clock=self.clock)
                     self.audio_error = None
@@ -421,6 +424,11 @@ class Home:
                 if not self.press:
                     self.down = touched
                     self.press = True
+                    if self.page == "home":
+                        self.home_pressed = hit_row(touched[0], touched[1],
+                                                     len(HOME))
+                        if self.home_pressed is not None:
+                            self.draw()  # Highlight on touch-down, not after launch.
                 self.last_touched = touched
                 if self.page == "test_touch":
                     now = self.clock.ticks_ms()
@@ -430,9 +438,12 @@ class Home:
                         self.draw()
             elif self.press:
                 self.press = False
-                self.choose_gesture(self.down, self.last_touched)
-                self.down = self.last_touched = None
-                self.draw()
+                try:
+                    self.choose_gesture(self.down, self.last_touched)
+                finally:
+                    self.home_pressed = None
+                    self.down = self.last_touched = None
+                    self.draw()
             self.clock.sleep_ms(20)
 
 
