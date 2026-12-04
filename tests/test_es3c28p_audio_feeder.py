@@ -15,6 +15,14 @@ class Clock:
     def sleep_ms(ms):
         time.sleep(ms / 1000.0)
 
+    @staticmethod
+    def ticks_ms():
+        return int(time.monotonic() * 1000)
+
+    @staticmethod
+    def ticks_diff(a, b):
+        return a - b
+
 
 class FakeBackend:
     def __init__(self):
@@ -150,6 +158,20 @@ class AudioFeederTests(unittest.TestCase):
                 thread_module=BadThreads)
         self.assertIs(result, backend)
         self.assertTrue(result.available)
+
+    def test_feeder_telemetry_is_available_in_codec_diagnostics(self):
+        service, backend = self.make_feeder()
+        backend.busy = True
+        self.wait_for(lambda: len(backend.update_ids) >= 3)
+        self.assertGreater(service.max_service_gap_ms, 0)
+        self.assertEqual(service.service_delays_64ms, 0)
+        class Bus:
+            def readfrom_mem(self, addr, reg, length):
+                return b"\\x00"
+        data = audio.codec_status(Bus(), service)
+        self.assertTrue(data["feeder_threaded"])
+        self.assertGreater(data["feeder_max_gap_ms"], 0)
+        self.assertEqual(data["feeder_gaps_gt_64ms"], 0)
 
     def test_board_specific_dma_size_and_distribution(self):
         self.assertEqual(V1Audio.I2S_BUFFER_BYTES, 8192)
