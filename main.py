@@ -86,7 +86,7 @@ else:
     d.usar(tela.fb)
 if runtime_profile_id == 'ips-28-es3c28p':
     d.usar_fonte_porta(tela.typography)
-    d.usar_escala_porta(1.5)
+    d.usar_escala_porta(0.75)  # 50% of previous 1.5x ES3C28P pet rendering
 gc.collect()
 
 
@@ -1522,9 +1522,14 @@ def desenhar_jogo(agora):
         elif modo == 'companion' and not dorme and not viz:
             action = 'typing'
         motion = (action, tick)
+    # Only a successfully opened native C session authorizes native Pip eyes.
+    # Otherwise use the existing Zoo renderer (including its original eyes).
+    native_pip_state = ((pip_snapshot['mood'], agora)
+                        if cfg['personagem'] == 'pip' and pip_em_uso() and pip_snapshot
+                        else None)
     cab_y, topo, meia = d.personagem(cfg['personagem'], cx, pe, olhos, boca, doente, fase=vida,
                                      racha=pet['idade_min'] >= DIA_MIN * DIAS_OVO / 2, grama=ph['grama'],
-                                     motion=motion)
+                                     pip_state=native_pip_state, motion=motion)
     if anim == 'aquece' and da < 900:
         for i in range(2):
             d.coracao(cx - 14 + i * 28, topo - 4 - (da // 30) % 30, d.STAT['fome'])
