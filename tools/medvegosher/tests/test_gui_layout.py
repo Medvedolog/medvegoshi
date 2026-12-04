@@ -36,8 +36,10 @@ class TabbedLayoutTests(unittest.TestCase):
 
     def test_four_tabs_and_compact_window(self):
         self.assertEqual(self.code.count("self.notebook.add(tab, text=label)"), 1)
-        for label in ('"Прошивка"', '"Wi-Fi"', '"Диагностика"', '"Журнал"'):
-            self.assertIn(label, ast.unparse(self.method("_layout")))
+        labels = [node.value for node in ast.walk(self.method("_layout"))
+                  if isinstance(node, ast.Constant) and isinstance(node.value, str)]
+        for label in ("Прошивка", "Wi-Fi", "Диагностика", "Журнал"):
+            self.assertIn(label, labels)
         init = ast.unparse(self.method("__init__"))
         self.assertIn("self.geometry('780x610')", init)
         self.assertIn("self.minsize(680, 520)", init)
