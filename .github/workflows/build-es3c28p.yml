@@ -74,13 +74,14 @@ jobs:
           python -m PyInstaller --clean --noconfirm --onefile --windowed --name MedveGosher --paths . --icon build/win/bjorni.ico --add-data "build/win/bjorni.ico;." --collect-submodules esptool --collect-submodules mpremote tools/medvegosher/gui.py
           if (!(Test-Path dist/MedveGosher.exe)) { throw "EXE missing" }
           if ((Get-Item dist/MedveGosher.exe).Length -lt 1000000) { throw "EXE unexpectedly small" }
+          New-Item -ItemType Directory -Force build/win64-standalone | Out-Null
+          Copy-Item dist/MedveGosher.exe build/win64-standalone/
+          Copy-Item build/win/bjorni.ico build/win64-standalone/
+          Copy-Item build/win/bjorni-preview.png build/win64-standalone/
       - uses: actions/upload-artifact@v4
         with:
           name: MedveGosher-Windows-x64-EXE-UNTESTED
-          path: |
-            dist/MedveGosher.exe
-            build/win/bjorni.ico
-            build/win/bjorni-preview.png
+          path: build/win64-standalone/
           retention-days: 30
           if-no-files-found: error
 
