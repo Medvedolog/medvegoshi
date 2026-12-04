@@ -30,8 +30,8 @@ class Flasher(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("MedveGosher — Бйорни")
-        self.geometry("840x785")
-        self.minsize(745, 690)
+        self.geometry("780x610")
+        self.minsize(680, 520)
         try:
             self.iconbitmap(str(resource("bjorni.ico")))
         except (tk.TclError, OSError):
@@ -57,136 +57,252 @@ class Flasher(tk.Tk):
         self.after(80, self._drain)
 
     def _layout(self):
-        outer = ttk.Frame(self, padding=14)
+        """Keep device selection and status visible; move secondary tools to tabs."""
+        outer = ttk.Frame(self, padding=(12, 10))
         outer.pack(fill="both", expand=True)
-        ttk.Label(outer, text="MedveGosher",
-                  font=("Segoe UI", 19, "bold")).pack(anchor="w")
-        ttk.Label(outer, text="Бйорни • Целевые платы MedveGoshi прежде других ESP32",
-                  foreground="#555555").pack(anchor="w", pady=(1, 10))
 
-        setup = ttk.LabelFrame(outer, text="Плата и комплект", padding=10)
-        setup.pack(fill="x")
-        board_row = ttk.Frame(setup)
-        board_row.pack(fill="x", pady=(0, 7))
-        ttk.Label(board_row, text="Плата:").pack(side="left")
+        title_row = ttk.Frame(outer)
+        title_row.pack(fill="x", pady=(0, 7))
+        ttk.Label(title_row, text="MedveGosher",
+                  font=("Segoe UI", 18, "bold")).pack(side="left")
+        ttk.Label(title_row, text="Бйорни • Windows x64 • ESP32",
+                  foreground="#555555").pack(side="right", pady=(9, 0))
+
+        device = ttk.LabelFrame(outer, text="Устройство", padding=(10, 7))
+        device.pack(fill="x")
+        board_row = ttk.Frame(device)
+        board_row.pack(fill="x")
+        ttk.Label(board_row, text="Плата:", width=11).pack(side="left")
         self.profile_combo = ttk.Combobox(
             board_row, textvariable=self.profile_choice,
             values=tuple(p.label for p in profiles.TARGET_PROFILES) +
                    tuple(p.label for p in profiles.OTHER_PROFILES),
             state="readonly", width=56)
-        self.profile_combo.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        self.profile_combo.pack(side="left", fill="x", expand=True, padx=(4, 0))
         self.profile_combo.bind("<<ComboboxSelected>>", self._profile_changed)
-        ttk.Label(setup, textvariable=self.profile_note, wraplength=695,
-                  foreground="#8c3b1e").pack(anchor="w", pady=(0, 7))
-        row = ttk.Frame(setup)
-        row.pack(fill="x")
-        ttk.Label(row, text="COM-порт:").pack(side="left")
-        self.port_combo = ttk.Combobox(row, textvariable=self.port, width=15,
-                                        state="readonly")
-        self.port_combo.pack(side="left", padx=(8, 8))
-        ttk.Button(row, text="Обновить список", command=self._ports).pack(side="left")
-        ttk.Label(row, text="Скорость:").pack(side="left", padx=(18, 5))
-        ttk.Combobox(row, textvariable=self.speed, width=10, state="readonly",
-                     values=("921600", "460800", "115200")).pack(side="left")
-        p = ttk.Frame(setup)
-        p.pack(fill="x", pady=(9, 0))
-        ttk.Label(p, text="Папка с BIN:").pack(side="left")
-        ttk.Entry(p, textvariable=self.package).pack(side="left",
-                     fill="x", expand=True, padx=8)
-        ttk.Button(p, text="Обзор…", command=self._browse).pack(side="left")
-        self.verify_button = ttk.Button(p, text="Проверить SHA256", command=self._verify)
-        self.verify_button.pack(side="left", padx=(8, 0))
 
-        source = ttk.Frame(setup)
-        source.pack(fill="x", pady=(8, 0))
-        ttk.Radiobutton(source, text="Комплект MedveGoshi (BIN + SHA256)",
-                        variable=self.image_mode, value="bundled",
-                        command=self._source_changed).pack(side="left")
-        ttk.Radiobutton(source, text="Любой другой BIN: старая или сторонняя прошивка",
-                        variable=self.image_mode, value="external",
-                        command=self._source_changed).pack(side="left", padx=(16, 0))
-        external = ttk.Frame(setup)
-        external.pack(fill="x", pady=(7, 0))
-        ttk.Label(external, text="Образ .bin:").pack(side="left")
-        self.external_combo = ttk.Combobox(external, textvariable=self.external_bin,
-                                            width=48)
+        connection = ttk.Frame(device)
+        connection.pack(fill="x", pady=(7, 0))
+        ttk.Label(connection, text="COM-порт:", width=11).pack(side="left")
+        self.port_combo = ttk.Combobox(
+            connection, textvariable=self.port, state="readonly", width=12)
+        self.port_combo.pack(side="left", padx=(4, 6))
+        self.port_refresh_button = ttk.Button(
+            connection, text="Обновить", command=self._ports)
+        self.port_refresh_button.pack(side="left")
+        ttk.Label(connection, text="Скорость:").pack(side="left", padx=(18, 5))
+        self.speed_combo = ttk.Combobox(
+            connection, textvariable=self.speed, width=11, state="readonly",
+            values=("921600", "460800", "115200"))
+        self.speed_combo.pack(side="left")
+
+        self.notebook = ttk.Notebook(outer)
+        self.notebook.pack(fill="both", expand=True, pady=(10, 7))
+        self.flash_tab = ttk.Frame(self.notebook, padding=(12, 10))
+        self.wifi_tab = ttk.Frame(self.notebook, padding=(12, 10))
+        self.diag_tab = ttk.Frame(self.notebook, padding=(12, 10))
+        self.log_tab = ttk.Frame(self.notebook, padding=(8, 8))
+        for tab, label in (
+                (self.flash_tab, "Прошивка"),
+                (self.wifi_tab, "Wi-Fi"),
+                (self.diag_tab, "Диагностика"),
+                (self.log_tab, "Журнал")):
+            self.notebook.add(tab, text=label)
+
+        self._layout_flash()
+        self._layout_wifi()
+        self._layout_diagnostics()
+        self._layout_log()
+
+        status_row = ttk.Frame(outer)
+        status_row.pack(fill="x")
+        ttk.Label(status_row, textvariable=self.status,
+                  wraplength=560).pack(side="left", fill="x", expand=True)
+        ttk.Button(status_row, text="Открыть журнал",
+                   command=self._show_log).pack(side="right", padx=(8, 0))
+        self.busy_bar = ttk.Progressbar(
+            status_row, mode="indeterminate", length=95)
+
+    def _layout_flash(self):
+        tab = self.flash_tab
+        ttk.Label(tab, textvariable=self.profile_note,
+                  foreground="#8c3b1e", wraplength=680,
+                  justify="left").pack(anchor="w", fill="x", pady=(0, 8))
+
+        source = ttk.LabelFrame(tab, text="Источник прошивки", padding=(10, 8))
+        source.pack(fill="x")
+        ttk.Radiobutton(
+            source, text="Комплект MedveGoshi (BIN + SHA256)",
+            variable=self.image_mode, value="bundled",
+            command=self._source_changed).pack(anchor="w")
+        ttk.Radiobutton(
+            source, text="Старая версия или сторонний BIN",
+            variable=self.image_mode, value="external",
+            command=self._source_changed).pack(anchor="w", pady=(4, 0))
+
+        self.source_host = ttk.Frame(tab)
+        self.source_host.pack(fill="x", pady=(8, 0))
+        self.bundle_panel = ttk.Frame(self.source_host)
+        row = ttk.Frame(self.bundle_panel)
+        row.pack(fill="x")
+        ttk.Label(row, text="Комплект:").pack(side="left")
+        ttk.Entry(row, textvariable=self.package).pack(
+            side="left", fill="x", expand=True, padx=(7, 7))
+        ttk.Button(row, text="Папка…", command=self._browse).pack(side="left")
+
+        self.external_panel = ttk.Frame(self.source_host)
+        ext_row = ttk.Frame(self.external_panel)
+        ext_row.pack(fill="x")
+        ttk.Label(ext_row, text="BIN:").pack(side="left")
+        self.external_combo = ttk.Combobox(
+            ext_row, textvariable=self.external_bin, width=44)
         self.external_combo.pack(side="left", fill="x", expand=True, padx=7)
         self.external_combo.bind("<<ComboboxSelected>>", self._source_changed)
         self.external_combo.bind("<FocusOut>", self._source_changed)
         self.external_browse_button = ttk.Button(
-            external, text="Выбрать файл…", command=self._browse_bin)
+            ext_row, text="Файл…", command=self._browse_bin)
         self.external_browse_button.pack(side="left")
         self.external_refresh_button = ttk.Button(
-            external, text="BIN рядом", command=self._refresh_bins)
+            ext_row, text="BIN рядом", command=self._refresh_bins)
         self.external_refresh_button.pack(side="left", padx=(6, 0))
-        address_row = ttk.Frame(setup)
-        address_row.pack(fill="x", pady=(6, 0))
-        ttk.Label(address_row, text="Адрес записи:").pack(side="left")
-        self.offset_combo = ttk.Combobox(address_row, textvariable=self.external_offset,
-                                         width=13, values=("0x0", "0x1000", "0x10000",
-                                                           "0x8000"), state="disabled")
-        self.offset_combo.pack(side="left", padx=(8, 10))
-        ttk.Label(address_row, text="0x0: полный образ; другой адрес — только по инструкции автора",
-                  foreground="#8c3b1e").pack(side="left")
+        offset_row = ttk.Frame(self.external_panel)
+        offset_row.pack(fill="x", pady=(7, 0))
+        ttk.Label(offset_row, text="Адрес:").pack(side="left")
+        self.offset_combo = ttk.Combobox(
+            offset_row, textvariable=self.external_offset,
+            width=13, values=("0x0", "0x1000", "0x10000", "0x8000"),
+            state="disabled")
+        self.offset_combo.pack(side="left", padx=(7, 12))
+        ttk.Label(
+            offset_row, text="0x0 — полный образ; другой адрес — по инструкции автора",
+            foreground="#8c3b1e").pack(side="left")
 
-        actions = ttk.LabelFrame(outer, text="Прошивка и тестирование", padding=10)
-        actions.pack(fill="x", pady=(12, 0))
-        buttons = ttk.Frame(actions)
-        buttons.pack(fill="x")
+        self.verify_button = ttk.Button(
+            tab, text="Проверить комплект / SHA256", command=self._verify)
+        self.verify_button.pack(anchor="w", pady=(9, 0))
+
+        actions = ttk.LabelFrame(tab, text="Запись", padding=(10, 9))
+        actions.pack(fill="x", pady=(11, 0))
+        action_row = ttk.Frame(actions)
+        action_row.pack(fill="x")
         self.actions = []
-        for name, callback in (
-                ("Заводская прошивка", self._factory),
-                ("Обновить с сохранением", self._update),
-                ("Проверить плату", self._probe),
-                ("Тест MicroPython", self._device_test)):
-            button = ttk.Button(buttons, text=name, command=callback)
-            button.pack(side="left", fill="x", expand=True, padx=3)
-            self.actions.append(button)
-            if name == "Заводская прошивка":
-                self.factory_button = button
-            elif name == "Обновить с сохранением":
-                self.update_button = button
-            elif name == "Тест MicroPython":
-                self.micropython_button = button
-        ttk.Label(actions, wraplength=705, foreground="#8c3b1e",
-                  text="Режим комплекта: парная заводская прошивка и обновление с "
-                       "резервной копией. Режим другого BIN: запись выбранного файла "
-                       "по заданному адресу, без автоматического восстановления "
-                       "сохранений или настройки сторонней ОС.").pack(
-                           anchor="w", pady=(8, 0))
+        self.factory_button = ttk.Button(
+            action_row, text="Заводская прошивка", command=self._factory)
+        self.factory_button.pack(side="left", fill="x", expand=True, padx=(0, 5))
+        self.update_button = ttk.Button(
+            action_row, text="Обновить с сохранением", command=self._update)
+        self.update_button.pack(side="left", fill="x", expand=True, padx=(5, 0))
+        self.actions.extend((self.factory_button, self.update_button))
+        self.flash_note = tk.StringVar()
+        ttk.Label(actions, textvariable=self.flash_note,
+                  wraplength=680, justify="left", foreground="#555555").pack(
+                      anchor="w", fill="x", pady=(8, 0))
+        self._update_source_panel()
 
-        wifi = ttk.LabelFrame(outer, text="Wi-Fi через USB (обычный режим MicroPython)", padding=10)
-        wifi.pack(fill="x", pady=(12, 0))
-        w = ttk.Frame(wifi)
-        w.pack(fill="x")
-        ttk.Label(w, text="SSID:").pack(side="left")
-        self.ssid_combo = ttk.Combobox(w, textvariable=self.wifi_ssid, width=28)
-        self.ssid_combo.pack(side="left", padx=(7, 15))
-        ttk.Label(w, text="Пароль:").pack(side="left")
-        ttk.Entry(w, textvariable=self.wifi_pass, show="*", width=20).pack(
-            side="left", padx=(7, 0), fill="x", expand=True)
-        wr = ttk.Frame(wifi)
-        wr.pack(fill="x", pady=(8, 0))
-        scan = ttk.Button(wr, text="Сканировать сети платы", command=self._scan_wifi)
+    def _layout_wifi(self):
+        tab = self.wifi_tab
+        ttk.Label(
+            tab, text="Настройка сети по USB в обычном режиме MicroPython.",
+            font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(0, 12))
+        network = ttk.LabelFrame(tab, text="Подключение", padding=(12, 10))
+        network.pack(fill="x")
+        ssid = ttk.Frame(network)
+        ssid.pack(fill="x")
+        ttk.Label(ssid, text="SSID:", width=11).pack(side="left")
+        self.ssid_combo = ttk.Combobox(
+            ssid, textvariable=self.wifi_ssid, width=35)
+        self.ssid_combo.pack(side="left", fill="x", expand=True, padx=(5, 0))
+        password = ttk.Frame(network)
+        password.pack(fill="x", pady=(9, 0))
+        ttk.Label(password, text="Пароль:", width=11).pack(side="left")
+        ttk.Entry(
+            password, textvariable=self.wifi_pass, show="*").pack(
+                side="left", fill="x", expand=True, padx=(5, 0))
+        buttons = ttk.Frame(network)
+        buttons.pack(fill="x", pady=(12, 0))
+        scan = ttk.Button(
+            buttons, text="Найти сети платы", command=self._scan_wifi)
         scan.pack(side="left")
-        apply = ttk.Button(wr, text="Сохранить Wi-Fi", command=self._save_wifi)
-        apply.pack(side="left", padx=(12, 0))
+        apply = ttk.Button(
+            buttons, text="Сохранить Wi-Fi", command=self._save_wifi)
+        apply.pack(side="left", padx=(10, 0))
         self.actions.extend((scan, apply))
         self.wifi_buttons = (scan, apply)
-        ttk.Label(wifi, text="Пароль не записывается в журнал. После записи "
-                           "Wi-Fi перезагрузите плату.",
-                  foreground="#555555").pack(anchor="w", pady=(6, 0))
+        ttk.Label(
+            tab, text="Для записи Wi-Fi выйдите из режима BOOT и запустите "
+                      "прошивку обычным способом. Пароль не выводится в журнал. "
+                      "После записи настроек перезагрузите плату.",
+            foreground="#555555", wraplength=680,
+            justify="left").pack(anchor="w", fill="x", pady=(12, 0))
 
-        ttk.Label(outer, textvariable=self.status, wraplength=720).pack(
-            anchor="w", pady=(12, 5))
-        self.log = scrolledtext.ScrolledText(outer, height=13, state="disabled",
-                                            font=("Consolas", 9))
+    def _layout_diagnostics(self):
+        tab = self.diag_tab
+        rom = ttk.LabelFrame(tab, text="ESP32 ROM — режим BOOT + RST",
+                             padding=(12, 10))
+        rom.pack(fill="x")
+        self.probe_button = ttk.Button(
+            rom, text="Определить чип и Flash", command=self._probe)
+        self.probe_button.pack(anchor="w")
+        ttk.Label(
+            rom, text="Без записи Flash. Проверяются семейство ESP32 и размер "
+                      "памяти. Определение чипа само по себе не подтверждает "
+                      "модель платы или совместимость стороннего BIN.",
+            wraplength=680, foreground="#555555",
+            justify="left").pack(anchor="w", pady=(7, 0))
+
+        mpy = ttk.LabelFrame(tab, text="MicroPython — обычный запуск",
+                             padding=(12, 10))
+        mpy.pack(fill="x", pady=(12, 0))
+        self.micropython_button = ttk.Button(
+            mpy, text="Тест MicroPython / I²C",
+            command=self._device_test)
+        self.micropython_button.pack(anchor="w")
+        ttk.Label(
+            mpy, text="Проверка памяти, I²C и нативных модулей ES3C28P. "
+                      "Дисплей, сенсор и звук дополнительно проверяются "
+                      "через меню самой платы.",
+            wraplength=680, foreground="#555555",
+            justify="left").pack(anchor="w", pady=(7, 0))
+        self.actions.extend((self.probe_button, self.micropython_button))
+        ttk.Button(
+            tab, text="Посмотреть результаты в журнале",
+            command=self._show_log).pack(anchor="w", pady=(14, 0))
+
+    def _layout_log(self):
+        tab = self.log_tab
+        toolbar = ttk.Frame(tab)
+        toolbar.pack(fill="x", pady=(0, 7))
+        ttk.Label(toolbar, text="Журнал операций и диагностики",
+                  font=("Segoe UI", 10, "bold")).pack(side="left")
+        ttk.Button(toolbar, text="Очистить",
+                   command=self._clear_log).pack(side="right", padx=(5, 0))
+        ttk.Button(toolbar, text="Копировать",
+                   command=self._copy_log).pack(side="right")
+        self.log = scrolledtext.ScrolledText(
+            tab, state="disabled", font=("Consolas", 10),
+            wrap="word", height=12)
         self.log.pack(fill="both", expand=True)
-        ttk.Label(outer, foreground="#555555", wraplength=730,
-                  text="BOOT + RST — ROM-загрузчик; обычный запуск — для Wi-Fi "
-                       "и резервных копий. ESP32-S3 определяется, но саму "
-                       "модель платы ROM не сообщает. AMOLED V2 не поддерживается.").pack(
-                       anchor="w", pady=(8, 0))
+
+    def _update_source_panel(self):
+        self.bundle_panel.pack_forget()
+        self.external_panel.pack_forget()
+        if self.image_mode.get() == "external":
+            self.external_panel.pack(fill="x")
+        else:
+            self.bundle_panel.pack(fill="x")
+
+    def _show_log(self):
+        self.notebook.select(self.log_tab)
+
+    def _clear_log(self):
+        self.log.configure(state="normal")
+        self.log.delete("1.0", "end")
+        self.log.configure(state="disabled")
+
+    def _copy_log(self):
+        value = self.log.get("1.0", "end-1c")
+        self.clipboard_clear()
+        self.clipboard_append(value)
 
     def _selected_profile(self):
         return self.profile_by_label[self.profile_choice.get()]
@@ -199,6 +315,10 @@ class Flasher(tk.Tk):
             mode = ("Доступен комплект MedveGoshi" if p.flash_enabled
                     else "Для этой платы пока нет парного комплекта MedveGoshi")
         self.profile_note.set(p.description + " | " + mode)
+        self.flash_note.set(
+            "Штатный образ: полная запись или обновление с резервной копией."
+            if self.image_mode.get() == "bundled" else
+            "Внешний BIN: ручной адрес; совместимость и сохранения не гарантируются.")
         self._refresh_controls()
 
     def _refresh_controls(self):
@@ -223,10 +343,17 @@ class Flasher(tk.Tk):
                 state="normal" if enabled and not external and p.wifi_supported
                 else "disabled")
         self.profile_combo.configure(state="readonly" if enabled else "disabled")
-        self.external_combo.configure(state="normal" if enabled and external else "disabled")
-        self.offset_combo.configure(state="normal" if enabled and external else "disabled")
+        self.external_combo.configure(
+            state="normal" if enabled and external else "disabled")
+        self.offset_combo.configure(
+            state="normal" if enabled and external else "disabled")
         for button in (self.external_browse_button, self.external_refresh_button):
-            button.configure(state="normal" if enabled and external else "disabled")
+            button.configure(
+                state="normal" if enabled and external else "disabled")
+        self.verify_button.configure(
+            state="normal" if enabled and
+            ((external and bool(self.external_bin.get().strip()))
+             or (not external and p.flash_enabled)) else "disabled")
 
     def _append(self, msg):
         self.log.configure(state="normal")
@@ -270,10 +397,12 @@ class Flasher(tk.Tk):
             self._source_changed()
 
     def _source_changed(self, event=None):
+        self._update_source_panel()
         self._profile_changed()
         self.verify_button.configure(
             text="Проверить BIN / SHA256"
-            if self.image_mode.get() == "external" else "Проверить SHA256")
+            if self.image_mode.get() == "external" else
+            "Проверить комплект / SHA256")
 
     def _report(self, msg):
         self.events.put(("line", str(msg)))
@@ -284,6 +413,8 @@ class Flasher(tk.Tk):
         self.working = True
         self.status.set(title + "...")
         self._refresh_controls()
+        self.busy_bar.pack(side="right", padx=(8, 0))
+        self.busy_bar.start(12)
         def worker():
             try:
                 action()
@@ -315,6 +446,10 @@ class Flasher(tk.Tk):
                     self.status.set(value)
                     self._append(value)
                     self._refresh_controls()
+                    self.busy_bar.stop()
+                    self.busy_bar.pack_forget()
+                    if not ok:
+                        self._show_log()
                     (messagebox.showinfo if ok else messagebox.showerror)(
                         "MedveGosher", value)
         except queue.Empty:
