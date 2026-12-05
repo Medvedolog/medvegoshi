@@ -1,5 +1,8 @@
 # MedvePip AI — future independent ESP-IDF firmware
 
+> **Изменение архитектуры от 2026-12-06:** основной план — единая ESP-IDF/C/C++ прошивка [MedveGoshi Native](MEDVEGOSHI-NATIVE-MIGRATION-TZ.md) для Zoo + Pip + CatWalk. Этот документ сохраняет исследование Xiaozhi и голосового AI, но отдельная прошивка MedvePip AI более не является планом по умолчанию: AI будет опциональным режимом внутри Native. Ничего из этого пока не собрано.
+
+
 **Status: research / planned, no MedvePip AI BIN or hardware-proven integration.**
 **Priority: after MedveGoshi ES3C28P ES8311/audio quality P0 fixes.**
 Updated: 2026-12-05.
