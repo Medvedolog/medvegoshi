@@ -92,7 +92,7 @@ static bool session_open(pip_audio_session_t *s)
     };
     const audio_codec_if_t *codec = es8311_codec_new(&codec_cfg);
     if (!codec) return false;
-    const esp_codec_dev_cfg_t dev_cfg = {
+    esp_codec_dev_cfg_t dev_cfg = {
         .dev_type = ESP_CODEC_DEV_TYPE_OUT,
         .codec_if = codec,
         .data_if = data,
@@ -100,7 +100,7 @@ static bool session_open(pip_audio_session_t *s)
     s->codec = esp_codec_dev_new(&dev_cfg);
     if (!s->codec) return false;
 
-    const esp_codec_dev_sample_info_t sample = {
+    esp_codec_dev_sample_info_t sample = {
         .sample_rate = BOARD_AUDIO_SAMPLE_RATE,
         .channel = 2,
         .channel_mask = 0x03,
