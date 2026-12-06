@@ -21,7 +21,16 @@ EXPECTED = (
     ("vfs", 0x01, 0x81, 0x200000, 0xE00000),
 )
 
-def inspect(data: bytes):
+FRESH_EXPECTED = (
+    ("nvs", 0x01, 0x02, 0x9000, 0x6000),
+    ("otadata", 0x01, 0x00, 0xF000, 0x2000),
+    ("phy_init", 0x01, 0x01, 0x11000, 0x1000),
+    ("ota_0", 0x00, 0x10, 0x20000, 0x300000),
+    ("ota_1", 0x00, 0x11, 0x320000, 0x300000),
+    ("userdata", 0x01, 0x83, 0x620000, 0x9E0000),
+)
+
+def inspect(data: bytes, expected=EXPECTED):
     if not data or len(data) % ENTRY_BYTES:
         raise ValueError("invalid partition table file length")
     entries = []
@@ -48,7 +57,7 @@ def inspect(data: bytes):
         entries.append((name, typ, subtype, offset, size))
     if not terminated:
         raise ValueError("missing erased table terminator")
-    if tuple(entries) != EXPECTED:
+    if tuple(entries) != expected:
         raise ValueError(f"unexpected compiled partitions: {entries!r}")
     for i, a in enumerate(entries):
         _, _, _, start, size = a
@@ -63,9 +72,11 @@ def inspect(data: bytes):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("partition_bin", type=Path)
+    parser.add_argument("--profile", choices=["legacy","fresh"], default="legacy")
     args = parser.parse_args()
-    parts = inspect(args.partition_bin.read_bytes())
-    print("OK: actual partition BIN contains only legacy NVS/PHY/factory/VFS")
+    expected = FRESH_EXPECTED if args.profile == "fresh" else EXPECTED
+    parts = inspect(args.partition_bin.read_bytes(), expected=expected)
+    print("OK: actual partition BIN matches " + args.profile + " exact layout")
     for name, _, _, at, count in parts:
         print(f"  {name:10s} {at:#010x} + {count:#010x}")
 
