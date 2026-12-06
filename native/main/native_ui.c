@@ -1,0 +1,256 @@
+/*
+ * MedveGoshi Native N1c - native LVGL 9 HOME and ES3C28P touch bridge.
+ *
+ * One UI/flush owner; no Python, no parallel SPI transactions, no VFS writes.
+ * Unported app entries are disabled intentionally instead of pretending
+ * that Zoo/Pip/CatWalk have already been ported.
+ */
+#include "native_ui.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "driver/gpio.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "lvgl.h"
+#include "src/draw/sw/lv_draw_sw_utils.h"
+
+#include "board_es3c28p.h"
+
+extern const lv_font_t medve_ru_font;
+static const char *TAG = "medve_lvgl";
+static spi_device_handle_t lcd;
+static i2c_master_dev_handle_t ts;
+static lv_obj_t *screen_home;
+static lv_obj_t *screen_diag;
+static lv_obj_t *label_diag;
+static uint32_t flushes;
+static uint32_t flush_pixels;
+static uint32_t touch_reads_failed;
+static uint32_t touch_reads_ok;
+
+/* Kept local: app_main still owns the original LCD initialization. */
+static esp_err_t send_cmd(uint8_t command)
+{
+    gpio_set_level(BOARD_LCD_DC, 0);
+    spi_transaction_t t = {.length = 8, .flags = SPI_TRANS_USE_TXDATA};
+    t.tx_data[0] = command;
+    return spi_device_polling_transmit(lcd, &t);
+}
+
+static esp_err_t send_param4(const uint8_t *bytes, size_t count)
+{
+    if (count > 4) return ESP_ERR_INVALID_SIZE;
+    gpio_set_level(BOARD_LCD_DC, 1);
+    spi_transaction_t t = {.length = 8 * count, .flags = SPI_TRANS_USE_TXDATA};
+    memcpy(t.tx_data, bytes, count);
+    return spi_device_polling_transmit(lcd, &t);
+}
+
+static void display_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *pixel_map)
+{
+    const int32_t w = area->x2 - area->x1 + 1;
+    const int32_t h = area->y2 - area->y1 + 1;
+    const uint32_t pixels = (uint32_t)(w * h);
+    const uint8_t column[] = {
+        (uint8_t)(area->x1 >> 8), (uint8_t)area->x1,
+        (uint8_t)(area->x2 >> 8), (uint8_t)area->x2
+    };
+    const uint8_t row[] = {
+        (uint8_t)(area->y1 >> 8), (uint8_t)area->y1,
+        (uint8_t)(area->y2 >> 8), (uint8_t)area->y2
+    };
+    esp_err_t result = send_cmd(0x2A);
+    if (result == ESP_OK) result = send_param4(column, sizeof(column));
+    if (result == ESP_OK) result = send_cmd(0x2B);
+    if (result == ESP_OK) result = send_param4(row, sizeof(row));
+    if (result == ESP_OK) result = send_cmd(0x2C);
+    if (result == ESP_OK) {
+        /* LVGL buffers hold little-endian 565, ILI9341 receives MSB first. */
+        lv_draw_sw_rgb565_swap(pixel_map, pixels);
+        gpio_set_level(BOARD_LCD_DC, 1);
+        spi_transaction_t t = {0};
+        t.tx_buffer = pixel_map;
+        t.length = pixels * 16;
+        result = spi_device_polling_transmit(lcd, &t);
+    }
+    if (result == ESP_OK) {
+        ++flushes;
+        flush_pixels += pixels;
+    } else {
+        ESP_LOGE(TAG, "LCD flush failed: %s", esp_err_to_name(result));
+    }
+    lv_display_flush_ready(disp);
+}
+
+static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    (void)indev;
+    data->state = LV_INDEV_STATE_RELEASED;
+    if (!ts) return;
+    uint8_t reg = 0x02;
+    uint8_t raw[5] = {0};
+    esp_err_t err = i2c_master_transmit_receive(ts, &reg, 1, raw,
+                                                 sizeof(raw), 60);
+    if (err != ESP_OK) {
+        ++touch_reads_failed;
+        return;
+    }
+    ++touch_reads_ok;
+    uint8_t count = raw[0] & 15;
+    uint8_t event = raw[1] >> 6;
+    if (count != 1 || (event != 0 && event != 2)) return;
+    int32_t x = ((raw[1] & 15) << 8) | raw[2];
+    int32_t y = ((raw[3] & 15) << 8) | raw[4];
+    /* Board reference TOUCH_MIRROR_X true; verify on real hardware. */
+    x = BOARD_LCD_WIDTH - 1 - x;
+    if (x < 0 || x >= BOARD_LCD_WIDTH || y < 0 || y >= BOARD_LCD_HEIGHT)
+        return;
+    data->state = LV_INDEV_STATE_PRESSED;
+    data->point.x = x;
+    data->point.y = y;
+}
+
+static lv_obj_t *make_label(lv_obj_t *parent, const char *text, int width)
+{
+    lv_obj_t *label = lv_label_create(parent);
+    lv_obj_set_style_text_font(label, &medve_ru_font, 0);
+    lv_label_set_text(label, text);
+    lv_obj_set_width(label, width);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+    return label;
+}
+
+static void back_cb(lv_event_t *event)
+{
+    (void)event;
+    lv_screen_load(screen_home);
+}
+
+static void diag_cb(lv_event_t *event)
+{
+    (void)event;
+    lv_screen_load(screen_diag);
+}
+
+static lv_obj_t *make_page(void)
+{
+    lv_obj_t *page = lv_obj_create(NULL);
+    lv_obj_set_style_bg_color(page, lv_color_hex(0x111827), 0);
+    lv_obj_set_style_text_color(page, lv_color_hex(0xf8fafc), 0);
+    lv_obj_set_style_pad_all(page, 8, 0);
+    lv_obj_set_style_border_width(page, 0, 0);
+    return page;
+}
+
+static void add_menu_button(lv_obj_t *list, const char *text,
+                            lv_event_cb_t callback, bool available)
+{
+    lv_obj_t *button = lv_button_create(list);
+    lv_obj_set_width(button, lv_pct(100));
+    lv_obj_set_height(button, 37);
+    lv_obj_set_style_radius(button, 7, 0);
+    lv_obj_set_style_bg_color(button,
+        available ? lv_color_hex(0x0f766e) : lv_color_hex(0x374151), 0);
+    make_label(button, text, 190);
+    lv_obj_center(lv_obj_get_child(button, 0));
+    if (available) {
+        lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, NULL);
+    } else {
+        lv_obj_add_state(button, LV_STATE_DISABLED);
+    }
+}
+
+static void create_pages(void)
+{
+    static const char *const labels[] = {
+        "Играть", "Пип C-ядро", "Котик C", "Игры",
+        "Wi-Fi", "Диагностика", "Настройки",
+    };
+    screen_home = make_page();
+    lv_obj_t *heading = make_label(screen_home, "MedveGoshi Native", 220);
+    lv_obj_align(heading, LV_ALIGN_TOP_MID, 0, 2);
+
+    lv_obj_t *list = lv_obj_create(screen_home);
+    lv_obj_set_size(list, 224, 251);
+    lv_obj_align(list, LV_ALIGN_TOP_MID, 0, 34);
+    lv_obj_set_style_bg_color(list, lv_color_hex(0x1f2937), 0);
+    lv_obj_set_style_border_width(list, 0, 0);
+    lv_obj_set_style_pad_all(list, 5, 0);
+    lv_obj_set_style_pad_row(list, 5, 0);
+    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scroll_dir(list, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_ACTIVE);
+    for (unsigned i = 0; i < sizeof(labels) / sizeof(labels[0]); ++i) {
+        add_menu_button(list, labels[i], diag_cb, i == 5);
+    }
+    lv_obj_t *foot = make_label(screen_home, "Тестовая версия N1", 220);
+    lv_obj_align(foot, LV_ALIGN_BOTTOM_MID, 0, -2);
+
+    screen_diag = make_page();
+    lv_obj_t *title = make_label(screen_diag, "Диагностика", 220);
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 4);
+    label_diag = make_label(screen_diag, "ES8311: тест\nЗвук выключен\nLCD и тач: тест", 220);
+    lv_obj_align(label_diag, LV_ALIGN_CENTER, 0, -10);
+    lv_obj_t *back = lv_button_create(screen_diag);
+    lv_obj_set_size(back, 200, 43);
+    lv_obj_align(back, LV_ALIGN_BOTTOM_MID, 0, -12);
+    lv_obj_set_style_bg_color(back, lv_color_hex(0x0f766e), 0);
+    lv_obj_t *back_label = make_label(back, "Назад", 170);
+    lv_obj_center(back_label);
+    lv_obj_add_event_cb(back, back_cb, LV_EVENT_CLICKED, NULL);
+    lv_screen_load(screen_home);
+}
+
+void medve_native_ui_run(spi_device_handle_t spi,
+                         i2c_master_dev_handle_t touch)
+{
+    lcd = spi;
+    ts = touch;
+    lv_init();
+    const uint32_t buffer_size = BOARD_LCD_WIDTH * 16 * 2;
+    uint8_t *drawbuf = heap_caps_malloc(buffer_size,
+                                        MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+    if (!drawbuf) {
+        ESP_LOGE(TAG, "Cannot allocate LVGL DMA draw buffer");
+        for (;;) vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+
+    lv_display_t *display = lv_display_create(BOARD_LCD_WIDTH, BOARD_LCD_HEIGHT);
+    lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
+    lv_display_set_buffers(display, drawbuf, NULL, buffer_size,
+                           LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_flush_cb(display, display_flush);
+
+    lv_indev_t *input = lv_indev_create();
+    lv_indev_set_type(input, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_display(input, display);
+    lv_indev_set_read_cb(input, touch_read);
+    create_pages();
+
+    ESP_LOGI(TAG, "LVGL 9 HOME ready; Russian glyphs and touch scrolling");
+    TickType_t last = xTaskGetTickCount();
+    uint32_t next_log = 0;
+    for (;;) {
+        TickType_t now = xTaskGetTickCount();
+        uint32_t passed = (now - last) * portTICK_PERIOD_MS;
+        last = now;
+        lv_tick_inc(passed);
+        uint32_t sleep_ms = lv_timer_handler();
+        if (flushes >= next_log + 200) {
+            ESP_LOGI(TAG, "flushes=%lu pixels=%lu touch_ok=%lu touch_err=%lu",
+                     (unsigned long)flushes, (unsigned long)flush_pixels,
+                     (unsigned long)touch_reads_ok,
+                     (unsigned long)touch_reads_failed);
+            next_log = flushes;
+        }
+        if (sleep_ms < 5) sleep_ms = 5;
+        if (sleep_ms > 25) sleep_ms = 25;
+        vTaskDelay(pdMS_TO_TICKS(sleep_ms));
+    }
+}
