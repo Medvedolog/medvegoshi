@@ -39,7 +39,8 @@ jobs:
       - name: Verify default boot leaves audio smoke disabled
         shell: bash
         run: |
-          grep -q '^# CONFIG_MEDVE_NATIVE_AUDIO_SMOKE is not set
+          grep -q 'CONFIG_MEDVE_NATIVE_AUDIO_SMOKE is not set' native/sdkconfig
+      - name: Checksums and size report
         shell: bash
         run: |
           cd native/build
@@ -50,26 +51,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: medvegoshi-native-es3c28p-N1-UNTESTED
-          path: |
-            native/build/medvegoshi_native.bin
-            native/build/medvegoshi_native.map
-            native/build/bootloader/bootloader.bin
-            native/build/partition_table/partition-table.bin
-            native/build/SHA256SUMS
-          if-no-files-found: error
-          retention-days: 14
- native/sdkconfig
-      - name: Checksums and size report
-        shell: bash
-        run: |
-          cd native/build
-          sha256sum medvegoshi_native.bin bootloader/bootloader.bin partition_table/partition-table.bin > SHA256SUMS
-          cat SHA256SUMS
-          stat -c '%n %s bytes' medvegoshi_native.bin
-      - name: Archive N0-only firmware and map (UNTESTED, NOT INSTALLABLE)
-        uses: actions/upload-artifact@v4
-        with:
-          name: medvegoshi-native-es3c28p-N0-UNTESTED
           path: |
             native/build/medvegoshi_native.bin
             native/build/medvegoshi_native.map
