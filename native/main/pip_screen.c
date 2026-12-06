@@ -22,6 +22,7 @@
 #include "voice.h"
 #include "audio_es8311.h"
 #include "pip_nvs.h"
+#include "pip_mood_native.h"
 
 extern const lv_font_t medve_ru_font;
 static const char *TAG = "medve_pip_ui";
@@ -53,12 +54,26 @@ static int64_t reaction_until_us;
 static const char *mood_ru(int mood)
 {
     switch (mood) {
-    case PIP_HAPPY: case PIP_CONTENT: case PIP_COMFY: return "Пип доволен";
-    case PIP_LOVE: return "Пип рад ласке";
-    case PIP_SAD: case PIP_GLOOMY: return "Пип грустит";
-    case PIP_SLEEPY: case PIP_ASLEEP: return "Пип хочет спать";
-    case PIP_ANGRY: case PIP_ANNOYED: return "Пип сердится";
-    case PIP_CURIOUS: case PIP_PUZZLED: case PIP_SURPRISED: return "Пип удивлён";
+    case PIP_HAPPY: case PIP_CONTENT: case PIP_COMFY:
+    case PIP_CHEEKY: case PIP_SMUG: case PIP_YES:
+        return "Пип доволен";
+    case PIP_LOVE: case PIP_SHY: return "Пип рад ласке";
+    case PIP_SAD: case PIP_GLOOMY: case PIP_LONELY:
+    case PIP_HURT: case PIP_DESPONDENT: return "Пип грустит";
+    case PIP_SLEEPY: case PIP_ASLEEP: case PIP_TIRED:
+    case PIP_EXHAUSTED: case PIP_BORED: return "Пип хочет спать";
+    case PIP_ANGRY: case PIP_ANNOYED: case PIP_FURIOUS:
+    case PIP_RAGE: case PIP_SWEARING: case PIP_INDIGNANT:
+    case PIP_BELLIGERENT: case PIP_NO: return "Пип сердится";
+    case PIP_CURIOUS: case PIP_PUZZLED: case PIP_SURPRISED:
+    case PIP_AMAZED: case PIP_SKEPTICAL: case PIP_SUSPICIOUS:
+        return "Пип удивлён";
+    case PIP_SICK: case PIP_PINKEYE: case PIP_NAUSEOUS:
+    case PIP_STONED: return "Пипу нехорошо";
+    case PIP_AFRAID: case PIP_NERVOUS: case PIP_SHOCKED:
+    case PIP_DISMAYED: case PIP_OUCH: return "Пип испугался";
+    case PIP_DISGUSTED: case PIP_CYNICAL: return "Пип недоволен";
+    case PIP_DIZZY: case PIP_DULL: return "Пип задумался";
     default: return "Пип наблюдает";
     }
 }
@@ -98,61 +113,49 @@ static void pip_face_motion(float t, float *look_x, float *look_y,
     }
 }
 
+static bool face_initialized;
+
+/* Smooth transitions between the ORIGINAL 46 upstream emotion targets.
+ * The upstream 466px mood table is scaled by pip_mood_native.c;
+ * only the pixel renderer and this animation state live in our LVGL task.
+ */
 static void paint_face(int mood, float t)
 {
     float look_x, look_y, blink;
     pip_face_motion(t, &look_x, &look_y, &blink);
-    memset(pixels, 0, FACE_W * FACE_H * sizeof(*pixels));
-    face.drawn[0].x2 = -1;
-    face.drawn[1].x2 = -1;
-    face.drawn[2].x2 = -1;
-    face.drawn[3].x2 = -1;
 
-    face.color = 0xffff;
-    face.pupil_color = 0x18c3;
-    face.heart_color = 0xfa2f;
-    face.blush_color = 0xfbd4;
-    face.water_color = 0xaedf;
-    face.vein_color = 0xd9a7;
-    face.shading = 0.0f;
+    face_t target = {0};
+    if (!medve_pip_mood_target(&target, mood, look_x, look_y, blink))
+        return;
 
-    for (int i = 0; i < 2; i++) {
-        eye_t *eye = &face.eye[i];
-        memset(eye, 0, sizeof(*eye));
-        eye->x = i ? 158.0f : 62.0f;
-        eye->y = 87.0f;
-        eye->w = 64.0f;
-        eye->h = 92.0f;
-        eye->depth = 36.0f;
-        eye->yaw = i ? 0.12f : -0.12f;
-        eye->pw = 0.35f;
-        eye->ph = 0.37f;
-        eye->glint = 1.0f;
-        eye->look_x = look_x;
-        eye->look_y = look_y;
-        eye->wob_t = t + i * 0.3f;
-        /* Mood-specific lids are applied below; the blink overlays them. */
-        if (mood == PIP_LOVE) {
-            eye->heart = 0.9f;
-            eye->smile = 0.4f;
-        } else if (mood == PIP_HAPPY || mood == PIP_CONTENT) {
-            eye->smile = 0.45f;
-        } else if (mood == PIP_SLEEPY || mood == PIP_ASLEEP) {
-            eye->lid = 0.72f;
-        } else if (mood == PIP_ANGRY || mood == PIP_ANNOYED) {
-            eye->lid = 0.32f;
-            eye->tilt = i ? -0.22f : 0.22f;
-        } else if (mood == PIP_SURPRISED || mood == PIP_CURIOUS) {
-            eye->h = 99.0f;
-            eye->pw = 0.27f;
-            eye->ph = 0.29f;
-        } else if (mood == PIP_SAD || mood == PIP_GLOOMY) {
-            eye->lid = 0.24f;
-            eye->wet = 0.4f;
+    if (!face_initialized) {
+        face = target;
+        face_initialized = true;
+    } else {
+        const float k = 0.36f; /* smooth changes over several LVGL frames */
+        for (int i = 0; i < 2; i++) {
+#define MIX(field) face.eye[i].field += (target.eye[i].field - face.eye[i].field) * k
+            MIX(x); MIX(y); MIX(w); MIX(h); MIX(depth);
+            MIX(yaw); MIX(pitch); MIX(roll); MIX(taper);
+            MIX(lid); MIX(tilt); MIX(smile); MIX(look_x); MIX(look_y);
+            MIX(pw); MIX(ph); MIX(square); MIX(heart); MIX(wobble);
+            MIX(glint); MIX(spiral); MIX(veins); MIX(wet);
+#undef MIX
         }
-        if (blink > eye->lid) eye->lid = blink;
+        face.color = target.color;
+        face.pupil_color = target.pupil_color;
+        face.heart_color = target.heart_color;
+        face.blush_color = target.blush_color;
+        face.water_color = target.water_color;
+        face.vein_color = target.vein_color;
+        face.shading = target.shading;
+        face.blush += (target.blush - face.blush) * k;
     }
+    for (int i = 0; i < 2; i++)
+        face.eye[i].wob_t = t + i * 0.3f;
 
+    memset(pixels, 0, FACE_W * FACE_H * sizeof(*pixels));
+    for (int i = 0; i < 4; i++) face.drawn[i].x2 = -1;
     (void)face_draw(&face, pixels, FACE_W, FACE_H);
     lv_obj_invalidate(canvas);
 }
