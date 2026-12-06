@@ -1,4 +1,4 @@
-# MedveGoshi Native — ESP-IDF N0 (ES3C28P)
+# MedveGoshi Native — ESP-IDF N0/N1 audio prototype (ES3C28P)
 
 **EXPERIMENTAL / BUILD-ONLY / HARDWARE UNTESTED.** The current `main` and `feature/russian-game-ui` MicroPython projects are **unchanged**.
 
@@ -10,10 +10,12 @@ This folder is the first *real C firmware source* for the gradual, unified nativ
 - Initializes the existing ES3C28P ILI9341 panel pins and draws eight 40-pixel RGB565 bands at SPI 40 MHz. Backlight is activated only after drawing.
 - Resets/probes FT6336-compatible touch at I2C 0x38 and logs RAW coordinates on tap/move/release.
 - Probes ES8311 at I2C 0x18; reads ID registers 0xFD (expected 0x83) and 0xFE (expected 0x11) **without modifying codec registers**.
-- Holds FM8002E amplifier **disabled (GPIO1 high)** from the start of `app_main()`.
+- Holds FM8002E amplifier **disabled (GPIO1 high)** from the start of `app_main()`. When explicitly enabled by Kconfig, the codec library temporarily controls PA with inverted polarity and it is disabled again on exit.
 - Uses a 19.2 KiB internal DMA line buffer, not a 153.6 KiB framebuffer. Logs free internal heap/PSRAM. No NVS writes and no VFS mount.
 
-**Not implemented**: sound playback/I2S, microphone, Russian LVGL HOME, Zoo, Pip, CatWalk, save migration, Wi-Fi, OTA. Those are N1–N6 tasks, not hidden capabilities in N0.
+**New N1 experimental source:** `main/audio_es8311.c` provides optional 16-kHz 16-bit stereo I²S DMA, ES8311 setup via pinned `esp_codec_dev` 1.6.2, MCLK GPIO4 at 256fs, active-low GPIO1 PA control, and one 880-Hz/800-ms sine diagnostic. Build option `CONFIG_MEDVE_NATIVE_AUDIO_SMOKE` is **OFF by default**, so the archived CI firmware remains silent. Neither audio playback nor codec register programming has been physically validated. No production mixer, voice playback or audio-recording API is available yet.
+
+**Not implemented**: microphone, Russian LVGL HOME, Zoo, Pip, CatWalk, save migration, Wi-Fi, OTA. Those are N1–N6 tasks, not hidden capabilities in this prototype.
 
 ## Build locally (not flash)
 
@@ -28,7 +30,9 @@ idf.py build
 
 Generated app: `native/build/medvegoshi_native.bin`. Also retain `build/medvegoshi_native.map` for Flash budget. Do not copy the existing MicroPython `es3_game_app.py` into this firmware.
 
-A branch-specific GitHub Actions workflow builds the app and archives **UNTESTED** artifacts. CI compilation is not proof of actual touch, display or codec operation.
+To compile a **manually enabled audible diagnostic** (for a dedicated lab board only): `idf.py menuconfig` → `MedveGoshi Native diagnostics` → `Enable experimental ES8311 speaker sine test at boot`. Then run `idf.py build`. This mode is disabled in published CI archives. The PA wiring, gain and MCLK must be checked before powering an external speaker.
+
+A branch-specific GitHub Actions workflow builds the app with audio smoke disabled and archives **UNTESTED** artifacts. CI compilation is not proof of actual touch, display or codec operation.
 
 ## Flash safety
 
@@ -46,7 +50,7 @@ Current MedveGoshi audio analysis: [ES8311 audit](../docs/ES3C28P-ES8311-XIAOZHI
 ## Next milestones
 
 1. **N1a:** run this screen/touch/read-only ES8311 baseline on real ES3C28P and log results. Confirm panel orientation/color and touch mirror.
-2. **N1b:** native ES8311/ESP-IDF I2S TX, MCLK4, DMA and amplifier sequencing; 880 Hz sine test + native Pip nonverbal voice, listen under graphics load. No guesswork about clock regs.
+2. **N1b:** source for native ES8311/ESP-IDF I2S TX, MCLK4, DMA and amplifier sequencing + opt-in 880 Hz sine is present. Verify it on hardware; then add a stable mixer and native Pip voice, listen under graphics load. No guesswork about clock regs.
 3. **N1c:** LVGL 9 with legible Russian font and HOME, audio diagnostics, no visual overlap at 240×320.
 4. **N2–N6:** original Pip C/LVGL, native Zoo engine+14 pets, lawful CatWalk integration, optional local voice AI and final migration with rollback.
 
