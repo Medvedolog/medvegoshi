@@ -9,6 +9,12 @@
 #include "audio_es8311.h"
 
 #include <math.h>
+#include <stdbool.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+#include "voice.h"
+#include "sdkconfig.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -22,8 +28,19 @@
 
 static const char *TAG = "medve_audio";
 enum { FRAMES_PER_BLOCK = 256, SMOKE_MS = 800 };
+#if CONFIG_MEDVE_NATIVE_PIP_AUDIO
+static QueueHandle_t pip_queue;
+static i2c_master_bus_handle_t pip_bus;
+#endif
+
+static esp_err_t play_signal(i2c_master_bus_handle_t bus, int pip_sound);
 
 esp_err_t medve_es8311_play_smoke(i2c_master_bus_handle_t bus)
+{
+    return play_signal(bus, -1);
+}
+
+static esp_err_t play_signal(i2c_master_bus_handle_t bus, int pip_sound)
 {
     if (bus == NULL) {
         return ESP_ERR_INVALID_ARG;
@@ -148,29 +165,45 @@ esp_err_t medve_es8311_play_smoke(i2c_master_bus_handle_t bus)
     }
 
     int16_t pcm[FRAMES_PER_BLOCK * 2];
+    int16_t mono[FRAMES_PER_BLOCK];
     uint32_t phase = 0;
     const uint32_t step = (uint32_t)((880ULL << 24) /
                                     BOARD_AUDIO_SAMPLE_RATE);
     unsigned written_blocks = 0;
-    for (int offset = 0; offset < BOARD_AUDIO_SAMPLE_RATE * SMOKE_MS / 1000;
-         offset += FRAMES_PER_BLOCK) {
+    int total = BOARD_AUDIO_SAMPLE_RATE * SMOKE_MS / 1000;
+    if (pip_sound >= 0) {
+        /* Only the audio task calls voice_say / voice_render.
+           UI posts an integer event into the bounded queue. */
+        voice_init(BOARD_AUDIO_SAMPLE_RATE);
+        voice_set_volume(0.20f);
+        voice_say(pip_sound);
+        total = BOARD_AUDIO_SAMPLE_RATE * 3; /* hard maximum 3 seconds */
+    }
+    for (int offset = 0; offset < total; offset += FRAMES_PER_BLOCK) {
+        if (pip_sound >= 0) {
+            (void)voice_render(mono, FRAMES_PER_BLOCK);
+        }
         for (int i = 0; i < FRAMES_PER_BLOCK; ++i) {
-            uint32_t pos = phase >> 16;
-            int16_t v = table[pos & 255];
-            /* Fade in/out to avoid power-on and stop clicks. */
-            int at = offset + i;
-            int remaining = BOARD_AUDIO_SAMPLE_RATE * SMOKE_MS / 1000 - at;
-            if (at < 160) v = (int16_t)((int32_t)v * at / 160);
-            if (remaining < 160) {
-                if (remaining <= 0) v = 0;
-                else v = (int16_t)((int32_t)v * remaining / 160);
+            int16_t v = 0;
+            if (pip_sound >= 0) {
+                v = mono[i];
+                /* Skip trailing audio after the message finishes. */
+            } else {
+                uint32_t pos = phase >> 16;
+                v = table[pos & 255];
+                int at = offset + i;
+                int remaining = total - at;
+                if (at < 160) v = (int16_t)((int32_t)v * at / 160);
+                if (remaining < 160) {
+                    if (remaining <= 0) v = 0;
+                    else v = (int16_t)((int32_t)v * remaining / 160);
+                }
+                phase += step;
             }
             pcm[2 * i] = v;
             pcm[2 * i + 1] = v;
-            phase += step;
         }
-        int expected = (int)sizeof(pcm);
-        int result = esp_codec_dev_write(dev, pcm, expected);
+        int result = esp_codec_dev_write(dev, pcm, (int)sizeof(pcm));
         if (result != ESP_CODEC_DEV_OK) {
             ESP_LOGE(TAG, "Audio write failed at block %u: %d",
                      written_blocks, result);
@@ -178,9 +211,10 @@ esp_err_t medve_es8311_play_smoke(i2c_master_bus_handle_t bus)
             break;
         }
         ++written_blocks;
+        if (pip_sound >= 0 && !voice_busy()) break;
     }
-
-    ESP_LOGI(TAG, "ES8311 smoke blocks=%u, 880 Hz, 16kHz stereo, MCLK=256fs",
+    ESP_LOGI(TAG, "ES8311 %s blocks=%u, 16kHz stereo, MCLK=256fs",
+             pip_sound >= 0 ? "Pip voice" : "880 Hz smoke",
              written_blocks);
 
 close_codec:
@@ -191,3 +225,50 @@ close_codec:
     (void)i2s_del_channel(tx);
     return err;
 }
+
+#if CONFIG_MEDVE_NATIVE_PIP_AUDIO
+static void pip_audio_task(void *ctx)
+{
+    (void)ctx;
+    for (;;) {
+        int sound = -1;
+        if (xQueueReceive(pip_queue, &sound, portMAX_DELAY) == pdTRUE) {
+            esp_err_t result = play_signal(pip_bus, sound);
+            if (result != ESP_OK) {
+                ESP_LOGW(TAG, "Pip voice failed: %s", esp_err_to_name(result));
+            }
+        }
+    }
+}
+
+bool medve_audio_pip_start(i2c_master_bus_handle_t bus)
+{
+    if (!bus || pip_queue) return false;
+    pip_bus = bus;
+    pip_queue = xQueueCreate(4, sizeof(int));
+    if (!pip_queue) return false;
+    if (xTaskCreate(pip_audio_task, "pip_voice", 8192, NULL, 5, NULL) != pdPASS) {
+        vQueueDelete(pip_queue);
+        pip_queue = NULL;
+        return false;
+    }
+    return true;
+}
+
+bool medve_audio_pip_enqueue(int sound)
+{
+    return pip_queue && sound >= 0 && sound < VOICE_COUNT &&
+           xQueueSend(pip_queue, &sound, 0) == pdTRUE;
+}
+#else
+bool medve_audio_pip_start(i2c_master_bus_handle_t bus)
+{
+    (void)bus;
+    return false;
+}
+bool medve_audio_pip_enqueue(int sound)
+{
+    (void)sound;
+    return false;
+}
+#endif
