@@ -40,6 +40,16 @@ jobs:
             native/components/pip_core/pip_save.c \
             zoo/upstream/pip/ui/pet.c -lm -o build/pip-host/pip-save-test
           build/pip-host/pip-save-test
+      - name: Simulate both-slot interrupted writes and recovery
+        shell: bash
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I zoo/upstream/pip/ui \
+            -I native/components/pip_core \
+            native/tests/test_pip_slots.c \
+            native/components/pip_core/pip_slots.c \
+            native/components/pip_core/pip_save.c \
+            zoo/upstream/pip/ui/pet.c -lm -o build/pip-host/pip-slots-test
+          build/pip-host/pip-slots-test
       - name: Upload offline native Pip render for inspection
         uses: actions/upload-artifact@v4
         with:
