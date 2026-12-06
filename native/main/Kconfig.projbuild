@@ -10,4 +10,14 @@ menu "MedveGoshi Native diagnostics"
             Not enabled in CI and not validated on ES3C28P hardware.
             Never enable until board and PA wiring are verified.
 
+    config MEDVE_NATIVE_PIP_AUDIO
+        bool "Enable experimental Pip voice over ES8311 (hardware test only)"
+        default n
+        help
+            This enables an ESP-IDF task with a bounded FreeRTOS queue
+            receiving Pip UI events and rendering the upstream pure-C
+            voice synthesizer through ES8311/I2S. Audio is OFF in CI.
+            Do not enable without verifying the ES3C28P PA pin polarity
+            and speaker circuitry. No recording or network access.
+
 endmenu
