@@ -14,8 +14,6 @@ Never flash the ZIP directly. Never provide a preexisting output archive.
 """
 import argparse
 import hashlib
-import importlib.util
-import os
 from pathlib import Path
 import tempfile
 import time
@@ -175,7 +173,7 @@ def serial_records(port, baud, root, agent_path, receiver):
     command = ("ROOT = " + repr(root) + "\n" + source + "\n").encode("utf-8")
     # Sender never creates a file on the MicroPython device.
     with serial.Serial(port, baudrate=baud, timeout=20, write_timeout=20,
-                       exclusive=True) as s:
+) as s:
         s.write(b"\x03\x03\x01")  # interrupt program; enter raw REPL
         prompt = _read_until(s, b">", 4096)
         if b"raw REPL" not in prompt:
@@ -187,24 +185,39 @@ def serial_records(port, baud, root, agent_path, receiver):
             s.flush()
             time.sleep(0.012)
         s.write(b"\x04")
-        if _read_until(s, b"OK", 128) != b"OK":
-            raise RuntimeError("MicroPython did not accept RAM command")
-        while True:
-            line = _read_until(s, b"\n", MAX_LINE + 2)
-            if line == b"\x04":
-                break
-            if line.startswith(b"\x04"):
-                if line != b"\x04\n": raise ValueError("mixed EOF framing")
-                break
-            receiver.feed(line)
-        # Raw REPL emits 0x04 stdout end, then stderr and its own 0x04.
-        # Depending on firmware, the last LF may follow first EOF.
-        stderr = _read_until(s, b"\x04", 2048)
-        if stderr != b"\x04":
-            raise RuntimeError("device reported MicroPython exception: " +
-                               repr(stderr[:400]))
-        receiver.close()
-        s.write(b"\x02")  # exit raw REPL, no flash modifications
+        try:
+            if _read_until(s, b"OK", 128) != b"OK":
+                raise RuntimeError("MicroPython did not accept RAM command")
+            # stdout is terminated by 0x04, not necessarily a newline.
+            # Parse both LF and 0x04 without buffering complete files.
+            raw = bytearray()
+            while True:
+                byte = s.read(1)
+                if not byte:
+                    raise TimeoutError("serial output timed out")
+                if byte == b"\\x04":
+                    if raw:
+                        receiver.feed(bytes(raw))
+                        raw.clear()
+                    break
+                if byte == b"\\n":
+                    receiver.feed(bytes(raw))
+                    raw.clear()
+                else:
+                    raw.extend(byte)
+                    if len(raw) > MAX_LINE:
+                        raise ValueError("device sent an overlong record")
+            # MicroPython returns stderr bytes after stdout EOF, then
+            # second EOF. Any stderr means the transfer failed.
+            stderr = _read_until(s, b"\\x04", 2048)
+            if stderr != b"\\x04":
+                raise RuntimeError("device reported an exception: " +
+                                   repr(stderr[:400]))
+            receiver.close()
+        finally:
+            # Always leave raw REPL when a transfer fails; no reset or
+            # flash write is ever requested by the exporter.
+            s.write(b"\\x02")  # CTRL-B -> friendly REPL
 
 def export_device(port, baud, device_root, archive):
     if archive.exists() or archive.is_symlink():
@@ -227,7 +240,8 @@ def export_device(port, baud, device_root, archive):
         if not recv.finished:
             raise ValueError("serial transfer did not end successfully")
         manifest = pack(staging, archive)
-        if sum(item["type"]=="file" for item in manifest["entries"]) != recv.files:
+        if (sum(item["type"]=="file" for item in manifest["entries"]) != recv.files
+            or sum(item["type"]=="dir" for item in manifest["entries"]) != recv.dirs):
             raise ValueError("host inventory count mismatch")
         if manifest["total_bytes"] != recv.total:
             raise ValueError("host data count mismatch")
