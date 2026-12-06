@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import zipfile
 
 import micropython_vfs_agent as agent
+import micropython_vfs_export as exporter
 from micropython_vfs_export import Receiver, decode_path
 from vfs_bundle import pack, verify, restore
 
@@ -99,5 +100,39 @@ with tempfile.TemporaryDirectory() as tmp:
     for invalid in ("2e2e", "2f657463", "61zz", "ff", ""):
         reject(lambda s=invalid: decode_path(s))
     assert decode_path("d09cd0b5d0b4d0b2d0b5d0b4d18c") == "Медведь"
+
+    # A backup MUST NOT be published if either independent device
+    # enumeration or any per-file digest disagrees. Emulate the serial
+    # connector with the actual protocol frames from the in-RAM agent.
+    original_serial_records = exporter.serial_records
+    attempts = [0]
+    def synthetic_serial(port, baud, root, agent_path, recv):
+        attempts[0] += 1
+        records = transcript[:]
+        if attempts[0] == 2 and synthetic_serial.mutate:
+            records[-1] = "X\\t0\\t0\\t0"
+        for record in records:
+            recv.feed(record)
+        recv.close()
+    synthetic_serial.mutate = False
+    exporter.serial_records = synthetic_serial
+    try:
+        archive_two = base / "two-pass.zip"
+        meta_two = exporter.export_device("fake", 115200, "/vfs",
+                                          archive_two)
+        assert meta_two == verify(archive_two)
+        assert attempts[0] == 2
+        attempts[0] = 0
+        synthetic_serial.mutate = True
+        rejected_zip = base / "changed-files.zip"
+        reject(lambda: exporter.export_device("fake", 115200,
+                                              "/vfs", rejected_zip))
+        assert not rejected_zip.exists()
+        assert attempts[0] == 2
+        reject(lambda: exporter.export_device("fake", 115200, "/vfs",
+                                              base / "bad-passes.zip", 1))
+    finally:
+        exporter.serial_records = original_serial_records
+
     print("OK: agent/host Unicode, binary, zero-length, empty directory, "
           "interrupted and hostile serial frames")
