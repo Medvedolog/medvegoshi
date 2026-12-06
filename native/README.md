@@ -144,3 +144,21 @@ validation gates. This is NOT a raw-flash dumper, a standalone serial
 flasher, or a mechanism to restore onto an ESP32.
 
 **N2h+ safety gate:** two independent serial VFS scans (path/type/size/SHA256) must agree before the verified ZIP is published. `--device-root` is mandatory; the exporter attempts raw REPL cleanup even when transfer fails. Hardware serial tests remain outstanding.
+
+## N2i: conservative compatibility inventory and exact host restore audit
+
+`tools/vfs_compat_report.py` opens a previously verified N2g/N2h ZIP,
+produces a JSON list of paths, types, sizes and SHA256 hashes, and flags
+possible Pip, Zoo, CatWalk and settings files for **manual** schema
+review. It never assumes that older saves are compatible with native
+`MGP1` or converts them. Reports always set `migration_approved=false`.
+
+`tools/vfs_restore_audit.py` independently compares all files in an
+already restored host folder with the ZIP manifest, rejecting missing,
+extra or modified bytes. Both tools are host-only and never write to
+device Flash. CI includes positive and negative tests of both audits.
+See [N2I-RESTORE-COMPATIBILITY.md](docs/N2I-RESTORE-COMPATIBILITY.md).
+
+Any hardware upload, new partition activation, filesystem reformat or
+legacy save conversion remains blocked until real ES3C28P testing,
+full-chip backup and explicit migration approval.
