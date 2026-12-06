@@ -1,0 +1,53 @@
+# MedveGoshi Native — ESP-IDF N0 (ES3C28P)
+
+**EXPERIMENTAL / BUILD-ONLY / HARDWARE UNTESTED.** The current `main` and `feature/russian-game-ui` MicroPython projects are **unchanged**.
+
+This folder is the first *real C firmware source* for the gradual, unified native migration specified in [the migration TZ](../docs/MEDVEGOSHI-NATIVE-MIGRATION-TZ.md). It targets **LCDWIKI ES3C28P** (ESP32-S3, ILI9341 SPI 240×320, FT6336 family touch, ES8311, 16 MiB flash). Do not use this build for Waveshare IPS 1.83 or AMOLED V1/V2.
+
+## Current N0 functionality
+
+- Runs under **ESP-IDF v5.5.2**, no MicroPython runtime on device.
+- Initializes the existing ES3C28P ILI9341 panel pins and draws eight 40-pixel RGB565 bands at SPI 40 MHz. Backlight is activated only after drawing.
+- Resets/probes FT6336-compatible touch at I2C 0x38 and logs RAW coordinates on tap/move/release.
+- Probes ES8311 at I2C 0x18; reads ID registers 0xFD (expected 0x83) and 0xFE (expected 0x11) **without modifying codec registers**.
+- Holds FM8002E amplifier **disabled (GPIO1 high)** from the start of `app_main()`.
+- Uses a 19.2 KiB internal DMA line buffer, not a 153.6 KiB framebuffer. Logs free internal heap/PSRAM. No NVS writes and no VFS mount.
+
+**Not implemented**: sound playback/I2S, microphone, Russian LVGL HOME, Zoo, Pip, CatWalk, save migration, Wi-Fi, OTA. Those are N1–N6 tasks, not hidden capabilities in N0.
+
+## Build locally (not flash)
+
+Install and export **ESP-IDF 5.5.2**, then from repository root:
+
+```bash
+python3 native/tools/check_board_contract.py
+cd native
+idf.py set-target esp32s3
+idf.py build
+```
+
+Generated app: `native/build/medvegoshi_native.bin`. Also retain `build/medvegoshi_native.map` for Flash budget. Do not copy the existing MicroPython `es3_game_app.py` into this firmware.
+
+A branch-specific GitHub Actions workflow builds the app and archives **UNTESTED** artifacts. CI compilation is not proof of actual touch, display or codec operation.
+
+## Flash safety
+
+**Do not install this N0 binary onto an ESP32-S3 containing valuable saved pets without a complete verified backup.** There is no automatic migrator or rollback yet. A full factory flash, `erase_flash` or `idf.py flash` may replace firmware/bootloader/partitions or delete access to legacy data. The temporary partition table deliberately mirrors the legacy 16 MiB layout, but layout equality **does not** establish runtime compatibility.
+
+The build workflow runs `idf.py build` only. It never uploads firmware to a device, generates a one-click factory image, or tags the binary `installable`. Device flashing/verification is a separate manual, explicitly authorized step after backups and the N1 hardware checklist.
+
+## Pin map / upstream reference
+
+See `main/board_es3c28p.h`. LCD SCK12/MOSI11/CS10/DC46/BL45, FT6336 I2C SCL15/SDA16/RST18/INT17, ES8311 address 0x18, PA GPIO1 active-low. For later I2S: MCLK4/BCLK5/WS7/DOUT8/DIN6 (16 kHz).
+
+Hardware reference: [jmlapido's Xiaozhi LCDWIKI 2.8 port](https://github.com/jmlapido/xiaozhi-esp32-lcdwiki-2p8/blob/main/README_LCDWIKI_ESP32S3_2.8.md).
+Current MedveGoshi audio analysis: [ES8311 audit](../docs/ES3C28P-ES8311-XIAOZHI-AUDIO-AUDIT.md).
+
+## Next milestones
+
+1. **N1a:** run this screen/touch/read-only ES8311 baseline on real ES3C28P and log results. Confirm panel orientation/color and touch mirror.
+2. **N1b:** native ES8311/ESP-IDF I2S TX, MCLK4, DMA and amplifier sequencing; 880 Hz sine test + native Pip nonverbal voice, listen under graphics load. No guesswork about clock regs.
+3. **N1c:** LVGL 9 with legible Russian font and HOME, audio diagnostics, no visual overlap at 240×320.
+4. **N2–N6:** original Pip C/LVGL, native Zoo engine+14 pets, lawful CatWalk integration, optional local voice AI and final migration with rollback.
+
+Upstream Pip and CatWalk are not bundled in this N0 binary; CatWalk's PolyForm Noncommercial license needs a separate distribution decision.
