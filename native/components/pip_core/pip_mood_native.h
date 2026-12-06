@@ -3,6 +3,7 @@
  * This module is pure C: no LVGL, ESP-IDF or device I/O.
  */
 #pragma once
+#include <stdbool.h>
 #include "face.h"
 #include "moods.h"
 
