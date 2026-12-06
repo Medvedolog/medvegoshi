@@ -30,6 +30,7 @@ jobs:
         shell: bash
         run: |
           python3 native/tools/test_vfs_bundle.py
+          python3 native/tools/test_micropython_vfs_export.py
       - name: Compile and exercise genuine Pip-KeyPet C
         shell: bash
         run: |
