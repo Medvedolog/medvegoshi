@@ -25,6 +25,7 @@ jobs:
           python3 native/tools/check_board_contract.py
           python3 native/tools/check_storage_proposal.py
           python3 native/tools/test_partition_guard.py
+          python3 native/tools/test_flash_audit.py
       - name: Compile and exercise genuine Pip-KeyPet C
         shell: bash
         run: |
