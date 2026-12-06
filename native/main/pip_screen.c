@@ -1,0 +1,203 @@
+/*
+ * MedveGoshi Native N2a: first real Pip face and pet-state screen.
+ *
+ * Uses unmodified MIT-licensed upstream Pip-KeyPet face.c and pet.c.
+ * Original ESP-IDF LVGL UI has NOT been ported in full, and current state
+ * is ephemeral (no save files, no audio output). This is a face/demo app.
+ * A single LVGL task owns both face buffer and display flush.
+ */
+#include "pip_screen.h"
+
+#include <stdint.h>
+#include <string.h>
+
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "face.h"
+#include "moods.h"
+#include "pet.h"
+
+extern const lv_font_t medve_ru_font;
+static const char *TAG = "medve_pip_ui";
+
+enum { FACE_W = 220, FACE_H = 176 };
+static lv_obj_t *pip_page;
+static lv_obj_t *canvas;
+static lv_obj_t *mood_label;
+static face_t face;
+static pet_t pet;
+static uint16_t *pixels;
+static int64_t start_us;
+static bool initialized;
+static int reaction = -1;
+static int64_t reaction_until_us;
+
+static const char *mood_ru(int mood)
+{
+    switch (mood) {
+    case PIP_HAPPY: case PIP_CONTENT: case PIP_COMFY: return "Пип доволен";
+    case PIP_LOVE: return "Пип рад ласке";
+    case PIP_SAD: case PIP_GLOOMY: return "Пип грустит";
+    case PIP_SLEEPY: case PIP_ASLEEP: return "Пип хочет спать";
+    case PIP_ANGRY: case PIP_ANNOYED: return "Пип сердится";
+    case PIP_CURIOUS: case PIP_PUZZLED: return "Пип удивлён";
+    default: return "Пип наблюдает";
+    }
+}
+
+static void paint_face(int mood, float t)
+{
+    memset(pixels, 0, FACE_W * FACE_H * sizeof(*pixels));
+    face.drawn[0].x2 = -1;
+    face.drawn[1].x2 = -1;
+    face.drawn[2].x2 = -1;
+    face.drawn[3].x2 = -1;
+
+    face.color = 0xffff;
+    face.pupil_color = 0x18c3;
+    face.heart_color = 0xfa2f;
+    face.blush_color = 0xfbd4;
+    face.water_color = 0xaedf;
+    face.vein_color = 0xd9a7;
+    face.shading = 0.0f;
+
+    for (int i = 0; i < 2; i++) {
+        eye_t *eye = &face.eye[i];
+        memset(eye, 0, sizeof(*eye));
+        eye->x = i ? 158.0f : 62.0f;
+        eye->y = 87.0f;
+        eye->w = 64.0f;
+        eye->h = 92.0f;
+        eye->depth = 36.0f;
+        eye->yaw = i ? 0.12f : -0.12f;
+        eye->pw = 0.35f;
+        eye->ph = 0.37f;
+        eye->glint = 1.0f;
+        eye->look_x = 0.15f * sinf(t * 0.7f);
+        eye->look_y = 0.10f * sinf(t * 0.47f);
+        eye->wob_t = t + i * 0.3f;
+        if (mood == PIP_LOVE) {
+            eye->heart = 0.9f;
+            eye->smile = 0.4f;
+        } else if (mood == PIP_HAPPY || mood == PIP_CONTENT) {
+            eye->smile = 0.45f;
+        } else if (mood == PIP_SLEEPY || mood == PIP_ASLEEP) {
+            eye->lid = 0.72f;
+        } else if (mood == PIP_ANGRY || mood == PIP_ANNOYED) {
+            eye->lid = 0.32f;
+            eye->tilt = i ? -0.22f : 0.22f;
+        } else if (mood == PIP_SAD || mood == PIP_GLOOMY) {
+            eye->lid = 0.24f;
+            eye->wet = 0.4f;
+        }
+    }
+
+    (void)face_draw(&face, pixels, FACE_W, FACE_H);
+    lv_obj_invalidate(canvas);
+}
+
+static void timer_cb(lv_timer_t *timer)
+{
+    (void)timer;
+    if (!initialized || lv_screen_active() != pip_page) return;
+
+    int64_t now = esp_timer_get_time();
+    int64_t sim_now = INT64_C(1780000000) +
+                      (now - start_us) / INT64_C(1000000);
+    if (sim_now > pet.last) {
+        pet_update(&pet, sim_now, 0);
+    }
+    int mood = pet_mood(&pet, 0);
+    if (reaction >= 0 && now < reaction_until_us) mood = reaction;
+    else reaction = -1;
+    lv_label_set_text(mood_label, mood_ru(mood));
+    paint_face(mood, (float)((now - start_us) / INT64_C(1000000)));
+}
+
+static void on_pet(lv_event_t *event)
+{
+    (void)event;
+    (void)pet_event(&pet, PET_STROKE);
+    reaction = PIP_LOVE;
+    reaction_until_us = esp_timer_get_time() + INT64_C(1800000);
+}
+
+static void on_feed(lv_event_t *event)
+{
+    (void)event;
+    (void)pet_event(&pet, PET_FEED);
+    reaction = PIP_HAPPY;
+    reaction_until_us = esp_timer_get_time() + INT64_C(1800000);
+}
+
+static lv_obj_t *button(lv_obj_t *parent, const char *text, int x, int y,
+                        int w, int h, lv_event_cb_t action)
+{
+    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_set_size(b, w, h);
+    lv_obj_set_pos(b, x, y);
+    lv_obj_set_style_bg_color(b, lv_color_hex(0x0f766e), 0);
+    lv_obj_t *label = lv_label_create(b);
+    lv_obj_set_style_text_font(label, &medve_ru_font, 0);
+    lv_label_set_text(label, text);
+    lv_obj_center(label);
+    lv_obj_add_event_cb(b, action, LV_EVENT_CLICKED, NULL);
+    return b;
+}
+
+static void back_cb(lv_event_t *event)
+{
+    /* app router explicitly returns HOME in native_ui.c */
+    (void)event;
+    extern void medve_ui_home(void);
+    medve_ui_home();
+}
+
+bool medve_pip_screen_create(lv_obj_t *screen)
+{
+    if (!screen || initialized) return false;
+
+    /* RGB565 canvas uses ~75 KiB of PSRAM. No extra full-screen framebuffer.
+       Avoid starting an app with a half-created face if PSRAM is absent. */
+    pixels = heap_caps_calloc(FACE_W * FACE_H, sizeof(*pixels),
+                              MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!pixels) {
+        ESP_LOGE(TAG, "Pip canvas unavailable: insufficient PSRAM");
+        return false;
+    }
+
+    pip_page = screen;
+    start_us = esp_timer_get_time();
+    pet_init(&pet, INT64_C(1780000000), 0, UINT32_C(0x4D454456));
+
+    lv_obj_t *title = lv_label_create(screen);
+    lv_label_set_text(title, "Пип C — демо");
+    lv_obj_set_style_text_font(title, &medve_ru_font, 0);
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 0);
+
+    canvas = lv_canvas_create(screen);
+    lv_canvas_set_buffer(canvas, pixels, FACE_W, FACE_H,
+                         LV_COLOR_FORMAT_RGB565);
+    lv_obj_align(canvas, LV_ALIGN_TOP_MID, 0, 26);
+
+    mood_label = lv_label_create(screen);
+    lv_obj_set_style_text_font(mood_label, &medve_ru_font, 0);
+    lv_label_set_text(mood_label, "Пип наблюдает");
+    lv_obj_align(mood_label, LV_ALIGN_TOP_MID, 0, 204);
+
+    button(screen, "Погладить", 8, 226, 105, 37, on_pet);
+    button(screen, "Кормить", 127, 226, 105, 37, on_feed);
+    button(screen, "Назад", 20, 269, 200, 39, back_cb);
+
+    lv_timer_create(timer_cb, 300, NULL);
+    initialized = true;
+    ESP_LOGI(TAG, "Original Pip face.c + pet.c LVGL preview ready, %u bytes PSRAM",
+             (unsigned)(FACE_W * FACE_H * sizeof(*pixels)));
+    return true;
+}
+
+void medve_pip_screen_open(void)
+{
+    if (initialized) lv_screen_load(pip_page);
+}
