@@ -40,4 +40,15 @@ menu "MedveGoshi Native diagnostics"
             The API refuses any partition map mismatch. It never
             formats, repartitions or erases flash.
 
+    config MEDVE_NATIVE_FRESH_PROVISIONING
+        bool "Enable manually confirmed provisioning of completely blank LittleFS"
+        depends on MEDVE_NATIVE_FRESH_FILESYSTEM
+        default n
+        help
+            Adds an explicit double-confirmed UI operation to initialize
+            userdata ONLY when the partition is fully erased (0xff) and
+            the exact dual-OTA flash layout is present. NEVER formats on
+            regular boot, on mount failure, or over existing data.
+            Experimental; requires hardware validation.
+
 endmenu
