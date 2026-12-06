@@ -88,3 +88,26 @@ still uses the upstream `face.c` and `pet.c`, but its emotion choreography
 is a MedveGoshi subset, not yet the full upstream Pip GUI. These changes
 are source-level integration only until the fresh-layout CI and actual
 ES3C28P hardware tests have passed.
+
+## N2n — Boot Pip and protect invalid NVS snapshots (source-level)
+
+The native LVGL shell now opens the Pip face by default when its PSRAM
+canvas is available. The **Назад** control still returns to the HOME menu;
+if canvas allocation fails, HOME remains the startup screen.
+
+A missing NVS namespace/key is explicitly distinguished from a CRC-invalid,
+unsupported or unreadable existing snapshot. Only an **EMPTY** record is
+eligible for creating the initial Pip snapshot. A damaged record disables
+Pip writes and shows **Пип C - ошибка данных**. The NVS backend independently
+enforces the same rule for all callers: it reads and validates the existing
+record before any commit. It never silently reformats, erases or overwrites
+an invalid save. A dedicated, user-confirmed recovery/export workflow is
+still required before invalid records can be repaired.
+
+The Pip LVGL screen now updates its Russian mood/status labels only when
+their content changes, rather than invalidating them every animation tick.
+
+These changes are not hardware validated, and do not imply that the
+legacy-layout diagnostic image has functioning saves. The fresh-install
+OTA + NVS + LittleFS profile remains build-only and not archived as a
+flash-ready release.
