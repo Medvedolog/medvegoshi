@@ -21,6 +21,8 @@
 
 #include "board_es3c28p.h"
 #include "pip_screen.h"
+#include "native_storage.h"
+#include "sdkconfig.h"
 
 extern const lv_font_t medve_ru_font;
 static const char *TAG = "medve_lvgl";
@@ -29,6 +31,12 @@ static i2c_master_dev_handle_t ts;
 static lv_obj_t *screen_home;
 static lv_obj_t *screen_diag;
 static lv_obj_t *screen_pip;
+#if CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING
+static lv_obj_t *screen_storage;
+static lv_obj_t *storage_label;
+static lv_obj_t *storage_confirm_button;
+static bool storage_armed;
+#endif
 static lv_obj_t *label_diag;
 static uint32_t flushes;
 static uint32_t flush_pixels;
@@ -151,6 +159,42 @@ static void diag_cb(lv_event_t *event)
     lv_screen_load(screen_diag);
 }
 
+#if CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING
+static void storage_confirm_cb(lv_event_t *event)
+{
+    (void)event;
+    if (!storage_armed) {
+        storage_armed = true;
+        lv_label_set_text(storage_label,
+            "ВНИМАНИЕ: только новая Flash!\\n"
+            "Проверьте пустой раздел.\\n"
+            "Повторите нажатие.");
+        lv_obj_add_flag(storage_confirm_button, LV_OBJ_FLAG_CLICKABLE);
+        return;
+    }
+    storage_armed = false;
+    const bool created = medve_storage_provision_blank(true);
+    lv_label_set_text(storage_label, created
+        ? "LittleFS подготовлена.\\nДанные не затронуты."
+        : "Отказ: раздел не пуст\\nили схема не совпала.\\nНичего не стирали.");
+    lv_obj_add_state(storage_confirm_button, LV_STATE_DISABLED);
+}
+
+static void storage_cb(lv_event_t *event)
+{
+    (void)event;
+    storage_armed = false;
+    lv_label_set_text(storage_label,
+        medve_storage_is_mounted()
+        ? "LittleFS уже смонтирована.\\nПовторная инициализация запрещена."
+        : "Создать хранилище?\\nТолько для новой чистой Flash.\\nДва нажатия для подтверждения.");
+    if (!medve_storage_is_mounted())
+        lv_obj_remove_state(storage_confirm_button, LV_STATE_DISABLED);
+    else lv_obj_add_state(storage_confirm_button, LV_STATE_DISABLED);
+    lv_screen_load(screen_storage);
+}
+#endif
+
 static lv_obj_t *make_page(void)
 {
     lv_obj_t *page = lv_obj_create(NULL);
@@ -206,6 +250,29 @@ static void create_pages(void)
         if (i == 1) add_menu_button(list, labels[i], pip_cb, pip_ready);
         else add_menu_button(list, labels[i], diag_cb, i == 5);
     }
+#if CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING
+    add_menu_button(list, "Хранилище (новое)", storage_cb,
+                    medve_storage_fresh_layout_valid());
+    screen_storage = make_page();
+    lv_obj_t *storage_title = make_label(screen_storage, "Хранилище", 220);
+    lv_obj_align(storage_title, LV_ALIGN_TOP_MID, 0, 4);
+    storage_label = make_label(screen_storage,
+        "Только чистая Flash.\\nБез автоформатирования.", 218);
+    lv_obj_align(storage_label, LV_ALIGN_CENTER, 0, -30);
+    storage_confirm_button = lv_button_create(screen_storage);
+    lv_obj_set_size(storage_confirm_button, 205, 43);
+    lv_obj_align(storage_confirm_button, LV_ALIGN_BOTTOM_MID, 0, -65);
+    lv_obj_t *confirm_label = make_label(storage_confirm_button, "Подготовить", 190);
+    lv_obj_center(confirm_label);
+    lv_obj_add_event_cb(storage_confirm_button,
+                        storage_confirm_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *storage_back = lv_button_create(screen_storage);
+    lv_obj_set_size(storage_back, 205, 40);
+    lv_obj_align(storage_back, LV_ALIGN_BOTTOM_MID, 0, -11);
+    lv_obj_t *storage_back_label = make_label(storage_back, "Назад", 170);
+    lv_obj_center(storage_back_label);
+    lv_obj_add_event_cb(storage_back, back_cb, LV_EVENT_CLICKED, NULL);
+#endif
     lv_obj_t *foot = make_label(screen_home, "Тестовая версия N1", 220);
     lv_obj_align(foot, LV_ALIGN_BOTTOM_MID, 0, -2);
 
