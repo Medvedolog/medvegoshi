@@ -1,0 +1,13 @@
+menu "MedveGoshi Native diagnostics"
+
+    config MEDVE_NATIVE_AUDIO_SMOKE
+        bool "Enable experimental ES8311 speaker sine test at boot"
+        default n
+        help
+            This enables I2S TX with 4.096 MHz MCLK and initializes the
+            ES8311 codec with esp_codec_dev. It plays a quiet 880 Hz
+            sine tone for approximately 800 ms then closes the codec.
+            Not enabled in CI and not validated on ES3C28P hardware.
+            Never enable until board and PA wiring are verified.
+
+endmenu
