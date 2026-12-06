@@ -157,9 +157,9 @@ with tempfile.TemporaryDirectory() as tmp:
             elif data == b"\x04" and not self.dispatched:
                 self.dispatched = True
                 records = transcript if not self.fail_stream else transcript[:-1]
-                stream = b"".join(rec.encode("ascii") + b"\r\\n"
+                stream = b"".join(rec.encode("ascii") + b"\r\n"
                                   for rec in records)
-                self.buffer.extend(b"OK" + stream + b"\x04\\x04")
+                self.buffer.extend(b"OK" + stream + b"\x04\x04")
             return len(data)
         def read(self, size):
             if not self.buffer: return b""
@@ -185,7 +185,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 reject(lambda: exporter.serial_records(
                     port, 115200, "/vfs", Path(agent.__file__), recv))
                 assert not recv.finished
-            assert FakeSerial.devices[-1].writes.endswith(b"\x03\\x02")
+            assert FakeSerial.devices[-1].writes.endswith(b"\x03\x02")
     finally:
         exporter.time.sleep = old_sleep
         if original_serial_module is None:
