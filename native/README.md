@@ -106,3 +106,21 @@ The native CI now simulates interruption after each byte when writing either slo
 **Do not flash the proposal directly.** The current 16-MiB layout is fully occupied; allocating a new partition requires shrinking the 14-MiB legacy VFS and file-level migration. Read the [migration gate](docs/N2F-FLASH-MIGRATION.md) before considering any physical installation. These stages are host simulations and ESP-IDF **compilation**, not hardware-verified persistence.
 
 The optional ESP-IDF adapter `main/pip_flash_adapter.c` is compiled with a strict **compile-time default-OFF** gate `CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL`. Even if explicitly enabled, it is not called by `app_main()` or the UI. Its open operation checks label `native_store`, subtype `0x40`, offset `0xFE0000`, size `0x20000` and that the partition is not encrypted. It refuses to open against the active legacy partition table, and its I/O callbacks are limited to the first two 4-KiB sectors. No migration or save writes happen in a standard firmware boot.
+
+## N2g: offline legacy VFS export-bundle verification and restoration
+
+The host-only `tools/vfs_bundle.py` creates a versioned ZIP + canonical
+manifest from an **already exported directory** of legacy files, verifies
+every file against SHA256 and restores into a new destination directory.
+It rejects existing destinations, bad paths, symlinks, duplicate ZIP
+members, unlisted data and truncated packages. Automated tests cover
+Unicode, empty files, binary data, reserved-looking filenames and hostile
+input. CI runs `tools/test_vfs_bundle.py` before compiling firmware.
+
+See [N2G-VFS-FILE-MIGRATION.md](docs/N2G-VFS-FILE-MIGRATION.md) for the
+exact four-command workflow, restoration checks and remaining migration
+requirements. A raw 16-MiB ESP32 dump **cannot** be passed to
+`vfs_bundle.py` as a substitute for exporting individual FAT files.
+
+No application call path writes to legacy VFS, activates the proposed
+partition, imports files onto a device, or converts older pet-save formats.
