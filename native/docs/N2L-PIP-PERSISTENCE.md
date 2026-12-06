@@ -111,3 +111,24 @@ These changes are not hardware validated, and do not imply that the
 legacy-layout diagnostic image has functioning saves. The fresh-install
 OTA + NVS + LittleFS profile remains build-only and not archived as a
 flash-ready release.
+
+## N2o — Original Pip mood table (46 emotions), native 220x176 adapter
+
+The exact original `mood_def_t moods[PIP_MOOD_COUNT]` table from Pip-KeyPet
+`ui/pip.c` (upstream revision `b505d9393bd9`, MIT) is now vendored into
+`components/pip_core/pip_mood_native.c`, separate from LVGL and device I/O.
+All 46 shape profiles map to `face_t` from the existing upstream eye renderer.
+The adapter preserves eye sizes, taper, tilt, roll, pupil geometry, color tint,
+heart/blush, veins, tear effects, asymmetry and look bias. Proportions are
+independently scaled for the native 220x176 canvas; this is intentionally
+not a pixel-identical full-screen 466x466 upstream UI.
+
+The native LVGL Pip page applies a smoothed transition to the resulting
+targets, retaining the existing gaze/blink clock and original `face_draw()`.
+A Linux host test exercises every original mood, checks shape bounds and
+renders each one to RGB565. The ESP-IDF component includes this module in
+both legacy diagnostic and fresh-build profiles.
+
+This is NOT the complete 54 KiB `pip.c` state machine: upstream touch
+choreography, interaction history, physical IMU, mic effects and full scene
+overlays remain unported. No actual ES3C28P hardware tests have happened.
