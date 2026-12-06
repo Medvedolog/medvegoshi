@@ -26,6 +26,10 @@ jobs:
           python3 native/tools/check_storage_proposal.py
           python3 native/tools/test_partition_guard.py
           python3 native/tools/test_flash_audit.py
+      - name: Validate offline legacy VFS file export and import
+        shell: bash
+        run: |
+          python3 native/tools/test_vfs_bundle.py
       - name: Compile and exercise genuine Pip-KeyPet C
         shell: bash
         run: |
