@@ -6,5 +6,6 @@ idf_component_register(
     SRCS "${PIP_SRC}/pet.c"
          "${PIP_SRC}/face.c"
          "${PIP_SRC}/voice.c"
-    INCLUDE_DIRS "${PIP_SRC}"
+         "pip_save.c"
+    INCLUDE_DIRS "${PIP_SRC}" "."
 )
