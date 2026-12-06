@@ -9,6 +9,7 @@
 #include "pip_screen.h"
 
 #include <stdint.h>
+#include <stdio.h>
 #include <math.h>
 #include <string.h>
 
@@ -29,6 +30,8 @@ enum { FACE_W = 220, FACE_H = 176 };
 static lv_obj_t *pip_page;
 static lv_obj_t *canvas;
 static lv_obj_t *mood_label;
+static int displayed_mood = -1;
+static char displayed_status[48];
 static face_t face;
 static pet_t pet;
 static uint16_t *pixels;
@@ -181,10 +184,15 @@ static void mark_changed(void)
 
 static void update_save_label(void)
 {
-    lv_label_set_text(save_label, save_corrupt ? "Пип C - ошибка данных"
+    const char *status = save_corrupt ? "Пип C - ошибка данных"
         : !save_available ? "Пип C - без NVS"
         : save_failed ? "Пип C - ошибка NVS" : dirty ? "Пип C - не сохранено"
-        : !save_committed ? "Пип C - новый" : "Пип C - сохранено");
+        : !save_committed ? "Пип C - новый" : "Пип C - сохранено";
+    /* Avoid invalidating the title on every 160ms animation tick. */
+    if (strcmp(displayed_status, status) != 0) {
+        lv_label_set_text(save_label, status);
+        snprintf(displayed_status, sizeof(displayed_status), "%s", status);
+    }
 }
 
 static void timer_cb(lv_timer_t *timer)
@@ -207,7 +215,10 @@ static void timer_cb(lv_timer_t *timer)
     int mood = pet_mood(&pet, 0);
     if (reaction >= 0 && now < reaction_until_us) mood = reaction;
     else reaction = -1;
-    lv_label_set_text(mood_label, mood_ru(mood));
+    if (mood != displayed_mood) {
+        lv_label_set_text(mood_label, mood_ru(mood));
+        displayed_mood = mood;
+    }
     paint_face(mood, (float)((now - start_us) / INT64_C(1000000)));
 }
 
