@@ -39,6 +39,7 @@ static int64_t dirty_since_us;
 static int64_t next_retry_us;
 static bool dirty;
 static bool save_available;
+static bool save_committed;
 static bool save_failed;
 static lv_obj_t *save_label;
 static bool initialized;
@@ -124,6 +125,7 @@ static void save_checkpoint(int64_t now)
     if (medve_pip_nvs_save(&pet)) {
         dirty = false;
         save_failed = false;
+        save_committed = true;
         last_save_us = now;
         next_retry_us = 0;
     } else {
@@ -141,9 +143,9 @@ static void mark_changed(void)
 
 static void update_save_label(void)
 {
-    lv_label_set_text(save_label, !save_available ? "Пип C · без сохранений"
-        : save_failed ? "Пип C · ошибка NVS" : dirty ? "Пип C · не сохранено"
-        : "Пип C · сохранено");
+    lv_label_set_text(save_label, !save_available ? "Пип C - без NVS"
+        : save_failed ? "Пип C - ошибка NVS" : dirty ? "Пип C - не сохранено"
+        : !save_committed ? "Пип C - новый" : "Пип C - сохранено");
 }
 
 static void timer_cb(lv_timer_t *timer)
@@ -158,7 +160,7 @@ static void timer_cb(lv_timer_t *timer)
         pet_update(&pet, sim_now, 0);
     }
     /* Persist simulated time at most once per 5 minutes. */
-    if (save_available && !dirty &&
+    if (save_available && save_committed && !dirty &&
         now - last_save_us >= INT64_C(300000000)) mark_changed();
     if (dirty && now - dirty_since_us >= INT64_C(15000000))
         save_checkpoint(now);
@@ -253,6 +255,7 @@ bool medve_pip_screen_create(lv_obj_t *screen)
     pet_init(&pet, INT64_C(1780000000), 0, UINT32_C(0x4D454456));
     save_available = medve_pip_nvs_available();
     if (save_available && medve_pip_nvs_load(&pet)) {
+        save_committed = true;
         ESP_LOGI(TAG, "Pip restored from CRC-validated NVS record");
     }
     if (!save_available) ESP_LOGW(TAG, "Pip running without persistent saves");
