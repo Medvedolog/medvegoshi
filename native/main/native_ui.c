@@ -20,6 +20,7 @@
 #include "src/draw/sw/lv_draw_sw_utils.h"
 
 #include "board_es3c28p.h"
+#include "pip_screen.h"
 
 extern const lv_font_t medve_ru_font;
 static const char *TAG = "medve_lvgl";
@@ -27,6 +28,7 @@ static spi_device_handle_t lcd;
 static i2c_master_dev_handle_t ts;
 static lv_obj_t *screen_home;
 static lv_obj_t *screen_diag;
+static lv_obj_t *screen_pip;
 static lv_obj_t *label_diag;
 static uint32_t flushes;
 static uint32_t flush_pixels;
@@ -126,10 +128,21 @@ static lv_obj_t *make_label(lv_obj_t *parent, const char *text, int width)
     return label;
 }
 
+void medve_ui_home(void)
+{
+    lv_screen_load(screen_home);
+}
+
+static void pip_cb(lv_event_t *event)
+{
+    (void)event;
+    medve_pip_screen_open();
+}
+
 static void back_cb(lv_event_t *event)
 {
     (void)event;
-    lv_screen_load(screen_home);
+    medve_ui_home();
 }
 
 static void diag_cb(lv_event_t *event)
@@ -186,8 +199,12 @@ static void create_pages(void)
     lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(list, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_ACTIVE);
+    screen_pip = make_page();
+    const bool pip_ready = medve_pip_screen_create(screen_pip);
+    if (!pip_ready) ESP_LOGW(TAG, "Pip preview disabled (no PSRAM)");
     for (unsigned i = 0; i < sizeof(labels) / sizeof(labels[0]); ++i) {
-        add_menu_button(list, labels[i], diag_cb, i == 5);
+        if (i == 1) add_menu_button(list, labels[i], pip_cb, pip_ready);
+        else add_menu_button(list, labels[i], diag_cb, i == 5);
     }
     lv_obj_t *foot = make_label(screen_home, "Тестовая версия N1", 220);
     lv_obj_align(foot, LV_ALIGN_BOTTOM_MID, 0, -2);
