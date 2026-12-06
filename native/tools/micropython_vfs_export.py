@@ -173,22 +173,23 @@ def serial_records(port, baud, root, agent_path, receiver):
     command = ("ROOT = " + repr(root) + "\n" + source + "\n").encode("utf-8")
     # Sender never creates a file on the MicroPython device.
     with serial.Serial(port, baudrate=baud, timeout=20, write_timeout=20) as s:
-        s.write(b"\x03\x03\x01")  # interrupt program; enter raw REPL
-        prompt = _read_until(s, b">", 4096)
-        if b"raw REPL" not in prompt:
-            raise RuntimeError("device did not enter MicroPython raw REPL")
-        # Small paced writes avoid UART receive-buffer overflow. An agent
-        # shorter than 16KiB is held temporarily in device RAM only.
-        for offset in range(0, len(command), 64):
-            s.write(command[offset:offset+64])
-            s.flush()
-            time.sleep(0.012)
-        s.write(b"\x04")
+        raw_entered = False
         try:
+            s.write(b"\x03\x03\x01")  # interrupt program; enter raw REPL
+            prompt = _read_until(s, b">", 4096)
+            if b"raw REPL" not in prompt:
+                raise RuntimeError("device did not enter MicroPython raw REPL")
+            raw_entered = True
+            # Slow paced writes avoid UART receive-buffer overflow. Nothing
+            # is stored on the device; command is executed from RAM.
+            for offset in range(0, len(command), 64):
+                s.write(command[offset:offset+64])
+                s.flush()
+                time.sleep(0.012)
+            s.write(b"\x04")
             if _read_until(s, b"OK", 128) != b"OK":
                 raise RuntimeError("MicroPython did not accept RAM command")
             # stdout is terminated by 0x04, not necessarily a newline.
-            # Parse both LF and 0x04 without buffering complete files.
             raw = bytearray()
             while True:
                 byte = s.read(1)
@@ -197,7 +198,6 @@ def serial_records(port, baud, root, agent_path, receiver):
                 if byte == b"\x04":
                     if raw:
                         receiver.feed(bytes(raw))
-                        raw.clear()
                     break
                 if byte == b"\n":
                     receiver.feed(bytes(raw))
@@ -206,17 +206,21 @@ def serial_records(port, baud, root, agent_path, receiver):
                     raw.extend(byte)
                     if len(raw) > MAX_LINE:
                         raise ValueError("device sent an overlong record")
-            # MicroPython returns stderr bytes after stdout EOF, then
-            # second EOF. Any stderr means the transfer failed.
+            # stderr comes after first EOF, followed by its own EOF.
             stderr = _read_until(s, b"\x04", 2048)
             if stderr != b"\x04":
                 raise RuntimeError("device reported an exception: " +
                                    repr(stderr[:400]))
             receiver.close()
         finally:
-            # Always leave raw REPL when a transfer fails; no reset or
-            # flash write is ever requested by the exporter.
-            s.write(b"\x02")  # CTRL-B -> friendly REPL
+            # Even a timeout during the injected program must try to exit
+            # raw REPL. Never issue CTRL-D (soft reset) here.
+            if raw_entered:
+                try:
+                    s.write(b"\x03\x02")  # interrupt code, CTRL-B: friendly REPL
+                    s.flush()
+                except (OSError, TimeoutError):
+                    pass
 
 def capture_pass(port, baud, device_root, staging, agent):
     """Run one read-only pass and verify per-file device SHA256."""
