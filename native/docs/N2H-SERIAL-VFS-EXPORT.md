@@ -101,3 +101,9 @@ duplicated, binary, Unicode, path-traversal and checksum-invalid streams.
 **No physical timing, full-device enumeration, raw REPL compatibility or
 UART error recovery has been verified yet.** The next step is a
 sacrificial hardware integration test, not permission to repartition.
+
+## N2h+ double-pass consistency and raw REPL cleanup
+
+The host now performs **two independent complete read-only passes** through the selected MicroPython VFS. Each pass independently checks the device SHA256 for every file and inventories all paths, directory/file types, sizes, and hashes. The ZIP is published **only if both inventories match exactly**; disagreement or an interrupted second pass fails with no published backup. The double pass catches data changing between exports, but does not guarantee a single atomic snapshot if a file changes twice and returns to identical bytes. Stop all app writers before export.
+
+`--device-root` is now **mandatory**. Operators must explicitly identify the FAT mount and should avoid reading general root mounts that are not part of the old save VFS. Raw REPL exit (CTRL-C and CTRL-B) is attempted after timeout, device exception, or malformed record. It does not reboot the board or restart the app automatically. Tests exercise successful/failed raw REPL sessions through a fake serial transport and verify that cleanup control bytes are sent. Serial hardware behavior is still unverified.
