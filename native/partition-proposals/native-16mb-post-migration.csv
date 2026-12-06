@@ -1,0 +1,10 @@
+# PROPOSAL ONLY. DO NOT USE FOR FLASHING until a full legacy VFS backup,
+# validated restore, physical flash tests and explicit user opt-in.
+# This is NOT the active native/partitions.csv.
+# Exact old legacy VFS 0x200000..0xFFFFFF is shortened by 128 KiB.
+# Name,        Type, SubType, Offset,   Size
+nvs,           data, nvs,     0x9000,   0x6000
+phy_init,      data, phy,     0xf000,   0x1000
+factory,       app,  factory, 0x10000,  0x1F0000
+vfs,           data, fat,     0x200000, 0xDE0000
+native_store,  data, 0x40,    0xFE0000, 0x20000
