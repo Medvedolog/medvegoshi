@@ -45,6 +45,15 @@ jobs:
             -lm -o build/pip-host/pip-regression
           build/pip-host/pip-regression build/pip-host/pip-neutral.ppm
           test -s build/pip-host/pip-neutral.ppm
+      - name: Render all 46 original Pip moods (host regression)
+        shell: bash
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I zoo/upstream/pip/ui \
+            -I native/components/pip_core \
+            native/tests/test_pip_moods.c \
+            native/components/pip_core/pip_mood_native.c \
+            zoo/upstream/pip/ui/face.c -lm -o build/pip-host/pip-moods-test
+          build/pip-host/pip-moods-test
       - name: Exercise Pip snapshot CRC and corruption recovery
         shell: bash
         run: |
