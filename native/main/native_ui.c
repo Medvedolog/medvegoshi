@@ -226,7 +226,7 @@ static void add_menu_button(lv_obj_t *list, const char *text,
 static void create_pages(void)
 {
     static const char *const labels[] = {
-        "Играть", "Пип C-ядро", "Котик C", "Игры",
+        "Играть", "Пип Глазастик", "Котик C", "Игры",
         "Wi-Fi", "Диагностика", "Настройки",
     };
     screen_home = make_page();
@@ -288,7 +288,10 @@ static void create_pages(void)
     lv_obj_t *back_label = make_label(back, "Назад", 170);
     lv_obj_center(back_label);
     lv_obj_add_event_cb(back, back_cb, LV_EVENT_CLICKED, NULL);
-    lv_screen_load(screen_home);
+    /* Pip is the welcoming character; HOME is one tap away.
+       Fall back to the menu if the face canvas could not allocate. */
+    if (pip_ready) medve_pip_screen_open();
+    else lv_screen_load(screen_home);
 }
 
 void medve_native_ui_run(spi_device_handle_t spi,
