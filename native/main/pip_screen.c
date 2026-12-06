@@ -18,6 +18,8 @@
 #include "face.h"
 #include "moods.h"
 #include "pet.h"
+#include "voice.h"
+#include "audio_es8311.h"
 
 extern const lv_font_t medve_ru_font;
 static const char *TAG = "medve_pip_ui";
@@ -126,6 +128,7 @@ static void on_pet(lv_event_t *event)
 {
     (void)event;
     (void)pet_event(&pet, PET_STROKE);
+    (void)medve_audio_pip_enqueue(VOICE_LOVE);
     reaction = PIP_LOVE;
     reaction_until_us = esp_timer_get_time() + INT64_C(1800000);
 }
@@ -134,6 +137,7 @@ static void on_feed(lv_event_t *event)
 {
     (void)event;
     (void)pet_event(&pet, PET_FEED);
+    (void)medve_audio_pip_enqueue(VOICE_NOM);
     reaction = PIP_HAPPY;
     reaction_until_us = esp_timer_get_time() + INT64_C(1800000);
 }
@@ -142,6 +146,7 @@ static void on_play(lv_event_t *event)
 {
     (void)event;
     (void)pet_event(&pet, PET_PLAY);
+    (void)medve_audio_pip_enqueue(VOICE_HAPPY);
     reaction = PIP_HAPPY;
     reaction_until_us = esp_timer_get_time() + INT64_C(1800000);
 }
@@ -150,6 +155,7 @@ static void on_face_tap(lv_event_t *event)
 {
     (void)event;
     (void)pet_event(&pet, PET_POKE);
+    (void)medve_audio_pip_enqueue(VOICE_POKE);
     reaction = PIP_SURPRISED;
     reaction_until_us = esp_timer_get_time() + INT64_C(900000);
 }
