@@ -42,7 +42,7 @@ static const char *mood_ru(int mood)
     case PIP_SAD: case PIP_GLOOMY: return "Пип грустит";
     case PIP_SLEEPY: case PIP_ASLEEP: return "Пип хочет спать";
     case PIP_ANGRY: case PIP_ANNOYED: return "Пип сердится";
-    case PIP_CURIOUS: case PIP_PUZZLED: return "Пип удивлён";
+    case PIP_CURIOUS: case PIP_PUZZLED: case PIP_SURPRISED: return "Пип удивлён";
     default: return "Пип наблюдает";
     }
 }
@@ -78,6 +78,8 @@ static void paint_face(int mood, float t)
         eye->look_x = 0.15f * sinf(t * 0.7f);
         eye->look_y = 0.10f * sinf(t * 0.47f);
         eye->wob_t = t + i * 0.3f;
+        /* Deliberate blink every ~5s, without eye-shape reuse artifacts. */
+        if (fmodf(t, 5.2f) < 0.12f) eye->lid = 0.94f;
         if (mood == PIP_LOVE) {
             eye->heart = 0.9f;
             eye->smile = 0.4f;
@@ -88,6 +90,10 @@ static void paint_face(int mood, float t)
         } else if (mood == PIP_ANGRY || mood == PIP_ANNOYED) {
             eye->lid = 0.32f;
             eye->tilt = i ? -0.22f : 0.22f;
+        } else if (mood == PIP_SURPRISED || mood == PIP_CURIOUS) {
+            eye->h = 99.0f;
+            eye->pw = 0.27f;
+            eye->ph = 0.29f;
         } else if (mood == PIP_SAD || mood == PIP_GLOOMY) {
             eye->lid = 0.24f;
             eye->wet = 0.4f;
@@ -130,6 +136,22 @@ static void on_feed(lv_event_t *event)
     (void)pet_event(&pet, PET_FEED);
     reaction = PIP_HAPPY;
     reaction_until_us = esp_timer_get_time() + INT64_C(1800000);
+}
+
+static void on_play(lv_event_t *event)
+{
+    (void)event;
+    (void)pet_event(&pet, PET_PLAY);
+    reaction = PIP_HAPPY;
+    reaction_until_us = esp_timer_get_time() + INT64_C(1800000);
+}
+
+static void on_face_tap(lv_event_t *event)
+{
+    (void)event;
+    (void)pet_event(&pet, PET_POKE);
+    reaction = PIP_SURPRISED;
+    reaction_until_us = esp_timer_get_time() + INT64_C(900000);
 }
 
 static lv_obj_t *button(lv_obj_t *parent, const char *text, int x, int y,
@@ -181,17 +203,20 @@ bool medve_pip_screen_create(lv_obj_t *screen)
     lv_canvas_set_buffer(canvas, pixels, FACE_W, FACE_H,
                          LV_COLOR_FORMAT_RGB565);
     lv_obj_align(canvas, LV_ALIGN_TOP_MID, 0, 26);
+    lv_obj_add_flag(canvas, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(canvas, on_face_tap, LV_EVENT_CLICKED, NULL);
 
     mood_label = lv_label_create(screen);
     lv_obj_set_style_text_font(mood_label, &medve_ru_font, 0);
     lv_label_set_text(mood_label, "Пип наблюдает");
     lv_obj_align(mood_label, LV_ALIGN_TOP_MID, 0, 204);
 
-    button(screen, "Погладить", 8, 226, 105, 37, on_pet);
-    button(screen, "Кормить", 127, 226, 105, 37, on_feed);
+    button(screen, "Ласка", 7, 226, 72, 37, on_pet);
+    button(screen, "Кормить", 84, 226, 72, 37, on_feed);
+    button(screen, "Играть", 161, 226, 72, 37, on_play);
     button(screen, "Назад", 20, 269, 200, 39, back_cb);
 
-    lv_timer_create(timer_cb, 300, NULL);
+    lv_timer_create(timer_cb, 160, NULL);
     initialized = true;
     ESP_LOGI(TAG, "Original Pip face.c + pet.c LVGL preview ready, %u bytes PSRAM",
              (unsigned)(FACE_W * FACE_H * sizeof(*pixels)));
