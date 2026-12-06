@@ -20,6 +20,7 @@
 #include "pet.h"
 #include "voice.h"
 #include "audio_es8311.h"
+#include "pip_nvs.h"
 
 extern const lv_font_t medve_ru_font;
 static const char *TAG = "medve_pip_ui";
@@ -32,6 +33,8 @@ static face_t face;
 static pet_t pet;
 static uint16_t *pixels;
 static int64_t start_us;
+static int64_t start_epoch;
+static int64_t last_save_us;
 static bool initialized;
 static int reaction = -1;
 static int64_t reaction_until_us;
@@ -112,10 +115,14 @@ static void timer_cb(lv_timer_t *timer)
     if (!initialized || lv_screen_active() != pip_page) return;
 
     int64_t now = esp_timer_get_time();
-    int64_t sim_now = INT64_C(1780000000) +
+    int64_t sim_now = start_epoch +
                       (now - start_us) / INT64_C(1000000);
     if (sim_now > pet.last) {
         pet_update(&pet, sim_now, 0);
+    }
+    /* Background changes are checkpointed at most once per 5 min. */
+    if (now - last_save_us >= INT64_C(300000000)) {
+        if (medve_pip_nvs_save(&pet)) last_save_us = now;
     }
     int mood = pet_mood(&pet, 0);
     if (reaction >= 0 && now < reaction_until_us) mood = reaction;
@@ -128,6 +135,7 @@ static void on_pet(lv_event_t *event)
 {
     (void)event;
     (void)pet_event(&pet, PET_STROKE);
+    if (medve_pip_nvs_save(&pet)) last_save_us = esp_timer_get_time();
     (void)medve_audio_pip_enqueue(VOICE_LOVE);
     reaction = PIP_LOVE;
     reaction_until_us = esp_timer_get_time() + INT64_C(1800000);
@@ -137,6 +145,7 @@ static void on_feed(lv_event_t *event)
 {
     (void)event;
     (void)pet_event(&pet, PET_FEED);
+    if (medve_pip_nvs_save(&pet)) last_save_us = esp_timer_get_time();
     (void)medve_audio_pip_enqueue(VOICE_NOM);
     reaction = PIP_HAPPY;
     reaction_until_us = esp_timer_get_time() + INT64_C(1800000);
@@ -146,6 +155,7 @@ static void on_play(lv_event_t *event)
 {
     (void)event;
     (void)pet_event(&pet, PET_PLAY);
+    if (medve_pip_nvs_save(&pet)) last_save_us = esp_timer_get_time();
     (void)medve_audio_pip_enqueue(VOICE_HAPPY);
     reaction = PIP_HAPPY;
     reaction_until_us = esp_timer_get_time() + INT64_C(1800000);
@@ -155,6 +165,7 @@ static void on_face_tap(lv_event_t *event)
 {
     (void)event;
     (void)pet_event(&pet, PET_POKE);
+    if (medve_pip_nvs_save(&pet)) last_save_us = esp_timer_get_time();
     (void)medve_audio_pip_enqueue(VOICE_POKE);
     reaction = PIP_SURPRISED;
     reaction_until_us = esp_timer_get_time() + INT64_C(900000);
@@ -199,6 +210,13 @@ bool medve_pip_screen_create(lv_obj_t *screen)
     pip_page = screen;
     start_us = esp_timer_get_time();
     pet_init(&pet, INT64_C(1780000000), 0, UINT32_C(0x4D454456));
+    if (medve_pip_nvs_load(&pet)) {
+        ESP_LOGI(TAG, "Pip restored from CRC-validated NVS record");
+    }
+    /* Existing prototype has no trusted RTC. Advance from last saved
+       pet time, never jump using a fabricated wall-clock timestamp. */
+    start_epoch = pet.last;
+    last_save_us = start_us;
 
     lv_obj_t *title = lv_label_create(screen);
     lv_label_set_text(title, "Пип C — демо");
