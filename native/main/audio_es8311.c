@@ -10,11 +10,6 @@
 
 #include <math.h>
 #include <stdbool.h>
-#include "freertos/FreeRTOS.h"
-#include "freertos/queue.h"
-#include "freertos/task.h"
-#include "voice.h"
-#include "sdkconfig.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -28,11 +23,6 @@
 
 static const char *TAG = "medve_audio";
 enum { FRAMES_PER_BLOCK = 256, SMOKE_MS = 800 };
-#if CONFIG_MEDVE_NATIVE_PIP_AUDIO
-static QueueHandle_t pip_queue;
-static i2c_master_bus_handle_t pip_bus;
-#endif
-
 static esp_err_t play_signal(i2c_master_bus_handle_t bus, int pip_sound);
 
 esp_err_t medve_es8311_play_smoke(i2c_master_bus_handle_t bus)
@@ -226,49 +216,3 @@ close_codec:
     return err;
 }
 
-#if CONFIG_MEDVE_NATIVE_PIP_AUDIO
-static void pip_audio_task(void *ctx)
-{
-    (void)ctx;
-    for (;;) {
-        int sound = -1;
-        if (xQueueReceive(pip_queue, &sound, portMAX_DELAY) == pdTRUE) {
-            esp_err_t result = play_signal(pip_bus, sound);
-            if (result != ESP_OK) {
-                ESP_LOGW(TAG, "Pip voice failed: %s", esp_err_to_name(result));
-            }
-        }
-    }
-}
-
-bool medve_audio_pip_start(i2c_master_bus_handle_t bus)
-{
-    if (!bus || pip_queue) return false;
-    pip_bus = bus;
-    pip_queue = xQueueCreate(4, sizeof(int));
-    if (!pip_queue) return false;
-    if (xTaskCreate(pip_audio_task, "pip_voice", 8192, NULL, 5, NULL) != pdPASS) {
-        vQueueDelete(pip_queue);
-        pip_queue = NULL;
-        return false;
-    }
-    return true;
-}
-
-bool medve_audio_pip_enqueue(int sound)
-{
-    return pip_queue && sound >= 0 && sound < VOICE_COUNT &&
-           xQueueSend(pip_queue, &sound, 0) == pdTRUE;
-}
-#else
-bool medve_audio_pip_start(i2c_master_bus_handle_t bus)
-{
-    (void)bus;
-    return false;
-}
-bool medve_audio_pip_enqueue(int sound)
-{
-    (void)sound;
-    return false;
-}
-#endif
