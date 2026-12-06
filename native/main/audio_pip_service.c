@@ -25,10 +25,9 @@
 #include "freertos/task.h"
 #include "voice.h"
 
+#if CONFIG_MEDVE_NATIVE_PIP_AUDIO
 static const char *TAG = "medve_pip_audio";
 enum { FRAMES = 256, MAX_BLOCKS = (BOARD_AUDIO_SAMPLE_RATE * 3 / FRAMES) + 1 };
-
-#if CONFIG_MEDVE_NATIVE_PIP_AUDIO
 
 typedef struct {
     i2s_chan_handle_t tx;
