@@ -83,12 +83,13 @@ int main(void)
         pip_slots_latest_t recovered =
             pip_slots_choose((const uint8_t (*)[PIP_SLOT_BYTES])simulated);
         assert(recovered.found);
-        assert(recovered.state.fun == second.fun);
         if (recovered.generation == 3) {
+            assert(recovered.state.fun == third.fun);
             /* A fully checksummed and committed new record is acceptable
              * even before the mock byte-copy finishes, but never torn. */
             assert(recovered.state.food == third.food);
         } else {
+            assert(recovered.state.fun == second.fun);
             assert(recovered.generation == 2);
             assert(recovered.slot == 1);
         }
