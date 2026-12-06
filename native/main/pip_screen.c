@@ -9,6 +9,7 @@
 #include "pip_screen.h"
 
 #include <stdint.h>
+#include <math.h>
 #include <string.h>
 
 #include "esp_heap_caps.h"
