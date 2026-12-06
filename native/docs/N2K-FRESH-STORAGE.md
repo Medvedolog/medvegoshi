@@ -85,9 +85,15 @@ checker `native/tools/check_fresh_layout.py` validates arithmetic,
 alignment, non-overlap, two OTA slots and that the legacy-safe default
 partition map remains unchanged. It does **not** authorize flashing.
 
-Next native integration step: create a separate, opt-in ESP-IDF build
-profile using this CSV; verify generated partition-table.bin and image
-sizes in CI; mount LittleFS with formatting disabled; add NVS-backed
-small saves and a first-boot *explicit* initialization action suitable
-for brand-new empty flash. Do not mix this with existing MicroPython
+Native integration now includes the pinned LittleFS component,
+`CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM` and a guarded mount attempt
+during boot in that configuration. CI has a separate final build step
+that temporarily replaces the partition-table CSV **inside the CI
+workspace only**, checks the actual binary against this profile and
+checks the 3 MiB firmware size limit. The regular legacy-safe image is
+archived before that step; no clean-install binary is archived or flashed.
+
+Still pending: explicit first-boot formatting of genuinely blank Flash,
+NVS-backed pet state, isolation of app files, and hardware tests. The
+new profile is not yet a supported installation method. Do not mix this with existing MicroPython
 upgrade/recovery installers.
