@@ -30,11 +30,11 @@ pins = {
     "BOARD_I2S_DIN": "GPIO_NUM_6",
 }
 for key, value in pins.items():
-    assert re.search(r"^#define\\s+" + key + r"\\s+" + value + r"$", header, re.M), (key, value)
+    assert re.search(r"^#define\s+" + key + r"\s+" + value + r"$", header, re.M), (key, value)
 
-assert re.search(r"^#define\\s+BOARD_AUDIO_PA_OFF\\s+1\\b", header, re.M)
-assert re.search(r"^#define\\s+BOARD_CODEC_ADDR\\s+0x18\\b", header, re.M)
-assert re.search(r"^#define\\s+BOARD_TOUCH_ADDR\\s+0x38\\b", header, re.M)
+assert re.search(r"^#define\s+BOARD_AUDIO_PA_OFF\s+1\b", header, re.M)
+assert re.search(r"^#define\s+BOARD_CODEC_ADDR\s+0x18\b", header, re.M)
+assert re.search(r"^#define\s+BOARD_TOUCH_ADDR\s+0x38\b", header, re.M)
 assert "codec_probe_read_only(bus)" in program
 assert "gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF)" in program
 
