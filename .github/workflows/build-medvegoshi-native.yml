@@ -30,6 +30,7 @@ jobs:
         shell: bash
         run: |
           cd native
+          . /opt/esp/idf/export.sh
           idf.py set-target esp32s3
           idf.py build
           test -s build/medvegoshi_native.bin
