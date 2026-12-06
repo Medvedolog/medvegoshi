@@ -274,6 +274,11 @@ void app_main(void)
     ESP_LOGI(TAG, "ES8311 audio smoke disabled by default; PA stays off");
 #endif
     i2c_master_dev_handle_t touch = touch_init(bus);
+#if CONFIG_MEDVE_NATIVE_PIP_AUDIO
+    if (!medve_audio_pip_start(bus)) {
+        ESP_LOGE(TAG, "Pip voice task failed; UI continues silently");
+    }
+#endif
 
     ESP_LOGI(TAG, "Starting LVGL HOME%s", touch ? "" : " without touch");
     medve_native_ui_run(spi, touch);
