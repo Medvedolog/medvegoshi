@@ -41,6 +41,7 @@ static bool dirty;
 static bool save_available;
 static bool save_committed;
 static bool save_failed;
+static bool save_corrupt;
 static lv_obj_t *save_label;
 static bool initialized;
 static int reaction = -1;
@@ -180,7 +181,8 @@ static void mark_changed(void)
 
 static void update_save_label(void)
 {
-    lv_label_set_text(save_label, !save_available ? "Пип C - без NVS"
+    lv_label_set_text(save_label, save_corrupt ? "Пип C - ошибка данных"
+        : !save_available ? "Пип C - без NVS"
         : save_failed ? "Пип C - ошибка NVS" : dirty ? "Пип C - не сохранено"
         : !save_committed ? "Пип C - новый" : "Пип C - сохранено");
 }
@@ -292,16 +294,22 @@ bool medve_pip_screen_create(lv_obj_t *screen)
     pip_page = screen;
     start_us = esp_timer_get_time();
     pet_init(&pet, INT64_C(1780000000), 0, UINT32_C(0x4D454456));
-    save_available = medve_pip_nvs_available();
-    if (save_available && medve_pip_nvs_load(&pet)) {
+    const medve_pip_save_status_t load = medve_pip_nvs_load_status(&pet);
+    save_corrupt = load == MEDVE_PIP_SAVE_INVALID;
+    save_available = load == MEDVE_PIP_SAVE_VALID ||
+                     load == MEDVE_PIP_SAVE_EMPTY;
+    if (load == MEDVE_PIP_SAVE_VALID) {
         save_committed = true;
         ESP_LOGI(TAG, "Pip restored from CRC-validated NVS record");
-    } else if (save_available) {
-        /* Persist a newly initialized pet even without the first tap.
-         * Do not create a record if the storage profile is unavailable. */
+    } else if (load == MEDVE_PIP_SAVE_EMPTY) {
+        /* The missing key is known to be empty, so this is a safe first
+           record. Never seed over an invalid or unreadable old record. */
         mark_changed();
+    } else if (save_corrupt) {
+        ESP_LOGE(TAG, "Pip save invalid: writes disabled to preserve old data");
+    } else {
+        ESP_LOGW(TAG, "Pip running without persistent saves");
     }
-    if (!save_available) ESP_LOGW(TAG, "Pip running without persistent saves");
     /* Existing prototype has no trusted RTC. Advance from last saved
        pet time, never jump using a fabricated wall-clock timestamp. */
     start_epoch = pet.last;
