@@ -18,7 +18,7 @@ from pathlib import Path
 import tempfile
 import time
 
-from vfs_bundle import pack, validate_rel, MAX_BYTES, MAX_FILES
+from vfs_bundle import pack, scan_source, validate_rel, MAX_BYTES, MAX_FILES
 
 PREFIX = "MVFS1"
 MAX_PATH_BYTES = 1024
@@ -218,32 +218,53 @@ def serial_records(port, baud, root, agent_path, receiver):
             # flash write is ever requested by the exporter.
             s.write(b"\x02")  # CTRL-B -> friendly REPL
 
-def export_device(port, baud, device_root, archive):
+def capture_pass(port, baud, device_root, staging, agent):
+    """Run one read-only pass and verify per-file device SHA256."""
+    recv = Receiver(staging)
+    try:
+        serial_records(port, baud, device_root, agent, recv)
+        if not recv.finished:
+            raise ValueError("serial transfer did not end successfully")
+        entries, total = scan_source(staging)
+        if (sum(e["type"] == "file" for e in entries) != recv.files or
+            sum(e["type"] == "dir" for e in entries) != recv.dirs or
+            total != recv.total):
+            raise ValueError("host inventory accounting mismatch")
+        return entries, total
+    finally:
+        if recv.file is not None:
+            recv.file.close()
+
+
+def export_device(port, baud, device_root, archive, passes=2):
     if archive.exists() or archive.is_symlink():
         raise ValueError("archive already exists")
     if not archive.parent.is_dir():
         raise ValueError("archive parent does not exist")
     if not device_root.startswith("/") or ".." in device_root.split("/"):
         raise ValueError("device root must be an absolute MicroPython path")
+    if passes != 2:
+        raise ValueError("two independent export passes are required")
     agent = Path(__file__).with_name("micropython_vfs_agent.py")
     with tempfile.TemporaryDirectory(prefix=".medve-mp-export-",
                                      dir=archive.parent) as tmp:
-        staging = Path(tmp)/"data"
-        staging.mkdir()
-        recv = Receiver(staging)
-        try:
-            serial_records(port, baud, device_root, agent, recv)
-        finally:
-            if recv.file is not None:
-                recv.file.close()
-        if not recv.finished:
-            raise ValueError("serial transfer did not end successfully")
-        manifest = pack(staging, archive)
-        if (sum(item["type"]=="file" for item in manifest["entries"]) != recv.files
-            or sum(item["type"]=="dir" for item in manifest["entries"]) != recv.dirs):
-            raise ValueError("host inventory count mismatch")
-        if manifest["total_bytes"] != recv.total:
-            raise ValueError("host data count mismatch")
+        first = Path(tmp) / "first"
+        second = Path(tmp) / "second"
+        first.mkdir()
+        second.mkdir()
+        entries_a, count_a = capture_pass(port, baud, device_root,
+                                          first, agent)
+        entries_b, count_b = capture_pass(port, baud, device_root,
+                                          second, agent)
+        if entries_a != entries_b or count_a != count_b:
+            raise ValueError("VFS changed between independent serial passes; "
+                             "refusing to publish backup")
+        # A third host scan during pack detects changes in the staging copy.
+        manifest = pack(first, archive)
+        if manifest["entries"] != entries_a or manifest["total_bytes"] != count_a:
+            # Defensive: leave no published unverified archive.
+            archive.unlink(missing_ok=True)
+            raise ValueError("staging files changed during ZIP publication")
     return manifest
 
 def main():
@@ -251,8 +272,8 @@ def main():
     parser.add_argument("--port", required=True,
                         help="Serial port already exposing MicroPython REPL")
     parser.add_argument("--baud", type=int, default=115200)
-    parser.add_argument("--device-root", default="/",
-                        help="Mounted legacy FAT/VFS root on device")
+    parser.add_argument("--device-root", required=True,
+                        help="Explicit mounted legacy FAT/VFS root on device")
     parser.add_argument("archive", type=Path,
                         help="NEW ZIP output; refuses overwrite")
     args = parser.parse_args()
@@ -262,7 +283,8 @@ def main():
                              args.archive)
     print("READ-ONLY DEVICE EXPORT OK: %d entries, %d bytes, %s" %
           (len(manifest["entries"]), manifest["total_bytes"], args.archive))
-    print("This ZIP is NOT a flash image. Also retain a 16 MiB chip backup.")
+    print("Two read-only device passes agreed. This ZIP is NOT a flash image. "
+          "Also retain a 16 MiB chip backup.")
 
 if __name__ == "__main__":
     try:
