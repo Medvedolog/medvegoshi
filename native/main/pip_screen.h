@@ -3,9 +3,12 @@
 #include <stdbool.h>
 #include "lvgl.h"
 
-/* A native, ephemeral interactive preview using the original Pip-KeyPet
- * pet.c + face.c. This is NOT a complete or persistent Pip application.
- * Must be called from the single LVGL task, after lv_init().
+/* Pip native LVGL page using original MIT Pip-KeyPet pet.c, face.c,
+ * the 46 original mood profiles adapted to 220x176 RGB565, optional
+ * NVS persistence on the verified fresh-install partition map, and
+ * experimental (opt-in) ES8311 voice. The complete upstream app,
+ * hardware accelerometer reactions and GUI have NOT been ported.
+ * All public calls run on the sole LVGL owner task after lv_init().
  */
 bool medve_pip_screen_create(lv_obj_t *screen);
 void medve_pip_screen_open(void);
