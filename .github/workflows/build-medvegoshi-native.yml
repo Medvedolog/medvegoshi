@@ -81,6 +81,7 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           python3 native/tools/check_board_contract.py
+          python3 native/tools/check_storage_proposal.py
       - name: Build native ESP-IDF C application (not flashed)
         shell: bash
         run: |
