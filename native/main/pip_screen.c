@@ -36,6 +36,7 @@ static int64_t start_us;
 static int64_t start_epoch;
 static int64_t last_save_us;
 static int64_t dirty_since_us;
+static int64_t next_retry_us;
 static bool dirty;
 static bool save_available;
 static bool save_failed;
@@ -119,13 +120,15 @@ static void paint_face(int mood, float t)
  */
 static void save_checkpoint(int64_t now)
 {
-    if (!dirty || !save_available) return;
+    if (!dirty || !save_available || now < next_retry_us) return;
     if (medve_pip_nvs_save(&pet)) {
         dirty = false;
         save_failed = false;
         last_save_us = now;
+        next_retry_us = 0;
     } else {
         save_failed = true;
+        next_retry_us = now + INT64_C(10000000);
     }
 }
 
@@ -138,9 +141,9 @@ static void mark_changed(void)
 
 static void update_save_label(void)
 {
-    lv_label_set_text(save_label, !save_available ? "Без сохранений"
-        : save_failed ? "Ошибка сохранения" : dirty ? "Не сохранено"
-        : "Сохранено в NVS");
+    lv_label_set_text(save_label, !save_available ? "Пип C · без сохранений"
+        : save_failed ? "Пип C · ошибка NVS" : dirty ? "Пип C · не сохранено"
+        : "Пип C · сохранено");
 }
 
 static void timer_cb(lv_timer_t *timer)
@@ -259,7 +262,8 @@ bool medve_pip_screen_create(lv_obj_t *screen)
     last_save_us = start_us;
 
     lv_obj_t *title = lv_label_create(screen);
-    lv_label_set_text(title, "Пип C — демо");
+    save_label = title;
+    update_save_label();
     lv_obj_set_style_text_font(title, &medve_ru_font, 0);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 0);
 
@@ -273,13 +277,7 @@ bool medve_pip_screen_create(lv_obj_t *screen)
     mood_label = lv_label_create(screen);
     lv_obj_set_style_text_font(mood_label, &medve_ru_font, 0);
     lv_label_set_text(mood_label, "Пип наблюдает");
-    lv_obj_align(mood_label, LV_ALIGN_TOP_MID, 0, 198);
-
-    save_label = lv_label_create(screen);
-    lv_obj_set_style_text_font(save_label, &medve_ru_font, 0);
-    lv_obj_set_style_text_color(save_label, lv_color_hex(0x94a3b8), 0);
-    update_save_label();
-    lv_obj_align(save_label, LV_ALIGN_TOP_MID, 0, 216);
+    lv_obj_align(mood_label, LV_ALIGN_TOP_MID, 0, 204);
 
     button(screen, "Ласка", 7, 226, 72, 37, on_pet);
     button(screen, "Кормить", 84, 226, 72, 37, on_feed);
