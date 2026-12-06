@@ -14,6 +14,31 @@ permissions:
   contents: read
 
 jobs:
+  pip-host-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and exercise original Pip-KeyPet C without device
+        shell: bash
+        run: |
+          mkdir -p build/pip-host
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I zoo/upstream/pip/ui \
+            native/tests/test_pip_core.c \
+            zoo/upstream/pip/ui/pet.c \
+            zoo/upstream/pip/ui/face.c \
+            zoo/upstream/pip/ui/voice.c \
+            -lm -o build/pip-host/pip-regression
+          build/pip-host/pip-regression build/pip-host/pip-neutral.ppm
+          test -s build/pip-host/pip-neutral.ppm
+      - name: Upload offline native Pip render for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: medvegoshi-native-pip-host-regression
+          path: build/pip-host/pip-neutral.ppm
+          if-no-files-found: error
+          retention-days: 14
+
   native-build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
