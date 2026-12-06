@@ -155,7 +155,7 @@ jobs:
           idf.py build
           grep -q '^CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL=y$' sdkconfig
           test -s build/medvegoshi_native.bin
-      - name: Compile fresh 16MiB dual OTA and LittleFS profile (NEVER ARCHIVED OR FLASHED)
+      - name: Compile fresh dual OTA + NVS + explicit blank LittleFS UI (NEVER ARCHIVED)
         shell: bash
         run: |
           cd native
@@ -165,43 +165,13 @@ jobs:
           sed -i 's/^CONFIG_MEDVE_NATIVE_PIP_AUDIO=y$/# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set/' sdkconfig
           grep -q '^# CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM is not set$' sdkconfig
           sed -i 's/^# CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM is not set$/CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM=y/' sdkconfig
-          grep -q '^# CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING is not set
           idf.py reconfigure
-          idf.py build
-          grep -q '^CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM=y
-          grep -q '^# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set$' sdkconfig
-          python3 tools/verify_partition_binary.py build/partition_table/partition-table.bin --profile fresh
-          test "$(stat -c%s build/medvegoshi_native.bin)" -lt $((0x300000))
- sdkconfig
+          grep -q '^# CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING is not set$' sdkconfig
           sed -i 's/^# CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING is not set$/CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING=y/' sdkconfig
           idf.py reconfigure
           idf.py build
           grep -q '^CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM=y$' sdkconfig
-          grep -q '^# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set$' sdkconfig
-          python3 tools/verify_partition_binary.py build/partition_table/partition-table.bin --profile fresh
-          test "$(stat -c%s build/medvegoshi_native.bin)" -lt $((0x300000))
- sdkconfig
-          grep -q '^CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING=y
-          grep -q '^# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set$' sdkconfig
-          python3 tools/verify_partition_binary.py build/partition_table/partition-table.bin --profile fresh
-          test "$(stat -c%s build/medvegoshi_native.bin)" -lt $((0x300000))
- sdkconfig
-          sed -i 's/^# CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING is not set$/CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING=y/' sdkconfig
-          idf.py reconfigure
-          idf.py build
-          grep -q '^CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM=y$' sdkconfig
-          grep -q '^# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set$' sdkconfig
-          python3 tools/verify_partition_binary.py build/partition_table/partition-table.bin --profile fresh
-          test "$(stat -c%s build/medvegoshi_native.bin)" -lt $((0x300000))
- sdkconfig
-          grep -q '^# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set$' sdkconfig
-          python3 tools/verify_partition_binary.py build/partition_table/partition-table.bin --profile fresh
-          test "$(stat -c%s build/medvegoshi_native.bin)" -lt $((0x300000))
- sdkconfig
-          sed -i 's/^# CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING is not set$/CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING=y/' sdkconfig
-          idf.py reconfigure
-          idf.py build
-          grep -q '^CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM=y$' sdkconfig
+          grep -q '^CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING=y$' sdkconfig
           grep -q '^# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set$' sdkconfig
           python3 tools/verify_partition_binary.py build/partition_table/partition-table.bin --profile fresh
           test "$(stat -c%s build/medvegoshi_native.bin)" -lt $((0x300000))
