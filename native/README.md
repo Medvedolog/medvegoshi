@@ -124,3 +124,21 @@ requirements. A raw 16-MiB ESP32 dump **cannot** be passed to
 
 No application call path writes to legacy VFS, activates the proposed
 partition, imports files onto a device, or converts older pet-save formats.
+
+## N2h: read-only on-device MicroPython VFS export (host CLI + in-RAM agent)
+
+`tools/micropython_vfs_export.py` opens MicroPython raw REPL over serial
+(using optional `pyserial`), injects `tools/micropython_vfs_agent.py`
+**into RAM only**, and exports the selected mounted VFS path as bounded
+hex-encoded serial records with original-device SHA256 per file. The
+host validates each byte count and hash before passing its private staging
+directory to N2g's existing verified ZIP packer. It refuses to overwrite an
+archive. The board agent never writes to the filesystem, installs modules
+or modifies partition tables; only the running application is interrupted
+while raw REPL is active. The correct FAT mount path must be confirmed for
+the installed MicroPython firmware.
+
+See [N2H-SERIAL-VFS-EXPORT.md](docs/N2H-SERIAL-VFS-EXPORT.md) for the
+serial-port commands, prerequisites, host tests, and remaining hardware
+validation gates. This is NOT a raw-flash dumper, a standalone serial
+flasher, or a mechanism to restore onto an ESP32.
