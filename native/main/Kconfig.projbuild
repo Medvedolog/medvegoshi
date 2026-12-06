@@ -12,6 +12,7 @@ menu "MedveGoshi Native diagnostics"
 
     config MEDVE_NATIVE_PIP_AUDIO
         bool "Enable experimental Pip voice over ES8311 (hardware test only)"
+        depends on !MEDVE_NATIVE_AUDIO_SMOKE
         default n
         help
             This enables an ESP-IDF task with a bounded FreeRTOS queue
