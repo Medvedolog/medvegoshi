@@ -25,6 +25,7 @@
 #include "board_es3c28p.h"
 #include "audio_es8311.h"
 #include "native_ui.h"
+#include "pip_probe.h"
 #include "sdkconfig.h"
 
 static const char *TAG = "medve_native";
@@ -259,6 +260,7 @@ void app_main(void)
     ESP_ERROR_CHECK(gpio_set_direction(BOARD_AUDIO_PA, GPIO_MODE_OUTPUT));
     ESP_ERROR_CHECK(gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF));
 
+    medve_pip_probe();
     spi_device_handle_t spi = lcd_init();
     lcd_draw_diagnostic(spi);
 
