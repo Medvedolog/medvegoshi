@@ -6,6 +6,8 @@ from contextlib import redirect_stdout
 import hashlib
 import io
 import os
+import sys
+import types
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -133,6 +135,63 @@ with tempfile.TemporaryDirectory() as tmp:
                                               base / "bad-passes.zip", 1))
     finally:
         exporter.serial_records = original_serial_records
+
+
+    # Exercise raw REPL framing without an ESP32 or pyserial installation.
+    # This validates CTRL-A entry, EOF of stdout/stderr and CTRL-B cleanup,
+    # including a transfer failing before its final accounting record.
+    class FakeSerial:
+        devices = []
+        def __init__(self, port, baudrate, timeout, write_timeout):
+            self.buffer = bytearray()
+            self.writes = bytearray()
+            self.fail_stream = (port == "failure")
+            self.dispatched = False
+            FakeSerial.devices.append(self)
+        def __enter__(self): return self
+        def __exit__(self, *exc): return False
+        def write(self, data):
+            self.writes.extend(data)
+            if data.endswith(b"\\x01"):
+                self.buffer.extend(b"raw REPL; CTRL-B to exit\\r\\n>")
+            elif data == b"\\x04" and not self.dispatched:
+                self.dispatched = True
+                records = transcript if not self.fail_stream else transcript[:-1]
+                stream = b"".join(rec.encode("ascii") + b"\\r\\n"
+                                  for rec in records)
+                self.buffer.extend(b"OK" + stream + b"\\x04\\x04")
+            return len(data)
+        def read(self, size):
+            if not self.buffer: return b""
+            result = bytes(self.buffer[:size])
+            del self.buffer[:size]
+            return result
+        def flush(self): pass
+
+    original_serial_module = sys.modules.get("serial")
+    sys.modules["serial"] = types.SimpleNamespace(Serial=FakeSerial)
+    old_sleep = exporter.time.sleep
+    exporter.time.sleep = lambda seconds: None
+    try:
+        for port, expect_ok in (("normal", True), ("failure", False)):
+            stage = base / ("fake-serial-" + port)
+            stage.mkdir()
+            recv = Receiver(stage)
+            if expect_ok:
+                exporter.serial_records(port, 115200, "/vfs",
+                                        Path(agent.__file__), recv)
+                assert recv.finished
+            else:
+                reject(lambda: exporter.serial_records(
+                    port, 115200, "/vfs", Path(agent.__file__), recv))
+                assert not recv.finished
+            assert FakeSerial.devices[-1].writes.endswith(b"\\x03\\x02")
+    finally:
+        exporter.time.sleep = old_sleep
+        if original_serial_module is None:
+            sys.modules.pop("serial", None)
+        else:
+            sys.modules["serial"] = original_serial_module
 
     print("OK: agent/host Unicode, binary, zero-length, empty directory, "
           "interrupted and hostile serial frames")
