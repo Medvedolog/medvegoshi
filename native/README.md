@@ -78,3 +78,9 @@ The original `voice.c` is now wired to a **separate, bounded FreeRTOS audio-even
 This path is disabled by default via `CONFIG_MEDVE_NATIVE_PIP_AUDIO=n`, independently of the older one-shot `CONFIG_MEDVE_NATIVE_AUDIO_SMOKE`. Enable only on a dedicated test board after confirming GPIO1 amp inversion, speaker wiring and codec clocks. Normal CI outputs neither sound nor save data.
 
 **Engineering limitation:** this is a laboratory path, **not** the final persistent audio service. Codec construction/teardown happens for each request and lifecycle/ownership cleanup needs audit under repeated events before enabling audio for general users. There is no hardware-tested volume curve, mixer, latency measurement or codec-state recovery. The legacy VFS is never mounted or changed.
+
+## N2c: persistent ES8311 Pip voice session (experimental)
+
+`native/main/audio_pip_service.c` replaces **per-sound codec construction** with a single task-owned codec/I²S session. The queue stays bounded to four events; normal UI calls never block on I²S. Between utterances, the amplifier stays OFF (GPIO1 high) and I²S TX is disabled. Each utterance starts clocks, pre-rolls silent PCM with the PA disabled, gates PA on only during synthesis, then sends a silent tail and disables PA/clock. On write/clock failure the task stops and rejects further commands rather than repeatedly recreating objects.
+
+This path still requires physical tests for clicks, PA inversion, and clock stability; it is **off by default** (`CONFIG_MEDVE_NATIVE_PIP_AUDIO=n`). The boot-only error path deliberately fails closed with PA off; comprehensive codec object teardown and error recovery will be audited before a production release. The one-shot smoke test remains a separate lab-only diagnostic.
