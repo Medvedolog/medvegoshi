@@ -162,3 +162,30 @@ See [N2I-RESTORE-COMPATIBILITY.md](docs/N2I-RESTORE-COMPATIBILITY.md).
 Any hardware upload, new partition activation, filesystem reformat or
 legacy save conversion remains blocked until real ES3C28P testing,
 full-chip backup and explicit migration approval.
+
+## N2k: clean-install LittleFS + NVS, dual OTA (new hardware profile)
+
+The new `partition-proposals/native-16mb-fresh-ota-littlefs.csv` is a
+**clean-install** 16 MiB profile: 2 × 3 MiB OTA application slots and
+9.875 MiB `userdata` LittleFS, alongside NVS and OTA metadata.
+`tools/test_fresh_layout.py` validates the layout and rejects accidental
+mixing with the legacy VFS; `tools/verify_partition_binary.py --profile fresh`
+checks the actual compiled partition-table.bin. CI compiles this profile
+**after** publishing the legacy-safe diagnostic build, never publishing
+the experimental clean-install binary as flashable.
+
+The pinned `joltwallet/littlefs` component and `main/native_storage.c`
+implement an opt-in `CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM` startup
+mount at `/data`. The code fails closed if the actual partition table
+does not match the dual-OTA profile, never formats on failed mount,
+and continues in diagnostic UI with the storage unavailable. A brand-new
+blank LittleFS partition will therefore **not yet mount**: a separate,
+explicitly user-authorized provisioning action will be required for
+first-time formatting. `nvs` integration and persistence of native
+Pip/Zoo saves will follow; nothing writes to new or old filesystems yet.
+
+See [N2K-FRESH-STORAGE.md](docs/N2K-FRESH-STORAGE.md). No serial
+migration, shrinking legacy FAT, or proprietary block filesystem is
+required for **a genuinely fresh installation**. Existing users retain
+their old MicroPython data until they explicitly elect a destructive
+reinstall with suitable backup/recovery steps.
