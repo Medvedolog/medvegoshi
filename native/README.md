@@ -142,3 +142,5 @@ See [N2H-SERIAL-VFS-EXPORT.md](docs/N2H-SERIAL-VFS-EXPORT.md) for the
 serial-port commands, prerequisites, host tests, and remaining hardware
 validation gates. This is NOT a raw-flash dumper, a standalone serial
 flasher, or a mechanism to restore onto an ESP32.
+
+**N2h+ safety gate:** two independent serial VFS scans (path/type/size/SHA256) must agree before the verified ZIP is published. `--device-root` is mandatory; the exporter attempts raw REPL cleanup even when transfer fails. Hardware serial tests remain outstanding.
