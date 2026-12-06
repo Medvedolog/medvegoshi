@@ -10,6 +10,7 @@
 
 #include <math.h>
 #include <stdbool.h>
+#include "voice.h"
 #include <stdint.h>
 #include <string.h>
 
