@@ -25,6 +25,7 @@
 #include "board_es3c28p.h"
 #include "audio_es8311.h"
 #include "native_ui.h"
+#include "native_storage.h"
 #include "pip_probe.h"
 #include "sdkconfig.h"
 
@@ -260,6 +261,11 @@ void app_main(void)
     ESP_ERROR_CHECK(gpio_set_direction(BOARD_AUDIO_PA, GPIO_MODE_OUTPUT));
     ESP_ERROR_CHECK(gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF));
 
+#if CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM
+    if (!medve_storage_mount_fresh()) {
+        ESP_LOGW(TAG, "Fresh userdata unmounted; no auto-format, UI continues");
+    }
+#endif
     medve_pip_probe();
     spi_device_handle_t spi = lcd_init();
     lcd_draw_diagnostic(spi);
