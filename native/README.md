@@ -1,4 +1,4 @@
-# MedveGoshi Native — ESP-IDF N0/N1 audio prototype (ES3C28P)
+# MedveGoshi Native — ESP-IDF N1c LVGL prototype (ES3C28P)
 
 **EXPERIMENTAL / BUILD-ONLY / HARDWARE UNTESTED.** The current `main` and `feature/russian-game-ui` MicroPython projects are **unchanged**.
 
@@ -15,7 +15,7 @@ This folder is the first *real C firmware source* for the gradual, unified nativ
 
 **New N1 experimental source:** `main/audio_es8311.c` provides optional 16-kHz 16-bit stereo I²S DMA, ES8311 setup via pinned `esp_codec_dev` 1.6.2, MCLK GPIO4 at 256fs, active-low GPIO1 PA control, and one 880-Hz/800-ms sine diagnostic. Build option `CONFIG_MEDVE_NATIVE_AUDIO_SMOKE` is **OFF by default**, so the archived CI firmware remains silent. Neither audio playback nor codec register programming has been physically validated. No production mixer, voice playback or audio-recording API is available yet.
 
-**Not implemented**: microphone, Russian LVGL HOME, Zoo, Pip, CatWalk, save migration, Wi-Fi, OTA. Those are N1–N6 tasks, not hidden capabilities in this prototype.
+**N1c native UI:** LVGL 9.3.0 scrollable Russian HOME (7 items) plus working diagnostics/back navigation; unported Zoo/Pip/CatWalk/other items are disabled on purpose. The UI uses a generated OFL raster Cyrillic font from the existing MedveGoshi assets, RGB565 16-row DMA partial redraws, and FT6336 touch. All UI hardware operation still awaits a physical test.\n\n**Not implemented**: microphone, working Zoo/Pip/CatWalk, save migration, Wi-Fi, OTA. Those are N1–N6 tasks, not hidden capabilities in this prototype.
 
 ## Build locally (not flash)
 
@@ -51,7 +51,8 @@ Current MedveGoshi audio analysis: [ES8311 audit](../docs/ES3C28P-ES8311-XIAOZHI
 
 1. **N1a:** run this screen/touch/read-only ES8311 baseline on real ES3C28P and log results. Confirm panel orientation/color and touch mirror.
 2. **N1b:** source for native ES8311/ESP-IDF I2S TX, MCLK4, DMA and amplifier sequencing + opt-in 880 Hz sine is present. Verify it on hardware; then add a stable mixer and native Pip voice, listen under graphics load. No guesswork about clock regs.
-3. **N1c:** LVGL 9 with legible Russian font and HOME, audio diagnostics, no visual overlap at 240×320.
+3. **N1c:** LVGL 9 Russian HOME and diagnostic navigation implemented; physical screen orientation/touch calibration and overlap tests outstanding.
 4. **N2–N6:** original Pip C/LVGL, native Zoo engine+14 pets, lawful CatWalk integration, optional local voice AI and final migration with rollback.
 
 Upstream Pip and CatWalk are not bundled in this N0 binary; CatWalk's PolyForm Noncommercial license needs a separate distribution decision.
+\nThe generated `native/main/medve_ru_font.c` is a host build artifact: `python3 native/tools/gen_lvgl_font.py` must be run before `idf.py build`. It contains no font file, only derived raster glyphs under the SIL OFL 1.1 terms.\n
