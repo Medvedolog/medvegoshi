@@ -74,3 +74,25 @@ a migration tool and device-specific validation.
 > A successful simulation does not establish hardware power-loss
 > resilience. Flash encryption/secure boot settings, erase granularity,
 > startup state and alignment must be assessed separately.
+
+## Read-only preflight of a complete backup (new tool)
+
+After obtaining a **verified full 16 MiB image** through a hardware
+connection, run:
+
+```bash
+python3 native/tools/audit_legacy_flash.py backup-16mb.bin
+```
+
+The program reads but never writes to the input file. It refuses any dump
+with a size other than **16,777,216 bytes**, prints the whole-image SHA256,
+and counts non-erased bytes separately for each 4-KiB sector of the proposed
+128-KiB native partition range (`0xFE0000..0xFFFFFF`). A non-erased tail
+means the proposed region contains data. An erased tail **does not**
+establish that a FAT/VFS volume can be resized, that files are backed up,
+or that its metadata is consistent. The report therefore always contains
+`"migration_approved": false`.
+
+The migration gate requires a separate complete, independently verified
+file-level export/import. No automated conversion, repartitioning or
+physical write command is provided in N2f.
