@@ -8,6 +8,8 @@
 #include "native_storage.h"
 #include "sdkconfig.h"
 #include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
 
 #if CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM
 #include "esp_log.h"
