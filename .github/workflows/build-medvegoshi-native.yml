@@ -29,12 +29,14 @@ jobs:
       - name: Build native ESP-IDF C application (not flashed)
         shell: bash
         run: |
+          python3 native/tools/gen_lvgl_font.py
           cd native
           . /opt/esp/idf/export.sh
           idf.py set-target esp32s3
           idf.py build
           test -s build/medvegoshi_native.bin
           test -s build/medvegoshi_native.map
+          test -s main/medve_ru_font.c
           test "$(stat -c%s build/medvegoshi_native.bin)" -lt $((0x1F0000))
       - name: Verify default boot leaves audio smoke disabled
         shell: bash
@@ -50,7 +52,7 @@ jobs:
       - name: Archive N0-N1 firmware and map (UNTESTED, NOT INSTALLABLE)
         uses: actions/upload-artifact@v4
         with:
-          name: medvegoshi-native-es3c28p-N1-UNTESTED
+          name: medvegoshi-native-es3c28p-N1c-LVGL-UNTESTED
           path: |
             native/build/medvegoshi_native.bin
             native/build/medvegoshi_native.map
