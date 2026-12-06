@@ -172,8 +172,7 @@ def serial_records(port, baud, root, agent_path, receiver):
         raise ValueError("agent exceeds RAM-only input limit")
     command = ("ROOT = " + repr(root) + "\n" + source + "\n").encode("utf-8")
     # Sender never creates a file on the MicroPython device.
-    with serial.Serial(port, baudrate=baud, timeout=20, write_timeout=20,
-) as s:
+    with serial.Serial(port, baudrate=baud, timeout=20, write_timeout=20) as s:
         s.write(b"\x03\x03\x01")  # interrupt program; enter raw REPL
         prompt = _read_until(s, b">", 4096)
         if b"raw REPL" not in prompt:
@@ -195,12 +194,12 @@ def serial_records(port, baud, root, agent_path, receiver):
                 byte = s.read(1)
                 if not byte:
                     raise TimeoutError("serial output timed out")
-                if byte == b"\\x04":
+                if byte == b"\x04":
                     if raw:
                         receiver.feed(bytes(raw))
                         raw.clear()
                     break
-                if byte == b"\\n":
+                if byte == b"\n":
                     receiver.feed(bytes(raw))
                     raw.clear()
                 else:
@@ -209,15 +208,15 @@ def serial_records(port, baud, root, agent_path, receiver):
                         raise ValueError("device sent an overlong record")
             # MicroPython returns stderr bytes after stdout EOF, then
             # second EOF. Any stderr means the transfer failed.
-            stderr = _read_until(s, b"\\x04", 2048)
-            if stderr != b"\\x04":
+            stderr = _read_until(s, b"\x04", 2048)
+            if stderr != b"\x04":
                 raise RuntimeError("device reported an exception: " +
                                    repr(stderr[:400]))
             receiver.close()
         finally:
             # Always leave raw REPL when a transfer fails; no reset or
             # flash write is ever requested by the exporter.
-            s.write(b"\\x02")  # CTRL-B -> friendly REPL
+            s.write(b"\x02")  # CTRL-B -> friendly REPL
 
 def export_device(port, baud, device_root, archive):
     if archive.exists() or archive.is_symlink():
