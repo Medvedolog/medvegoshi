@@ -15,7 +15,7 @@ This folder is the first *real C firmware source* for the gradual, unified nativ
 
 **New N1 experimental source:** `main/audio_es8311.c` provides optional 16-kHz 16-bit stereo I²S DMA, ES8311 setup via pinned `esp_codec_dev` 1.6.2, MCLK GPIO4 at 256fs, active-low GPIO1 PA control, and one 880-Hz/800-ms sine diagnostic. Build option `CONFIG_MEDVE_NATIVE_AUDIO_SMOKE` is **OFF by default**, so the archived CI firmware remains silent. Neither audio playback nor codec register programming has been physically validated. No production mixer, voice playback or audio-recording API is available yet.
 
-**N1c native UI:** LVGL 9.3.0 scrollable Russian HOME (7 items) plus working diagnostics/back navigation; unported Zoo/Pip/CatWalk/other items are disabled on purpose. The UI uses a generated OFL raster Cyrillic font from the existing MedveGoshi assets, RGB565 16-row DMA partial redraws, and FT6336 touch. All UI hardware operation still awaits a physical test.\n\n**N2 foundation:** `components/pip_core/` compiles the vendored, upstream MIT Pip-KeyPet `pet.c`, `face.c` and `voice.c` directly into ESP-IDF with no MicroPython glue. `main/pip_probe.c` confirms the native symbols and logs a disposable non-persisted pet state. **N2a interactive preview:** the original `face_draw()` now paints both eyes to a 220×176 RGB565 LVGL canvas in PSRAM, with live eye movement and genuine `pet_event(PET_STROKE/PET_FEED)` integration. HOME enables `Пип C-ядро` only if canvas allocation succeeds, and the preview offers `Погладить`, `Кормить`, `Назад`. The prototype still has no save writes, no original full Pip GUI/mood choreography, no audio output and no RTC synchronization; the on-screen title explicitly says `демо`. The simulated clock is monotonic relative to boot and used only for temporary state.\n\n**Not implemented**: microphone, complete Pip app, working Zoo/CatWalk, save migration, Wi-Fi, OTA. Those are N1–N6 tasks, not hidden capabilities in this prototype.
+**N1c native UI:** LVGL 9.3.0 scrollable Russian HOME (7 items) plus working diagnostics/back navigation; unported Zoo/Pip/CatWalk/other items are disabled on purpose. The UI uses a generated OFL raster Cyrillic font from the existing MedveGoshi assets, RGB565 16-row DMA partial redraws, and FT6336 touch. All UI hardware operation still awaits a physical test.\n\n**N2 foundation:** `components/pip_core/` compiles the vendored, upstream MIT Pip-KeyPet `pet.c`, `face.c` and `voice.c` directly into ESP-IDF with no MicroPython glue. `main/pip_probe.c` confirms the native symbols and logs a disposable non-persisted pet state. **N2a interactive preview:** the original `face_draw()` now paints both eyes to a 220×176 RGB565 LVGL canvas in PSRAM, with live eye movement and genuine `pet_event(PET_STROKE/PET_FEED)` integration. HOME enables `Пип C-ядро` only if canvas allocation succeeds, and the preview offers `Ласка`, `Кормить`, `Играть`, `Назад`; tapping the eyes triggers a surprised reaction and blinking is generated periodically. The prototype still has no save writes, no original full Pip GUI/mood choreography, no audio output and no RTC synchronization; the on-screen title explicitly says `демо`. The simulated clock is monotonic relative to boot and used only for temporary state. Events affect genuine `pet_t` C state; no save-write interface is activated.\n\n**Not implemented**: microphone, complete Pip app, working Zoo/CatWalk, save migration, Wi-Fi, OTA. Those are N1–N6 tasks, not hidden capabilities in this prototype.
 
 ## Build locally (not flash)
 
@@ -56,3 +56,17 @@ Current MedveGoshi audio analysis: [ES8311 audit](../docs/ES3C28P-ES8311-XIAOZHI
 
 Upstream Pip and CatWalk are not bundled in this N0 binary; CatWalk's PolyForm Noncommercial license needs a separate distribution decision.
 \nThe generated `native/main/medve_ru_font.c` is a host build artifact: `python3 native/tools/gen_lvgl_font.py` must be run before `idf.py build`. It contains no font file, only derived raster glyphs under the SIL OFL 1.1 terms.\n
+## Host-only Pip regression (no hardware)
+
+The native CI includes a second `pip-host-tests` job. It compiles the vendored original `pet.c`, `face.c`, `voice.c` using ordinary Linux C and verifies pet updates, 220×176 RGB565 output and non-silent generated voice samples; an offline PPM render is archived for visual review. To run locally:
+
+```bash
+mkdir -p build/pip-host
+cc -std=c11 -O2 -Wall -Wextra -Werror -I zoo/upstream/pip/ui \\
+  native/tests/test_pip_core.c \\
+  zoo/upstream/pip/ui/pet.c zoo/upstream/pip/ui/face.c \\
+  zoo/upstream/pip/ui/voice.c -lm -o build/pip-host/pip-regression
+build/pip-host/pip-regression build/pip-host/pip-neutral.ppm
+```
+
+This test is not a substitute for testing the ILI9341, FT6336, OPI PSRAM or ES8311. The generated PPM is a host artifact, **not** a screenshot of the running ESP32 firmware.
