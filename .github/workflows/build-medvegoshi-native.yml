@@ -31,6 +31,15 @@ jobs:
             -lm -o build/pip-host/pip-regression
           build/pip-host/pip-regression build/pip-host/pip-neutral.ppm
           test -s build/pip-host/pip-neutral.ppm
+      - name: Exercise portable Pip snapshot codec, corruption and torn writes
+        shell: bash
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I zoo/upstream/pip/ui \
+            -I native/components/pip_core \
+            native/tests/test_pip_save.c \
+            native/components/pip_core/pip_save.c \
+            zoo/upstream/pip/ui/pet.c -lm -o build/pip-host/pip-save-test
+          build/pip-host/pip-save-test
       - name: Upload offline native Pip render for inspection
         uses: actions/upload-artifact@v4
         with:
