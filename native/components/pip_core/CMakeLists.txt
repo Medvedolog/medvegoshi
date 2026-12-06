@@ -6,6 +6,7 @@ idf_component_register(
     SRCS "${PIP_SRC}/pet.c"
          "${PIP_SRC}/face.c"
          "${PIP_SRC}/voice.c"
+         "pip_mood_native.c"
          "pip_save.c"
          "pip_slots.c"
          "pip_store.c"
