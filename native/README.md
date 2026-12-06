@@ -70,3 +70,11 @@ build/pip-host/pip-regression build/pip-host/pip-neutral.ppm
 ```
 
 This test is not a substitute for testing the ILI9341, FT6336, OPI PSRAM or ES8311. The generated PPM is a host artifact, **not** a screenshot of the running ESP32 firmware.
+
+## Experimental Pip speaker path (N2b prototype)
+
+The original `voice.c` is now wired to a **separate, bounded FreeRTOS audio-event queue**. The Pip screen issues nonblocking sound requests for touch (poke), affection, feeding, and play. A dedicated task synthesizes 16 kHz PCM and sends stereo samples through the ES8311 + I2S TX/DMA prototype. The UI/animation task does **not** call `voice_render()` or write to I2S.
+
+This path is disabled by default via `CONFIG_MEDVE_NATIVE_PIP_AUDIO=n`, independently of the older one-shot `CONFIG_MEDVE_NATIVE_AUDIO_SMOKE`. Enable only on a dedicated test board after confirming GPIO1 amp inversion, speaker wiring and codec clocks. Normal CI outputs neither sound nor save data.
+
+**Engineering limitation:** this is a laboratory path, **not** the final persistent audio service. Codec construction/teardown happens for each request and lifecycle/ownership cleanup needs audit under repeated events before enabling audio for general users. There is no hardware-tested volume curve, mixer, latency measurement or codec-state recovery. The legacy VFS is never mounted or changed.
