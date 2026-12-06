@@ -2,8 +2,8 @@
  * MedveGoshi Native N2a: first real Pip face and pet-state screen.
  *
  * Uses unmodified MIT-licensed upstream Pip-KeyPet face.c and pet.c.
- * Original ESP-IDF LVGL UI has NOT been ported in full, and current state
- * is ephemeral (no save files, no audio output). This is a face/demo app.
+ * Original ESP-IDF LVGL UI has NOT been ported in full. This preview
+ * persists state via NVS on the fresh layout and queues ES8311 audio.
  * A single LVGL task owns both face buffer and display flush.
  */
 #include "pip_screen.h"
@@ -156,9 +156,9 @@ static void paint_face(int mood, float t)
 /* Coalesce rapid interactions into a checkpoint and flush when leaving.
  * A power interruption may lose up to 15 seconds of recent edits.
  */
-static void save_checkpoint(int64_t now)
+static void save_checkpoint(int64_t now, bool force)
 {
-    if (!dirty || !save_available || now < next_retry_us) return;
+    if (!dirty || !save_available || (!force && now < next_retry_us)) return;
     if (medve_pip_nvs_save(&pet)) {
         dirty = false;
         save_failed = false;
@@ -200,7 +200,7 @@ static void timer_cb(lv_timer_t *timer)
     if (save_available && save_committed && !dirty &&
         now - last_save_us >= INT64_C(300000000)) mark_changed();
     if (dirty && now - dirty_since_us >= INT64_C(15000000))
-        save_checkpoint(now);
+        save_checkpoint(now, false);
     update_save_label();
     int mood = pet_mood(&pet, 0);
     if (reaction >= 0 && now < reaction_until_us) mood = reaction;
@@ -269,7 +269,9 @@ static void back_cb(lv_event_t *event)
     /* app router explicitly returns HOME in native_ui.c */
     (void)event;
     extern void medve_ui_home(void);
-    save_checkpoint(esp_timer_get_time());
+    /* Exit should not be blocked by the periodic retry throttle.
+     * A failed commit leaves the in-memory state dirty for a later retry. */
+    save_checkpoint(esp_timer_get_time(), true);
     update_save_label();
     medve_ui_home();
 }
@@ -294,6 +296,10 @@ bool medve_pip_screen_create(lv_obj_t *screen)
     if (save_available && medve_pip_nvs_load(&pet)) {
         save_committed = true;
         ESP_LOGI(TAG, "Pip restored from CRC-validated NVS record");
+    } else if (save_available) {
+        /* Persist a newly initialized pet even without the first tap.
+         * Do not create a record if the storage profile is unavailable. */
+        mark_changed();
     }
     if (!save_available) ESP_LOGW(TAG, "Pip running without persistent saves");
     /* Existing prototype has no trusted RTC. Advance from last saved
