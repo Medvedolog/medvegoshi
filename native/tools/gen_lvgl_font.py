@@ -37,7 +37,7 @@ def main():
             alpha = (hi >> 1) & 3
             run = (lo & 15) + 1
             for xx in range(x, x + run):
-                coords[(xx, y)] = alpha
+                # Crisp binary pixels: no fuzzy half-covered Cyrillic.\n                coords[(xx, y)] = 3 if alpha >= 2 else 0
             at += 2
         if coords:
             min_x = min(x for x, _ in coords)
