@@ -59,8 +59,45 @@ static const char *mood_ru(int mood)
     }
 }
 
+/* Smooth shared gaze and a short close/open blink; render-only, no NVS writes.
+ * This is a native UI transition layer, not the full upstream emotion engine.
+ */
+static float pip_smoothstep(float x)
+{
+    if (x < 0.0f) x = 0.0f;
+    if (x > 1.0f) x = 1.0f;
+    return x * x * (3.0f - 2.0f * x);
+}
+
+static void pip_face_motion(float t, float *look_x, float *look_y,
+                            float *blink)
+{
+    const float period = 3.2f;
+    const float phase = t / period;
+    const float step = floorf(phase);
+    const float blend = pip_smoothstep(phase - step);
+    const float x0 = 0.25f * sinf(step * 2.17f + 0.4f);
+    const float x1 = 0.25f * sinf((step + 1.0f) * 2.17f + 0.4f);
+    const float y0 = 0.16f * sinf(step * 1.43f + 1.1f);
+    const float y1 = 0.16f * sinf((step + 1.0f) * 1.43f + 1.1f);
+    *look_x = x0 + (x1 - x0) * blend;
+    *look_y = y0 + (y1 - y0) * blend;
+
+    const float blink_phase = fmodf(t, 5.2f);
+    const float blink_duration = 0.32f;
+    if (blink_phase < blink_duration) {
+        const float half = blink_duration * 0.5f;
+        const float distance = fabsf(blink_phase - half) / half;
+        *blink = 0.94f * pip_smoothstep(1.0f - distance);
+    } else {
+        *blink = 0.0f;
+    }
+}
+
 static void paint_face(int mood, float t)
 {
+    float look_x, look_y, blink;
+    pip_face_motion(t, &look_x, &look_y, &blink);
     memset(pixels, 0, FACE_W * FACE_H * sizeof(*pixels));
     face.drawn[0].x2 = -1;
     face.drawn[1].x2 = -1;
@@ -87,11 +124,10 @@ static void paint_face(int mood, float t)
         eye->pw = 0.35f;
         eye->ph = 0.37f;
         eye->glint = 1.0f;
-        eye->look_x = 0.15f * sinf(t * 0.7f);
-        eye->look_y = 0.10f * sinf(t * 0.47f);
+        eye->look_x = look_x;
+        eye->look_y = look_y;
         eye->wob_t = t + i * 0.3f;
-        /* Deliberate blink every ~5s, without eye-shape reuse artifacts. */
-        if (fmodf(t, 5.2f) < 0.12f) eye->lid = 0.94f;
+        /* Mood-specific lids are applied below; the blink overlays them. */
         if (mood == PIP_LOVE) {
             eye->heart = 0.9f;
             eye->smile = 0.4f;
@@ -110,6 +146,7 @@ static void paint_face(int mood, float t)
             eye->lid = 0.24f;
             eye->wet = 0.4f;
         }
+        if (blink > eye->lid) eye->lid = blink;
     }
 
     (void)face_draw(&face, pixels, FACE_W, FACE_H);
