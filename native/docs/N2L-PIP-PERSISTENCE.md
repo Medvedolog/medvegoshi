@@ -22,9 +22,15 @@ without saving if storage cannot be initialized; this state must be
 shown more explicitly in a future UI revision.
 
 Pip load happens once when the LVGL preview is created. On CRC/version
-failure, it starts with the existing disposable seed state. User feed,
-play, stroke and poke actions attempt a save, and periodic state changes
-are checkpointed at most once per 300 seconds. Writes use NVS
+failure, it starts with the existing disposable seed state. User feed, play, stroke and poke actions mark state dirty, and the UI
+coalesces repeated events before writing an NVS checkpoint (15 seconds from
+the first dirty event). Returning HOME attempts a checkpoint immediately.
+While the Pip screen is open, simulated time is checkpointed about every
+300 seconds. A failed NVS write remains visibly marked in the screen title
+and retry attempts are throttled to no more than once per 10 seconds.
+On the legacy profile the title reports that saves are unavailable and
+no write is attempted. Sudden power loss can discard the most recent
+uncommitted interactions; this is a deliberate write-endurance tradeoff. Writes use NVS
 `nvs_set_blob` + `nvs_commit`. A failure logs an error and does not
 rewrite or reformat storage. No trusted RTC exists yet: after boot, the
 pet simulation resumes from the saved `pet.last` timestamp, without
@@ -72,3 +78,13 @@ The old 256-byte dual-sector store, the experimental `native_store`
 adapter, and N2g/N2i serial backup/migration tooling are **not**
 connected to this native application path and should be treated as
 historical experimental code, not prerequisites for gameplay.
+
+## N2m — Pip checkpoint UX (source integrated, hardware untested)
+
+The native Pip preview now distinguishes unavailable persistence, pending
+changes, successful NVS commits, and failed commits in its existing title
+without adding overlapping widgets to the 240x320 layout. The application
+still uses the upstream `face.c` and `pet.c`, but its emotion choreography
+is a MedveGoshi subset, not yet the full upstream Pip GUI. These changes
+are source-level integration only until the fresh-layout CI and actual
+ES3C28P hardware tests have passed.
