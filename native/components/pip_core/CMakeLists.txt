@@ -7,5 +7,6 @@ idf_component_register(
          "${PIP_SRC}/face.c"
          "${PIP_SRC}/voice.c"
          "pip_save.c"
+         "pip_slots.c"
     INCLUDE_DIRS "${PIP_SRC}" "."
 )
