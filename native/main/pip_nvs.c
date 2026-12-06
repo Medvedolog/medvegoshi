@@ -35,18 +35,30 @@ static bool setup(void)
 
 bool medve_pip_nvs_available(void) { return setup(); }
 
-bool medve_pip_nvs_load(pet_t *state)
+medve_pip_save_status_t medve_pip_nvs_load_status(pet_t *state)
 {
-    if (!state || !setup()) return false;
+    if (!state || !setup()) return MEDVE_PIP_SAVE_UNAVAILABLE;
     nvs_handle_t handle;
-    if (nvs_open("medve_pip", NVS_READONLY, &handle) != ESP_OK) return false;
+    esp_err_t err = nvs_open("medve_pip", NVS_READONLY, &handle);
+    if (err == ESP_ERR_NVS_NOT_FOUND) return MEDVE_PIP_SAVE_EMPTY;
+    if (err != ESP_OK) return MEDVE_PIP_SAVE_UNAVAILABLE;
+
     uint8_t bytes[PIP_SAVE_MAX_BYTES];
     size_t size = sizeof(bytes);
-    esp_err_t err = nvs_get_blob(handle, "state_v1", bytes, &size);
+    err = nvs_get_blob(handle, "state_v1", bytes, &size);
     nvs_close(handle);
-    if (err != ESP_OK || size == 0 || size > sizeof(bytes)) return false;
-    /* Transactional: on failed CRC or schema, caller's state is intact. */
-    return pip_save_decode(bytes, size, state);
+    if (err == ESP_ERR_NVS_NOT_FOUND) return MEDVE_PIP_SAVE_EMPTY;
+    /* An invalid blob, size mismatch, storage read error or unsupported
+       version is NOT an empty save. Preserve existing flash for recovery. */
+    if (err != ESP_OK || size == 0 || size > sizeof(bytes))
+        return MEDVE_PIP_SAVE_INVALID;
+    if (!pip_save_decode(bytes, size, state)) return MEDVE_PIP_SAVE_INVALID;
+    return MEDVE_PIP_SAVE_VALID;
+}
+
+bool medve_pip_nvs_load(pet_t *state)
+{
+    return medve_pip_nvs_load_status(state) == MEDVE_PIP_SAVE_VALID;
 }
 
 bool medve_pip_nvs_save(const pet_t *state)
@@ -68,6 +80,8 @@ bool medve_pip_nvs_save(const pet_t *state)
 }
 #else
 bool medve_pip_nvs_available(void) { return false; }
+medve_pip_save_status_t medve_pip_nvs_load_status(pet_t *state)
+{ (void)state; return MEDVE_PIP_SAVE_UNAVAILABLE; }
 bool medve_pip_nvs_load(pet_t *state) { (void)state; return false; }
 bool medve_pip_nvs_save(const pet_t *state) { (void)state; return false; }
 #endif
