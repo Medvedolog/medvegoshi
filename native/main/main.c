@@ -23,6 +23,8 @@
 #include "freertos/task.h"
 
 #include "board_es3c28p.h"
+#include "audio_es8311.h"
+#include "sdkconfig.h"
 
 static const char *TAG = "medve_native";
 enum { BAND_ROWS = 40, TOUCH_POLL_MS = 100, I2C_TIMEOUT_MS = 100 };
@@ -261,6 +263,13 @@ void app_main(void)
 
     i2c_master_bus_handle_t bus = board_i2c_init();
     codec_probe_read_only(bus);
+#if CONFIG_MEDVE_NATIVE_AUDIO_SMOKE
+    ESP_LOGW(TAG, "EXPERIMENTAL ES8311 speaker sine enabled by Kconfig");
+    esp_err_t audio_err = medve_es8311_play_smoke(bus);
+    ESP_LOGI(TAG, "Audio smoke result: %s", esp_err_to_name(audio_err));
+#else
+    ESP_LOGI(TAG, "ES8311 audio smoke disabled by default; PA stays off");
+#endif
     i2c_master_dev_handle_t touch = touch_init(bus);
 
     if (touch) {
