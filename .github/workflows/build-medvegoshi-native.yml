@@ -1,4 +1,4 @@
-name: MedveGoshi Native ESP-IDF N0-N1 ES3C28P
+name: MedveGoshi Native ESP-IDF N2f ES3C28P
 on:
   workflow_dispatch:
   push:
@@ -19,6 +19,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Mutation-test protected partition contract
+        shell: bash
+        run: |
+          python3 native/tools/check_board_contract.py
+          python3 native/tools/check_storage_proposal.py
+          python3 native/tools/test_partition_guard.py
       - name: Compile and exercise original Pip-KeyPet C without device
         shell: bash
         run: |
@@ -93,6 +99,105 @@ jobs:
           test -s build/medvegoshi_native.bin
           test -s build/medvegoshi_native.map
           test -s main/medve_ru_font.c
+          python3 tools/verify_partition_binary.py build/partition_table/partition-table.bin
+          grep -q '^# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set
+          test "$(stat -c%s build/medvegoshi_native.bin)" -lt $((0x1F0000))
+      - name: Verify default boot leaves audio smoke disabled
+        shell: bash
+        run: |
+          grep -q 'CONFIG_MEDVE_NATIVE_AUDIO_SMOKE is not set' native/sdkconfig
+      - name: Checksums and size report
+        shell: bash
+        run: |
+          cd native/build
+          sha256sum medvegoshi_native.bin bootloader/bootloader.bin partition_table/partition-table.bin > SHA256SUMS
+          cat SHA256SUMS
+          stat -c '%n %s bytes' medvegoshi_native.bin
+      - name: Archive N0-N1 firmware and map (UNTESTED, NOT INSTALLABLE)
+        uses: actions/upload-artifact@v4
+        with:
+          name: medvegoshi-native-es3c28p-N1c-LVGL-UNTESTED
+          path: |
+            native/build/medvegoshi_native.bin
+            native/build/medvegoshi_native.map
+            native/build/bootloader/bootloader.bin
+            native/build/partition_table/partition-table.bin
+            native/build/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+      - name: Compile experimental Pip voice feature (CI only, never archive)
+        shell: bash
+        run: |
+          cd native
+          . /opt/esp/idf/export.sh
+          grep -q '^# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set$' sdkconfig
+          sed -i 's/^# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set$/CONFIG_MEDVE_NATIVE_PIP_AUDIO=y/' sdkconfig
+          idf.py reconfigure
+          idf.py build
+          grep -q '^CONFIG_MEDVE_NATIVE_PIP_AUDIO=y$' sdkconfig
+          test -s build/medvegoshi_native.bin
+      - name: Compile experimental flash adapter with strict partition gate (no flashing)
+        shell: bash
+        run: |
+          cd native
+          . /opt/esp/idf/export.sh
+          grep -q '^# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set$' sdkconfig
+          sed -i 's/^# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set$/CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL=y/' sdkconfig
+          idf.py reconfigure
+          idf.py build
+          grep -q '^CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL=y$' sdkconfig
+          test -s build/medvegoshi_native.bin
+
+ sdkconfig
+          grep -q '^# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set
+          test "$(stat -c%s build/medvegoshi_native.bin)" -lt $((0x1F0000))
+      - name: Verify default boot leaves audio smoke disabled
+        shell: bash
+        run: |
+          grep -q 'CONFIG_MEDVE_NATIVE_AUDIO_SMOKE is not set' native/sdkconfig
+      - name: Checksums and size report
+        shell: bash
+        run: |
+          cd native/build
+          sha256sum medvegoshi_native.bin bootloader/bootloader.bin partition_table/partition-table.bin > SHA256SUMS
+          cat SHA256SUMS
+          stat -c '%n %s bytes' medvegoshi_native.bin
+      - name: Archive N0-N1 firmware and map (UNTESTED, NOT INSTALLABLE)
+        uses: actions/upload-artifact@v4
+        with:
+          name: medvegoshi-native-es3c28p-N1c-LVGL-UNTESTED
+          path: |
+            native/build/medvegoshi_native.bin
+            native/build/medvegoshi_native.map
+            native/build/bootloader/bootloader.bin
+            native/build/partition_table/partition-table.bin
+            native/build/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+      - name: Compile experimental Pip voice feature (CI only, never archive)
+        shell: bash
+        run: |
+          cd native
+          . /opt/esp/idf/export.sh
+          grep -q '^# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set$' sdkconfig
+          sed -i 's/^# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set$/CONFIG_MEDVE_NATIVE_PIP_AUDIO=y/' sdkconfig
+          idf.py reconfigure
+          idf.py build
+          grep -q '^CONFIG_MEDVE_NATIVE_PIP_AUDIO=y$' sdkconfig
+          test -s build/medvegoshi_native.bin
+      - name: Compile experimental flash adapter with strict partition gate (no flashing)
+        shell: bash
+        run: |
+          cd native
+          . /opt/esp/idf/export.sh
+          grep -q '^# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set$' sdkconfig
+          sed -i 's/^# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set$/CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL=y/' sdkconfig
+          idf.py reconfigure
+          idf.py build
+          grep -q '^CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL=y$' sdkconfig
+          test -s build/medvegoshi_native.bin
+
+ sdkconfig
           test "$(stat -c%s build/medvegoshi_native.bin)" -lt $((0x1F0000))
       - name: Verify default boot leaves audio smoke disabled
         shell: bash
