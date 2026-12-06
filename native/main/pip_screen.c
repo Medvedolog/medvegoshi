@@ -35,6 +35,11 @@ static uint16_t *pixels;
 static int64_t start_us;
 static int64_t start_epoch;
 static int64_t last_save_us;
+static int64_t dirty_since_us;
+static bool dirty;
+static bool save_available;
+static bool save_failed;
+static lv_obj_t *save_label;
 static bool initialized;
 static int reaction = -1;
 static int64_t reaction_until_us;
@@ -109,6 +114,35 @@ static void paint_face(int mood, float t)
     lv_obj_invalidate(canvas);
 }
 
+/* Coalesce rapid interactions into a checkpoint and flush when leaving.
+ * A power interruption may lose up to 15 seconds of recent edits.
+ */
+static void save_checkpoint(int64_t now)
+{
+    if (!dirty || !save_available) return;
+    if (medve_pip_nvs_save(&pet)) {
+        dirty = false;
+        save_failed = false;
+        last_save_us = now;
+    } else {
+        save_failed = true;
+    }
+}
+
+static void mark_changed(void)
+{
+    const int64_t now = esp_timer_get_time();
+    if (!dirty) dirty_since_us = now;
+    dirty = true;
+}
+
+static void update_save_label(void)
+{
+    lv_label_set_text(save_label, !save_available ? "Без сохранений"
+        : save_failed ? "Ошибка сохранения" : dirty ? "Не сохранено"
+        : "Сохранено в NVS");
+}
+
 static void timer_cb(lv_timer_t *timer)
 {
     (void)timer;
@@ -120,10 +154,12 @@ static void timer_cb(lv_timer_t *timer)
     if (sim_now > pet.last) {
         pet_update(&pet, sim_now, 0);
     }
-    /* Background changes are checkpointed at most once per 5 min. */
-    if (now - last_save_us >= INT64_C(300000000)) {
-        if (medve_pip_nvs_save(&pet)) last_save_us = now;
-    }
+    /* Persist simulated time at most once per 5 minutes. */
+    if (save_available && !dirty &&
+        now - last_save_us >= INT64_C(300000000)) mark_changed();
+    if (dirty && now - dirty_since_us >= INT64_C(15000000))
+        save_checkpoint(now);
+    update_save_label();
     int mood = pet_mood(&pet, 0);
     if (reaction >= 0 && now < reaction_until_us) mood = reaction;
     else reaction = -1;
@@ -135,7 +171,7 @@ static void on_pet(lv_event_t *event)
 {
     (void)event;
     (void)pet_event(&pet, PET_STROKE);
-    if (medve_pip_nvs_save(&pet)) last_save_us = esp_timer_get_time();
+    mark_changed();
     (void)medve_audio_pip_enqueue(VOICE_LOVE);
     reaction = PIP_LOVE;
     reaction_until_us = esp_timer_get_time() + INT64_C(1800000);
@@ -145,7 +181,7 @@ static void on_feed(lv_event_t *event)
 {
     (void)event;
     (void)pet_event(&pet, PET_FEED);
-    if (medve_pip_nvs_save(&pet)) last_save_us = esp_timer_get_time();
+    mark_changed();
     (void)medve_audio_pip_enqueue(VOICE_NOM);
     reaction = PIP_HAPPY;
     reaction_until_us = esp_timer_get_time() + INT64_C(1800000);
@@ -155,7 +191,7 @@ static void on_play(lv_event_t *event)
 {
     (void)event;
     (void)pet_event(&pet, PET_PLAY);
-    if (medve_pip_nvs_save(&pet)) last_save_us = esp_timer_get_time();
+    mark_changed();
     (void)medve_audio_pip_enqueue(VOICE_HAPPY);
     reaction = PIP_HAPPY;
     reaction_until_us = esp_timer_get_time() + INT64_C(1800000);
@@ -165,7 +201,7 @@ static void on_face_tap(lv_event_t *event)
 {
     (void)event;
     (void)pet_event(&pet, PET_POKE);
-    if (medve_pip_nvs_save(&pet)) last_save_us = esp_timer_get_time();
+    mark_changed();
     (void)medve_audio_pip_enqueue(VOICE_POKE);
     reaction = PIP_SURPRISED;
     reaction_until_us = esp_timer_get_time() + INT64_C(900000);
@@ -191,6 +227,8 @@ static void back_cb(lv_event_t *event)
     /* app router explicitly returns HOME in native_ui.c */
     (void)event;
     extern void medve_ui_home(void);
+    save_checkpoint(esp_timer_get_time());
+    update_save_label();
     medve_ui_home();
 }
 
@@ -210,9 +248,11 @@ bool medve_pip_screen_create(lv_obj_t *screen)
     pip_page = screen;
     start_us = esp_timer_get_time();
     pet_init(&pet, INT64_C(1780000000), 0, UINT32_C(0x4D454456));
-    if (medve_pip_nvs_load(&pet)) {
+    save_available = medve_pip_nvs_available();
+    if (save_available && medve_pip_nvs_load(&pet)) {
         ESP_LOGI(TAG, "Pip restored from CRC-validated NVS record");
     }
+    if (!save_available) ESP_LOGW(TAG, "Pip running without persistent saves");
     /* Existing prototype has no trusted RTC. Advance from last saved
        pet time, never jump using a fabricated wall-clock timestamp. */
     start_epoch = pet.last;
@@ -233,7 +273,13 @@ bool medve_pip_screen_create(lv_obj_t *screen)
     mood_label = lv_label_create(screen);
     lv_obj_set_style_text_font(mood_label, &medve_ru_font, 0);
     lv_label_set_text(mood_label, "Пип наблюдает");
-    lv_obj_align(mood_label, LV_ALIGN_TOP_MID, 0, 204);
+    lv_obj_align(mood_label, LV_ALIGN_TOP_MID, 0, 198);
+
+    save_label = lv_label_create(screen);
+    lv_obj_set_style_text_font(save_label, &medve_ru_font, 0);
+    lv_obj_set_style_text_color(save_label, lv_color_hex(0x94a3b8), 0);
+    update_save_label();
+    lv_obj_align(save_label, LV_ALIGN_TOP_MID, 0, 216);
 
     button(screen, "Ласка", 7, 226, 72, 37, on_pet);
     button(screen, "Кормить", 84, 226, 72, 37, on_feed);
