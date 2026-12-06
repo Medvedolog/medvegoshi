@@ -1,0 +1,229 @@
+/*
+ * MedveGoshi Native N2c: experimental persistent Pip audio session.
+ *
+ * One owner FreeRTOS task; one I2S TX channel and one codec device per boot.
+ * No per-sound codec constructions, no repeated I2C device allocation.
+ * Speaker PA is active-low: explicitly OFF outside voiced transactions.
+ *
+ * LAB ONLY: switched off in shipping/CI defaults; no hardware validation.
+ */
+#include "audio_es8311.h"
+#include "board_es3c28p.h"
+#include "sdkconfig.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "driver/gpio.h"
+#include "driver/i2s_std.h"
+#include "esp_codec_dev.h"
+#include "esp_codec_dev_defaults.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+#include "voice.h"
+
+static const char *TAG = "medve_pip_audio";
+enum { FRAMES = 256, MAX_BLOCKS = (BOARD_AUDIO_SAMPLE_RATE * 3 / FRAMES) + 1 };
+
+#if CONFIG_MEDVE_NATIVE_PIP_AUDIO
+
+typedef struct {
+    i2s_chan_handle_t tx;
+    esp_codec_dev_handle_t codec;
+    QueueHandle_t events;
+    i2c_master_bus_handle_t bus;
+    volatile bool ready;
+    volatile bool failed;
+    uint32_t played;
+    uint32_t write_errors;
+    uint32_t dropped;
+} pip_audio_session_t;
+
+static pip_audio_session_t session;
+
+/* Called only by the audio task. Construction occurs once per boot. */
+static bool session_open(pip_audio_session_t *s)
+{
+    const i2s_chan_config_t cfg =
+        I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+    if (i2s_new_channel(&cfg, &s->tx, NULL) != ESP_OK) return false;
+
+    i2s_std_config_t std = {
+        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(BOARD_AUDIO_SAMPLE_RATE),
+        .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(
+            I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
+        .gpio_cfg = {
+            .mclk = BOARD_I2S_MCLK, .bclk = BOARD_I2S_BCLK,
+            .ws = BOARD_I2S_WS, .dout = BOARD_I2S_DOUT,
+            .din = I2S_GPIO_UNUSED,
+        },
+    };
+    std.clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_256;
+    if (i2s_channel_init_std_mode(s->tx, &std) != ESP_OK) return false;
+    /* Codec init needs clocking; the PA remains disabled. */
+    if (i2s_channel_enable(s->tx) != ESP_OK) return false;
+
+    audio_codec_i2c_cfg_t i2c_cfg = {
+        .port = I2C_NUM_0,
+        .addr = ES8311_CODEC_DEFAULT_ADDR,
+        .bus_handle = s->bus,
+    };
+    audio_codec_i2s_cfg_t i2s_cfg = {
+        .port = I2S_NUM_0,
+        .tx_handle = s->tx,
+    };
+    const audio_codec_ctrl_if_t *ctrl = audio_codec_new_i2c_ctrl(&i2c_cfg);
+    const audio_codec_data_if_t *data = audio_codec_new_i2s_data(&i2s_cfg);
+    const audio_codec_gpio_if_t *gpio = audio_codec_new_gpio();
+    if (!ctrl || !data || !gpio) return false;
+
+    es8311_codec_cfg_t codec_cfg = {
+        .ctrl_if = ctrl,
+        .gpio_if = gpio,
+        .codec_mode = ESP_CODEC_DEV_WORK_MODE_DAC,
+        .pa_pin = BOARD_AUDIO_PA,
+        .pa_reverted = true,
+        .master_mode = false,
+        .use_mclk = true,
+        .mclk_div = 256,
+        .hw_gain = { .pa_voltage = 5.0, .codec_dac_voltage = 3.3 },
+    };
+    const audio_codec_if_t *codec = es8311_codec_new(&codec_cfg);
+    if (!codec) return false;
+    const esp_codec_dev_cfg_t dev_cfg = {
+        .dev_type = ESP_CODEC_DEV_TYPE_OUT,
+        .codec_if = codec,
+        .data_if = data,
+    };
+    s->codec = esp_codec_dev_new(&dev_cfg);
+    if (!s->codec) return false;
+
+    const esp_codec_dev_sample_info_t sample = {
+        .sample_rate = BOARD_AUDIO_SAMPLE_RATE,
+        .channel = 2,
+        .channel_mask = 0x03,
+        .bits_per_sample = 16,
+    };
+    if (esp_codec_dev_open(s->codec, &sample) != ESP_CODEC_DEV_OK) return false;
+    if (esp_codec_dev_set_out_vol(s->codec, 20.0f) != ESP_CODEC_DEV_OK) return false;
+
+    /* Prime the I2S DMA before allowing the amplifier to switch on.
+     * Hold PA disabled and stop I2S when no voice is playing. */
+    gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF);
+    if (i2s_channel_disable(s->tx) != ESP_OK) return false;
+    return true;
+}
+
+/* Return false on write failure; the service will fail closed. */
+static bool send_pcm(pip_audio_session_t *s, const int16_t *mono)
+{
+    int16_t stereo[FRAMES * 2];
+    for (int i = 0; i < FRAMES; ++i) {
+        stereo[2 * i] = mono[i];
+        stereo[2 * i + 1] = mono[i];
+    }
+    if (esp_codec_dev_write(s->codec, stereo, sizeof(stereo)) != ESP_CODEC_DEV_OK) {
+        ++s->write_errors;
+        return false;
+    }
+    return true;
+}
+
+static bool play_voice(pip_audio_session_t *s, int sound)
+{
+    int16_t mono[FRAMES] = {0};
+    gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF);
+
+    if (i2s_channel_enable(s->tx) != ESP_OK) return false;
+    bool ok = send_pcm(s, mono); /* 16 ms silence preroll */
+    if (ok) ok = send_pcm(s, mono);
+    if (!ok) goto finish;
+
+    voice_init(BOARD_AUDIO_SAMPLE_RATE);
+    voice_set_volume(0.20f);
+    voice_say(sound);
+    gpio_set_level(BOARD_AUDIO_PA, 0); /* active low, only while playing */
+
+    for (int i = 0; i < MAX_BLOCKS; ++i) {
+        memset(mono, 0, sizeof(mono));
+        (void)voice_render(mono, FRAMES);
+        if (!send_pcm(s, mono)) { ok = false; break; }
+        if (!voice_busy()) break;
+    }
+    /* Ensure no residual nonzero samples when PA is disabled. */
+    memset(mono, 0, sizeof(mono));
+    if (ok) ok = send_pcm(s, mono);
+    if (ok) vTaskDelay(pdMS_TO_TICKS(20));
+
+finish:
+    gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF);
+    if (i2s_channel_disable(s->tx) != ESP_OK) ok = false;
+    return ok;
+}
+
+static void pip_audio_task(void *ctx)
+{
+    pip_audio_session_t *s = ctx;
+    if (!session_open(s)) {
+        gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF);
+        s->failed = true;
+        ESP_LOGE(TAG, "Failed to initialize persistent ES8311 session; audio disabled");
+        vTaskDelete(NULL);
+    }
+
+    s->ready = true;
+    ESP_LOGI(TAG, "Pip voice session ready; codec/I2S allocated once; PA off");
+    for (;;) {
+        int sound = -1;
+        if (xQueueReceive(s->events, &sound, portMAX_DELAY) != pdTRUE) continue;
+        if (!play_voice(s, sound)) {
+            s->ready = false;
+            s->failed = true;
+            gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF);
+            ESP_LOGE(TAG, "Voice playback failed; fail-closed, no auto retry");
+            vTaskDelete(NULL);
+        }
+        ++s->played;
+    }
+}
+
+bool medve_audio_pip_start(i2c_master_bus_handle_t bus)
+{
+    if (!bus || session.events || session.failed) return false;
+    session.bus = bus;
+    session.events = xQueueCreate(4, sizeof(int));
+    if (!session.events) return false;
+    if (xTaskCreate(pip_audio_task, "pip_voice", 8192, &session, 5, NULL) != pdPASS) {
+        vQueueDelete(session.events);
+        session.events = NULL;
+        return false;
+    }
+    return true;
+}
+
+bool medve_audio_pip_enqueue(int sound)
+{
+    if (sound < 0 || sound >= VOICE_COUNT || !session.ready || session.failed) {
+        return false;
+    }
+    if (xQueueSend(session.events, &sound, 0) != pdTRUE) {
+        ++session.dropped;
+        return false;
+    }
+    return true;
+}
+#else
+bool medve_audio_pip_start(i2c_master_bus_handle_t bus)
+{
+    (void)bus;
+    return false;
+}
+bool medve_audio_pip_enqueue(int sound)
+{
+    (void)sound;
+    return false;
+}
+#endif
