@@ -31,4 +31,13 @@ menu "MedveGoshi Native diagnostics"
             subtype, offset or size. Only enable after verified full backup
             and successful offline file-level VFS migration.
 
+    config MEDVE_NATIVE_FRESH_FILESYSTEM
+        bool "Compile experimental fresh-install LittleFS mount gate (no auto-mount)"
+        default n
+        help
+            Only for a NEW installation with the explicit 16MiB dual-OTA
+            userdata LittleFS partition map. Mounts nothing by default.
+            The API refuses any partition map mismatch. It never
+            formats, repartitions or erases flash.
+
 endmenu
