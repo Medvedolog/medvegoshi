@@ -1,0 +1,74 @@
+# N2l — Fresh-only Pip NVS and explicitly provisioned LittleFS
+
+**Build verified by CI only; hardware untested.** Active compatibility
+partition table remains `native/partitions.csv`. No mandatory COM-port
+file migration, no FAT shrink, no writer to old legacy VFS.
+
+## Architecture
+
+- **NVS** (`nvs` label, existing 24 KiB partition) stores the small
+  native Pip save under namespace `medve_pip`, key `state_v1`.
+- **MGP1 v1** is an explicit 151-byte portable record with CRC32 and
+  payload semantics validation; `pip_save_encode/decode` are unchanged.
+  We never persist a compiler-specific `pet_t` memory image.
+- **LittleFS** (`userdata`) is reserved for larger assets, per-app
+  files and cached data. A LittleFS mount failure never formats Flash.
+- **Dual 3 MiB OTA** app slots are in the *separate* fresh-install map.
+  No legacy partition is reduced on an existing device.
+
+NVS setup refuses a nonmatching partition map. If NVS initialization
+fails, it does not call `nvs_flash_erase`. The usual app is available
+without saving if storage cannot be initialized; this state must be
+shown more explicitly in a future UI revision.
+
+Pip load happens once when the LVGL preview is created. On CRC/version
+failure, it starts with the existing disposable seed state. User feed,
+play, stroke and poke actions attempt a save, and periodic state changes
+are checkpointed at most once per 300 seconds. Writes use NVS
+`nvs_set_blob` + `nvs_commit`. A failure logs an error and does not
+rewrite or reformat storage. No trusted RTC exists yet: after boot, the
+pet simulation resumes from the saved `pet.last` timestamp, without
+claiming to model the elapsed wall-clock time while powered off.
+
+## First use of a genuinely blank LittleFS partition
+
+The regular firmware does not format storage. The separate
+`CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING` flag is **disabled by
+default**, depends on `CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM`, and is
+compiled in the non-published experimental fresh profile in CI.
+
+When that explicit profile is installed on a **brand-new clean Flash**,
+the HOME menu has a `Хранилище (новое)` entry with two confirmations.
+Before provisioning, the firmware checks:
+
+1. Exact partition label/type/subtype/offset/size for `userdata`,
+   `ota_0` and `ota_1`.
+2. LittleFS has not already been mounted.
+3. **Every byte** of the whole 9.875-MiB `userdata` partition reads as
+   erased `0xff`. Any non-erased byte or read error refuses operation.
+4. Only then calls the LittleFS register path with
+   `format_if_mount_failed=true` to initialize the previously blank
+   medium. The *normal* mount always sets this flag to **false**.
+
+No call to the provision API occurs at boot. An old MicroPython FAT/VFS,
+a previously initialized LittleFS volume, or a partially written
+partition must **never** be autoformatted by this method.
+
+## What this does not prove yet
+
+The experimental firmware is not a user-ready factory installer.
+The new partition layout requires flashing the first OTA app at
+`0x20000`. It must not be used by a MedveGosher profile that expects
+the old factory app at `0x10000`. The only published firmware in CI
+is still the old-layout **diagnostic** build.
+
+Hardware testing still needs to confirm: mount/format API behavior on
+real ES3C28P, button/touch operation, power-cut resistance during
+NVS commits and explicit blank provisioning, repeated boot persistence,
+NVS wear after long-term use, and OTA app rollback. These tests are
+not possible without the target device.
+
+The old 256-byte dual-sector store, the experimental `native_store`
+adapter, and N2g/N2i serial backup/migration tooling are **not**
+connected to this native application path and should be treated as
+historical experimental code, not prerequisites for gameplay.
