@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "main.c" "audio_es8311.c" "audio_pip_service.c" "native_ui.c" "medve_ru_font.c" "pip_probe.c" "pip_screen.c"
+    SRCS "main.c" "audio_es8311.c" "audio_pip_service.c" "native_ui.c" "medve_ru_font.c" "pip_probe.c" "pip_screen.c" "pip_flash_adapter.c"
     INCLUDE_DIRS "."
-    REQUIRES esp_driver_gpio esp_driver_spi esp_driver_i2c heap esp_system esp_codec_dev esp_driver_i2s esp_timer lvgl pip_core
+    REQUIRES esp_driver_gpio esp_driver_spi esp_driver_i2c heap esp_system esp_codec_dev esp_driver_i2s esp_timer lvgl pip_core spi_flash
 )
