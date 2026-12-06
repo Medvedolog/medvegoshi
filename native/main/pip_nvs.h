@@ -6,3 +6,6 @@
 #include "pet.h"
 bool medve_pip_nvs_load(pet_t *state);
 bool medve_pip_nvs_save(const pet_t *state);
+
+/* True only after fresh-layout verification and successful NVS init. */
+bool medve_pip_nvs_available(void);
