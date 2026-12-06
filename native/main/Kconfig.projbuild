@@ -21,4 +21,14 @@ menu "MedveGoshi Native diagnostics"
             Do not enable without verifying the ES3C28P PA pin polarity
             and speaker circuitry. No recording or network access.
 
+    config MEDVE_NATIVE_STORE_EXPERIMENTAL
+        bool "Compile experimental native_store partition adapter (no boot access)"
+        default n
+        help
+            Compiles strict partition adapter functions only. Does NOT
+            enable access at startup, does NOT mount or write any partition.
+            Adapter open refuses missing or mismatched native_store label,
+            subtype, offset or size. Only enable after verified full backup
+            and successful offline file-level VFS migration.
+
 endmenu
