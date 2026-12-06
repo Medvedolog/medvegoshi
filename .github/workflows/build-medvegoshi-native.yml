@@ -86,3 +86,14 @@ jobs:
             native/build/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
+      - name: Compile experimental Pip voice feature (CI only, never archive)
+        shell: bash
+        run: |
+          cd native
+          . /opt/esp/idf/export.sh
+          grep -q '^# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set$' sdkconfig
+          sed -i 's/^# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set$/CONFIG_MEDVE_NATIVE_PIP_AUDIO=y/' sdkconfig
+          idf.py reconfigure
+          idf.py build
+          grep -q '^CONFIG_MEDVE_NATIVE_PIP_AUDIO=y$' sdkconfig
+          test -s build/medvegoshi_native.bin
