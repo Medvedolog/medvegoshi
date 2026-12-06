@@ -1,4 +1,4 @@
-name: MedveGoshi Native ESP-IDF N0 ES3C28P
+name: MedveGoshi Native ESP-IDF N0-N1 ES3C28P
 on:
   workflow_dispatch:
   push:
@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 jobs:
-  native-n0:
+  native-build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container:
@@ -36,6 +36,29 @@ jobs:
           test -s build/medvegoshi_native.bin
           test -s build/medvegoshi_native.map
           test "$(stat -c%s build/medvegoshi_native.bin)" -lt $((0x1F0000))
+      - name: Verify default boot leaves audio smoke disabled
+        shell: bash
+        run: |
+          grep -q '^# CONFIG_MEDVE_NATIVE_AUDIO_SMOKE is not set
+        shell: bash
+        run: |
+          cd native/build
+          sha256sum medvegoshi_native.bin bootloader/bootloader.bin partition_table/partition-table.bin > SHA256SUMS
+          cat SHA256SUMS
+          stat -c '%n %s bytes' medvegoshi_native.bin
+      - name: Archive N0-N1 firmware and map (UNTESTED, NOT INSTALLABLE)
+        uses: actions/upload-artifact@v4
+        with:
+          name: medvegoshi-native-es3c28p-N1-UNTESTED
+          path: |
+            native/build/medvegoshi_native.bin
+            native/build/medvegoshi_native.map
+            native/build/bootloader/bootloader.bin
+            native/build/partition_table/partition-table.bin
+            native/build/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+ native/sdkconfig
       - name: Checksums and size report
         shell: bash
         run: |
