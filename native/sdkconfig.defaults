@@ -1,0 +1,8 @@
+# N0 ES3C28P: 16MiB Flash. Default PSRAM/LVGL/audio policy is deliberately
+# not enabled until measured; this stage allocates a small internal DMA buffer.
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
