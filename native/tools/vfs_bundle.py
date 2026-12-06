@@ -41,8 +41,6 @@ def validate_rel(path):
         item in ("", ".", "..") for item in path.split("/")
     ) or str(p) != path:
         raise ValueError(f"unsafe relative path: {path!r}")
-    if path == MANIFEST or path.startswith(PREFIX):
-        raise ValueError(f"reserved name in export: {path!r}")
     return path
 
 def scan_source(root):
@@ -173,10 +171,14 @@ def verify(archive):
             raise ValueError("manifest total mismatch")
         if set(names)!=expected:
             raise ValueError("unlisted or missing archive members")
+        for info in infos:
+            kind = (info.external_attr >> 16) & 0o170000
+            if kind not in (0, stat.S_IFREG):
+                raise ValueError("nonregular archive member")
+        types = {e["path"]:e["type"] for e in entries}
         for path in observed:
-            parents=PurePosixPath(path).parents
-            if any(str(p) in observed and next(e for e in entries if e["path"]==str(p))["type"]=="file"
-                   for p in parents if str(p)!="."):
+            if any(types.get(str(parent)) == "file"
+                   for parent in PurePosixPath(path).parents):
                 raise ValueError("file used as directory")
         if z.read(MANIFEST)!=manifest_bytes(m):
             raise ValueError("noncanonical manifest")
