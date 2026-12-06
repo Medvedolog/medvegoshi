@@ -64,6 +64,14 @@ bool medve_pip_nvs_load(pet_t *state)
 bool medve_pip_nvs_save(const pet_t *state)
 {
     if (!state || !setup()) return false;
+    /* Enforce the fail-closed policy in the storage API as well as the UI:
+       a future caller must not overwrite an invalid/unreadable record. */
+    pet_t previous;
+    medve_pip_save_status_t prior = medve_pip_nvs_load_status(&previous);
+    if (prior != MEDVE_PIP_SAVE_VALID && prior != MEDVE_PIP_SAVE_EMPTY) {
+        ESP_LOGE(TAG, "Pip NVS save refused: previous record unreadable");
+        return false;
+    }
     uint8_t bytes[PIP_SAVE_MAX_BYTES];
     size_t size = pip_save_encode(state, bytes, sizeof(bytes));
     if (!size) return false;
