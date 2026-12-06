@@ -1,12 +1,12 @@
 /*
- * MedveGoshi Native N0 - ES3C28P board smoke-test.
+ * MedveGoshi Native N1c - ES3C28P LCD, touch and LVGL HOME.
  *
  * No MicroPython, external graphics, Wi-Fi, NVS writes or codec writes.
  * This intentionally DOES NOT play audio: the ES8311 clock, I2S and
  * DAC/PA sequence must first be verified against a known-good reference.
  *
- * Expected: eight 40px colored horizontal LCD bands, logged touch
- * coordinates, FT6336 and ES8311 I2C presence, read-only codec IDs.
+ * Expected: native LVGL Russian scrollable HOME and diagnostic page,
+ * FT6336 input, and read-only ES8311 IDs (audio test opt-in).
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -24,6 +24,7 @@
 
 #include "board_es3c28p.h"
 #include "audio_es8311.h"
+#include "native_ui.h"
 #include "sdkconfig.h"
 
 static const char *TAG = "medve_native";
@@ -218,7 +219,7 @@ static i2c_master_dev_handle_t touch_init(i2c_master_bus_handle_t bus)
     return touch;
 }
 
-static void touch_loop(i2c_master_dev_handle_t touch)
+static void __attribute__((unused)) touch_loop(i2c_master_dev_handle_t touch)
 {
     bool last_down = false;
     int last_x = -100, last_y = -100;
@@ -272,12 +273,6 @@ void app_main(void)
 #endif
     i2c_master_dev_handle_t touch = touch_init(bus);
 
-    if (touch) {
-        ESP_LOGI(TAG, "Ready: LCD stripes, read-only codec test, touch logs");
-        touch_loop(touch);
-    }
-    ESP_LOGW(TAG, "Touch not found; continuing without touch");
-    for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(1000));
-    }
+    ESP_LOGI(TAG, "Starting LVGL HOME%s", touch ? "" : " without touch");
+    medve_native_ui_run(spi, touch);
 }
