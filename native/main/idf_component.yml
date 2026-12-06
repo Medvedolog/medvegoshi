@@ -5,3 +5,5 @@ dependencies:
     version: "==1.6.2"
   lvgl/lvgl:
     version: "==9.3.0"
+  joltwallet/littlefs:
+    version: "==1.23.4"
