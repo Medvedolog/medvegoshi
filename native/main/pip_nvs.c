@@ -33,6 +33,8 @@ static bool setup(void)
     return true;
 }
 
+bool medve_pip_nvs_available(void) { return setup(); }
+
 bool medve_pip_nvs_load(pet_t *state)
 {
     if (!state || !setup()) return false;
@@ -65,6 +67,7 @@ bool medve_pip_nvs_save(const pet_t *state)
     return true;
 }
 #else
+bool medve_pip_nvs_available(void) { return false; }
 bool medve_pip_nvs_load(pet_t *state) { (void)state; return false; }
 bool medve_pip_nvs_save(const pet_t *state) { (void)state; return false; }
 #endif
