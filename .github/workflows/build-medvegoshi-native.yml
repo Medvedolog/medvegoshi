@@ -128,3 +128,15 @@ jobs:
           idf.py build
           grep -q '^CONFIG_MEDVE_NATIVE_PIP_AUDIO=y$' sdkconfig
           test -s build/medvegoshi_native.bin
+      - name: Compile experimental flash adapter with strict partition gate (no flashing)
+        shell: bash
+        run: |
+          cd native
+          . /opt/esp/idf/export.sh
+          grep -q '^# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set$' sdkconfig
+          sed -i 's/^# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set$/CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL=y/' sdkconfig
+          idf.py reconfigure
+          idf.py build
+          grep -q '^CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL=y$' sdkconfig
+          test -s build/medvegoshi_native.bin
+
