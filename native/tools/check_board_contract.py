@@ -28,6 +28,7 @@ pins = {
     "BOARD_I2S_WS": "GPIO_NUM_7",
     "BOARD_I2S_DOUT": "GPIO_NUM_8",
     "BOARD_I2S_DIN": "GPIO_NUM_6",
+    "BOARD_BATTERY_ADC_GPIO": "GPIO_NUM_9",
 }
 for key, value in pins.items():
     assert re.search(r"^#define\s+" + key + r"\s+" + value + r"$", header, re.M), (key, value)
@@ -35,6 +36,11 @@ for key, value in pins.items():
 assert re.search(r"^#define\s+BOARD_AUDIO_PA_OFF\s+1\b", header, re.M)
 assert re.search(r"^#define\s+BOARD_CODEC_ADDR\s+0x18\b", header, re.M)
 assert re.search(r"^#define\s+BOARD_TOUCH_ADDR\s+0x38\b", header, re.M)
+adc=(root / "native/main/board_battery.c").read_text()
+assert "ADC_UNIT_1" in adc and "ADC_CHANNEL_8" in adc
+assert "adc_cali_create_scheme_curve_fitting(" in adc
+assert "adc_oneshot_get_calibrated_result(" in adc
+assert "adc_oneshot_read(" not in adc
 assert "codec_probe_read_only(bus)" in program
 assert "gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF)" in program
 

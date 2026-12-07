@@ -150,6 +150,13 @@ jobs:
         run: |
           python3 native/tools/test_snn_expression_parity.py
           python3 native/tools/test_snn_lab_sensor.py
+      - name: Validate real GPIO9 calibrated ADC voltage conversion
+        shell: bash
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I native/main \
+            native/tests/test_board_battery.c \
+            -o /tmp/medve-es3c28p-adc-test
+          /tmp/medve-es3c28p-adc-test
       - name: Verify source-based manual action routing and neural performance metrics
         shell: bash
         run: |

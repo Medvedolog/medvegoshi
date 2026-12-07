@@ -80,3 +80,26 @@ from both pets. Separate neural PSRAM contexts and independent,
 versioned learned-brain checkpoints remain required before this can
 be called independent autonomous animal personalities. These changes
 do not modify either existing `medve_pip` or `medve_ryska` NVS state.
+
+## N4F2 — actual ES3C28P sensors, voltage provenance
+
+Official LCDWIKI hardware has onboard MEMS microphone through ES8311 ADC,
+FT6336 touch, GPIO9 battery voltage ADC (resistor divider x2), BOOT key
+and SDMMC slot. It has **no populated IMU or external RTC**. Python
+`ports/es3c28p.py` already reads GPIO9 but its SoC is unknown.
+
+- Native C now samples real ADC1_CH8 / GPIO9 at most once per 5s
+  while LAB runs. ESP-IDF 5.5 eFuse curve fitting is required;
+  if unavailable or invalid, voltage is **unavailable**, not invented.
+- Measured mV are copied into the SNN worker result and shown as
+  voltage. Readings older than 10s are not identified as current.
+- The neural encoder still needs a battery **percentage** that
+  cannot be derived reliably from single voltage under unknown load,
+  so it retains a LAB-only explicitly marked surrogate. Production
+  automatic battery actions remain prohibited until a validated
+  SoC estimator and charge status exist.
+- The microphone physically exists. PCM capture, DSP sound-level
+  calibration and conflict-free RX/TX codec ownership remain work to
+  complete; a codec ID read is NOT a microphone measurement.
+- Board voltage must be compared with a multimeter on hardware.
+  No physical confirmation is claimed by this commit.
