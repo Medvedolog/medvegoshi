@@ -11,6 +11,11 @@ on:
       - "companion/encoder.py"
       - "companion/snn.py"
       - "companion/learn.py"
+      - "companion/placa.py"
+      - "companion/cerebro.py"
+      - "companion/relogio.py"
+      - "companion/drives.py"
+      - "companion/reward.py"
       - "companion/clima.py"
       - "companion/config.py"
       - ".github/workflows/build-medvegoshi-native.yml"
@@ -115,6 +120,10 @@ jobs:
         shell: bash
         run: |
           python3 native/tools/test_snn_learning_parity.py
+      - name: Check CAPB brain.bin parity and dual-pet crash recovery
+        shell: bash
+        run: |
+          python3 native/tools/test_brain_storage_parity.py
       - name: Exercise Pip snapshot CRC and corruption recovery
         shell: bash
         run: |

@@ -239,3 +239,62 @@ versioned backup-safe import/export of existing `brain.bin`.
 No learned state is stored in either Pip's or Ryska's MGP1
 NVS pet snapshot. The SNN remains compiled but **disabled for
 autonomous behavior until these remaining gates pass**.
+
+## N3B — Original CAPB brain format, per-pet recovery and safe I/O gate
+
+**Implementation:** `native/components/snn_core/brain_codec.c/.h`
+ports the exact `companion/placa.py` version-1 `brain.bin`
+wire format: 24-byte little-endian `CAPB` header
+(`<4sHIIIIBB`), eight exact-length array blocks,
+length prefixes and final zlib-compatible CRC32. For the current
+107→96→100-action SNN, the complete file is exactly **52,402 bytes**.
+
+The eight source blocks are: learned input weights (20,544 B),
+hidden→output weights (16,000 B), hidden thresholds (384 B),
+72×100 clock-habit weights (14,400 B), seven drives (14 B),
+100 recent-action counters (200 B), and today/yesterday
+action counts (400 B each). The portable codec validates **both**
+CRC32 and every block dimension, version and boolean flag
+before returning a view. It decodes the original little-endian
+signed data without host-endianness assumptions, and can re-encode
+an original Python snapshot **byte-for-byte identically**.
+
+`native/components/snn_core/brain_store.c/.h` contains an
+explicitly invoked POSIX/VFS backend (no mount/format):
+`<root>/pip/{brain.bin,brain.bak}` and
+`<root>/ryska/{brain.bin,brain.bak}`.
+A save stages `brain.tmp`, flushes and fsyncs, reloads and
+validates it, stages a **previously CRC-valid** main as
+`brain.bak.tmp`, then atomically renames backup followed by
+main. The loader prefers a fully valid main and falls back
+read-only to a fully valid backup. Neither temporary file
+is considered authoritative. Invalid or unreadable existing
+records block new writes; an orphaned valid backup also blocks
+replacement until explicitly recovered. All I/O uses caller-
+owned 52,402-byte PSRAM-capable scratch buffers, **not** task stack.
+
+`native/main/snn_brain_adapter.c/.h` gates every operation on
+an already-mounted fresh-layout LittleFS with exact partition
+verification; creating dedicated per-pet directories or
+saving also requires explicit caller authorization. The
+fixed root is `/data/brains`. The current game screens and
+firmware startup do NOT call these APIs. No auto import from
+an old MicroPython FAT filesystem, no formatting, no Flash
+erase, no implicit replacement of learned state.
+
+Host CI compiles the **actual** C codec, file store, and native
+guard using a fake storage gate. It calls
+`companion/placa.py::gravar(Cerebro)` to generate authentic
+`brain.bin` snapshots; checks decoding and re-encoding
+byte-for-byte, verifies CRC and all eight lengths, and uses
+the original `placa.carregar` to re-open C-saved files.
+It simulates Pip/Ryska namespace isolation, torn temp files,
+corrupted main, backup recovery, orphaned backup, and
+legacy-layout/manual-authorization refusals.
+
+**Still outstanding:** SNN's complete Cerebro coordinator,
+per-pet deterministic/randomized initialisation, runtime
+allocation and action selection, actual calling of this
+adapter from a verified game build, and the hardware power-cut
+matrix on real ESP32-S3. This code offers a verified COMPATIBLE
+PERSISTENCE INTERFACE, not an installed/activated neural brain.

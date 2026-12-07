@@ -386,3 +386,24 @@ learning code across multiple coupled 50ms simulations, including
 the internal learning arrays and reward updates. Neural decisions,
 the full 100-action behavior catalogue and per-pet learned-brain
 save compatibility are still separate milestones.
+
+## N3B — Original Python brain.bin compatibility and per-pet file store
+
+`snn_core/brain_codec.c` parses/encodes the source
+`companion/placa.py` CAPB v1 structure in C: exact 52,402 bytes,
+eight original saved arrays and CRC32. `brain_store.c`
+maintains independent `brain.bin` and `brain.bak` within the
+dedicated Pip/Ryska directories; staged writes are verified
+before being published, and invalid prior records are never
+overwritten. An ESP-IDF adapter requires verified fresh
+LittleFS and explicit permission for any write/directory creation.
+
+Host CI creates **real** Python-produced brain files,
+roundtrips them through the production C codec, and verifies
+a C-saved file can be read by the original Python
+`companion.placa.carregar()`. Tests inject partial temp
+records, CRC corruption and legacy partition gate failure.
+The module is NOT called at game startup: user saves remain
+untouched, the actual 100-action brain is not scheduled in
+Pip/Ryska, and real ESP32 hardware power-failure behavior
+still needs testing. See `docs/N2W-SNN-PORT-PLAN.md`.
