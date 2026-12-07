@@ -439,6 +439,11 @@ static void lab_poll(void)
         }
         const char *pet_name=result.pet==MEDVE_SNN_PET_RYSKA
                             ?"Рыська":"Пип";
+#if CONFIG_MEDVE_NATIVE_SNN_DUAL_PET_LAB
+        const char *brain_mode="отдельная PSRAM";
+#else
+        const char *brain_mode="общий LAB";
+#endif
         medve_snn_expression_t expr;
         const bool mapped=medve_snn_expression_get(result.action,&expr);
         snprintf(label,sizeof(label),
@@ -459,8 +464,7 @@ static void lab_poll(void)
                  mapped&&expr.speech?expr.speech:
                      mapped&&expr.movement?expr.movement:"...",
                  pet_name,
-                 CONFIG_MEDVE_NATIVE_SNN_DUAL_PET_LAB
-                     ?"отдельная PSRAM":"общий LAB",
+                 brain_mode,
                  (unsigned long)result.elapsed_us,
                  (unsigned long)result.mean_us,
                  (unsigned long)result.p95_us,
