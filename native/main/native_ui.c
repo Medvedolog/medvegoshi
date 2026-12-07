@@ -420,8 +420,8 @@ static void lab_poll(void)
 #endif
         if(show_diag){
         char label[640];
-        char battery_label[48];
-        char mic_label[48];
+        char battery_label[96];
+        char mic_label[96];
         if(result.microphone_real)
             snprintf(mic_label,sizeof(mic_label),
                      "PCM %u/100 (не дБ)",(unsigned)result.microphone_level);

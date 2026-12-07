@@ -175,7 +175,7 @@ static bool send_pcm(pip_audio_session_t *s, const int16_t *mono)
 {
 #if CONFIG_MEDVE_NATIVE_MIC_LAB
     /* Xiaozhi duplex codec opens mono PCM: send 256 mono samples. */
-    const void *pcm=mono;
+    void *pcm=(void *)mono;
     const int bytes=FRAMES*sizeof(int16_t);
 #else
     int16_t stereo[FRAMES * 2];
@@ -183,7 +183,7 @@ static bool send_pcm(pip_audio_session_t *s, const int16_t *mono)
         stereo[2 * i] = mono[i];
         stereo[2 * i + 1] = mono[i];
     }
-    const void *pcm=stereo;
+    void *pcm=stereo;
     const int bytes=sizeof(stereo);
 #endif
     if (esp_codec_dev_write(s->codec, pcm, bytes) != ESP_CODEC_DEV_OK) {
