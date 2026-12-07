@@ -43,6 +43,8 @@ typedef struct {
     medve_reward_event_t event;
     uint16_t voltage_mv;
     bool voltage_real;
+    uint8_t microphone_level;
+    bool microphone_real;
 } lab_command_t;
 
 typedef struct {
@@ -55,6 +57,8 @@ typedef struct {
     int64_t last_sample_second;
     int64_t battery_sample_ms; /* UI owner only; never read by worker */
     uint16_t battery_mv;
+    int64_t sound_sample_ms;
+    uint8_t sound_level;
     medve_snn_pet_scope_t pet_scope; /* UI owner only, never worker */
     atomic_bool active;
     atomic_bool failed;
@@ -141,6 +145,8 @@ static void worker(void *arg)
                 .generation=cmd.generation,
                 .battery_voltage_mv=cmd.voltage_mv,
                 .battery_voltage_real=cmd.voltage_real,
+                .microphone_level=cmd.microphone_level,
+                .microphone_real=cmd.microphone_real,
                 .ok=ok&&within_budget
             };
             if(!medve_snn_lab_command_current(
@@ -167,6 +173,8 @@ bool medve_snn_lab_start(void)
         medve_snn_lab_sensor_init(&lab.sensor);
         lab.battery_sample_ms=-1;
         lab.battery_mv=0;
+        lab.sound_sample_ms=-1;
+        lab.sound_level=0;
         medve_snn_pet_scope_reset(&lab.pet_scope);
         /* Keep last_sample_second: resetting it could resubmit an already
          * processed Cerebro second during a same-second resume. */
@@ -194,6 +202,8 @@ bool medve_snn_lab_start(void)
     lab.last_sample_second=-1;
     lab.battery_sample_ms=-1;
     lab.battery_mv=0;
+    lab.sound_sample_ms=-1;
+    lab.sound_level=0;
     medve_snn_pet_scope_reset(&lab.pet_scope);
     medve_snn_lab_sensor_init(&lab.sensor);
     medve_snn_perf_init(&lab.performance);
@@ -230,6 +240,8 @@ void medve_snn_lab_pause(void)
     medve_snn_lab_sensor_init(&lab.sensor);
     lab.battery_sample_ms=-1;
     lab.battery_mv=0;
+    lab.sound_sample_ms=-1;
+    lab.sound_level=0;
     medve_snn_pet_scope_reset(&lab.pet_scope);
 }
 bool medve_snn_lab_active(void)
@@ -294,6 +306,13 @@ void medve_snn_lab_set_voltage(uint16_t mv,int64_t sample_ms)
     lab.battery_mv=mv;
     lab.battery_sample_ms=sample_ms;
 }
+void medve_snn_lab_set_sound(uint8_t level,int64_t sample_ms)
+{
+    if(!medve_snn_lab_active()||sample_ms<0||level>100||
+       sample_ms<=lab.sound_sample_ms)return;
+    lab.sound_level=level;
+    lab.sound_sample_ms=sample_ms;
+}
 void medve_snn_lab_ui_tick(int64_t ms)
 {
     if(!medve_snn_lab_active()||ms<0)return;
@@ -311,6 +330,14 @@ void medve_snn_lab_ui_tick(int64_t ms)
     }
     if(!medve_snn_lab_sensor_sample(&lab.sensor,second*1000,
                                     &message.sample))return;
+    if(lab.sound_sample_ms>=0&&ms>=lab.sound_sample_ms&&
+       ms-lab.sound_sample_ms<=400){
+        message.sample.senses.sound_level=lab.sound_level;
+        /* Sound event type is not inferred from uncalibrated amplitude. */
+        message.sample.senses.sound_event=-1;
+        message.microphone_level=lab.sound_level;
+        message.microphone_real=true;
+    }
     if(submit(&message))lab.last_sample_second=second;
 }
 bool medve_snn_lab_take(medve_snn_lab_result_t *out)
@@ -354,6 +381,10 @@ int64_t medve_snn_lab_owner_activity_ms_for(medve_snn_pet_source_t pet)
 void medve_snn_lab_set_voltage(uint16_t mv,int64_t ms)
 {
     (void)mv;(void)ms;
+}
+void medve_snn_lab_set_sound(uint8_t level,int64_t ms)
+{
+    (void)level;(void)ms;
 }
 void medve_snn_lab_ui_tick(int64_t ms){(void)ms;}
 bool medve_snn_lab_take(medve_snn_lab_result_t *out)
