@@ -319,3 +319,20 @@ and learned behavioral decisions. Its learning state lives in separate
 snapshot. A numerical C port, deterministic Python/C equivalence
 tests, dedicated persistent brain state and recovery validation are
 required before activation. See `docs/N2W-SNN-PORT-PLAN.md`.
+
+
+## N2X — First real C kernel of the original Companion brain
+
+`native/components/snn_core/snn_kernel.c` now ports the **ten real
+integer hot loops** from `companion/nucleo.py`: LIF hidden/output
+spikes, weighted inputs, STDP potentiation/depression, normalization,
+trace recency, eligibility and decay. An executable host differential
+test calls the actual Python source and the actual production C file
+with identical deterministic states, and checks exact outputs plus
+the C constants against `companion/config.py`.
+
+This is a numerical-port building block, **NOT** yet an active
+autonomous pet or a migrated learned `brain.bin`. It performs no
+flash writes, runs no neural worker and does not change original
+MicroPython pets. Full behavior and persistent learnable state remain
+separate milestones; see `docs/N2W-SNN-PORT-PLAN.md`.

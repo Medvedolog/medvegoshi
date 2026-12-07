@@ -1,7 +1,8 @@
 # N2W — Original MedveGoshi Companion SNN → native C
 
-**Status: design/port mapping only. The original Companion brain has NOT
-yet been ported, executed, or enabled in Native.**
+**Status: numerical-kernel port and differential tests. All 10 original
+inner loops now compile as portable C. The full SNN network, behavior
+orchestration and learned-brain save are NOT yet integrated or enabled.**
 
 The Python source of truth is `companion/`:
 
@@ -65,3 +66,47 @@ without measurements.
 The goal is the **original local SNN**, not a cloud LLM, TensorFlow
 dependency or a generic imitation of learning. No Wi-Fi is required
 for the core neural calculations.
+
+
+## N2X — First real portable C numerical kernel
+
+This stage adds `native/components/snn_core/snn_kernel.c/.h` and makes
+`snn_core` a declared dependency of the native ESP-IDF component.
+The C source directly ports all ten **original** `companion/nucleo.py`
+functions, in the same order and with the same numeric meaning:
+
+`soma_ih`, `oculta`, `soma_ho`, `saida`, `potenciar`,
+`deprimir`, `normalizar`, `recentes`, `elig_sobe` and
+`decair_col`.
+
+It uses exactly the integer type widths of the existing Python
+`array('h'/'H'/'i'/'B')` buffers, fixed 107/96/80 dimensions
+and 50ms tick constants. Negative signed shifts and negative floor
+division are implemented **explicitly** (C truncating integer
+division would otherwise silently differ from Python). No floating
+point, heap allocation, LVGL calls, NVS writes, Python interpreter
+or dependency on sensor hardware is involved. Callers remain
+responsible for valid dimensions, indices and in-range weights.
+
+`native/tools/test_snn_kernel_parity.py` compiles **the production
+snn_kernel.c** as a host shared library via C11 GCC and executes
+50 deterministic seeded vectors for each of five reference groups
+against the **real** Python `companion.nucleo` routines. It compares
+all outputs and mutating state arrays, including signed currents,
+refractory times, active output masks, spike counts, STDP and
+eligibility traces, normalization, and n-step decay (including n>20).
+It also verifies the C constants against `companion/config.py` so
+changing tuning parameters cannot silently leave the port stale.
+
+Run locally from the repo root:
+
+```bash
+python3 native/tools/test_snn_kernel_parity.py
+```
+
+**Not integrated:** encoder of 107 sensations, CSR recurrent
+connections, 96-neuron 50ms orchestration, reward/action policy,
+fired-event history, R-STDP policy, habit scheduler, original
+`brain.bin` import/export, and storage with verified rollback.
+Until these are proven, no gameplay screen runs the SNN. This stage
+does not modify the existing learned weights or pet saves.

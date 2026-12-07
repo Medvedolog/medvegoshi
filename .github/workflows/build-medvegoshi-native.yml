@@ -7,6 +7,8 @@ on:
     paths:
       - "native/**"
       - "zoo/animals/ryska/face.py"
+      - "companion/nucleo.py"
+      - "companion/config.py"
       - ".github/workflows/build-medvegoshi-native.yml"
 concurrency:
   group: medvegoshi-native-${{ github.ref }}
@@ -93,6 +95,10 @@ jobs:
             native/components/zoo_core/pet_hud.c \
             -lm -o build/pip-host/pet-hud-test
           build/pip-host/pet-hud-test
+      - name: Differential-test all ten original Companion SNN numeric loops
+        shell: bash
+        run: |
+          python3 native/tools/test_snn_kernel_parity.py
       - name: Exercise Pip snapshot CRC and corruption recovery
         shell: bash
         run: |
