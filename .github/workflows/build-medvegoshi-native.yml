@@ -139,6 +139,10 @@ jobs:
         run: |
           python3 native/tools/test_snn_drives_parity.py
           python3 native/tools/test_snn_cerebro_parity.py
+      - name: Verify source birth/PSRAM ownership and original CAPB parity
+        shell: bash
+        run: |
+          python3 native/tools/test_snn_owner_birth.py
       - name: Exercise Pip snapshot CRC and corruption recovery
         shell: bash
         run: |

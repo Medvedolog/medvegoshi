@@ -451,3 +451,31 @@ A hardware-specific sensor adapter, safe first-use brain init,
 explicit activation, nonblocking scheduling and animation mapping
 are still necessary. The module does not write Flash or import
 existing brains behind the user's back.
+
+
+## N3F1 — Original seed-derived neural birth blueprint and PSRAM owner
+
+Native now supports an actual 100-action Cerebro in one aligned,
+caller-allocated state block using `snn_owner.c`. The real
+ESP32-S3 allocator (`snn_psram.c`) requests **PSRAM only**
+(`MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT`) and rejects absent or
+insufficient PSRAM instead of falling back to internal DRAM.
+
+Existing `brain.bin` files alone lack source-generated recurrent
+connections, original birth synapses and initial noise. The
+build-host `gen_snn_birth.py` creates a CRC-checked MBI1
+birth blueprint for any supported seed directly from the
+original Python `Rede(seed)`. Only after rebuilding this
+exact topology can a matching CAPB `brain.bin` overlay its
+learned fields and be re-exported byte-for-byte.
+
+Host tests build the production C owner and the real ESP-IDF
+PSRAM wrapper, compare restored/snapshotted brains to
+genuine Python files for two different seeds, inject bad
+CRC/CSR/seed and simulate out-of-PSRAM failure. Neither
+initialization nor I/O is called automatically on board startup.
+
+**Not yet complete:** automatic first-use initialization on device,
+user-approved file import, a nonblocking neural task,
+physical sensors and mapping chosen actions to original animations.
+See `docs/N2W-SNN-PORT-PLAN.md`.

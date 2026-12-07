@@ -14,4 +14,4 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_LIST_DIR}/../../../companion/actions.py")
 # Original Companion SNN numeric loops, no MicroPython runtime on device.
 # Deliberately not connected to the pet behavior scheduler until full parity.
-idf_component_register(SRCS "snn_kernel.c" "snn_runtime.c" "snn_encoder.c" "snn_learning.c" "brain_codec.c" "brain_store.c" "snn_actions.c" "snn_clock.c" "snn_reward.c" "snn_drives.c" "snn_cerebro.c" INCLUDE_DIRS ".")
+idf_component_register(SRCS "snn_kernel.c" "snn_runtime.c" "snn_encoder.c" "snn_learning.c" "brain_codec.c" "brain_store.c" "snn_actions.c" "snn_clock.c" "snn_reward.c" "snn_drives.c" "snn_cerebro.c" "snn_birth.c" "snn_owner.c" INCLUDE_DIRS ".")
