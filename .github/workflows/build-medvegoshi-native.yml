@@ -157,6 +157,10 @@ jobs:
             native/tests/test_audio_mic_level.c \
             -o /tmp/medve-es8311-mic-level-test
           /tmp/medve-es8311-mic-level-test
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I native/main \
+            native/tests/test_audio_mic_consent.c \
+            -o /tmp/medve-es8311-mic-consent-test
+          /tmp/medve-es8311-mic-consent-test
           python3 native/tools/check_es8311_duplex_wiring.py
       - name: Validate real GPIO9 calibrated ADC voltage conversion
         shell: bash

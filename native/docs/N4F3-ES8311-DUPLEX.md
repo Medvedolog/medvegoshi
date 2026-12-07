@@ -73,3 +73,20 @@ is called for `ESP_CODEC_DEV_TYPE_IN_OUT`. N4F3 explicitly disables RX
 owner reenables RX only on manual LAB consent and disables it on pause.
 A failure to establish the initially disabled RX state aborts audio
 service initialization; no silent recording fallback is allowed.
+
+## N4F4 — replay/stale DMA consent hardening
+
+Fast LAB off/on between two audio task iterations now increments a
+generation counter on **each actual consent transition**; repeated
+disabled requests (e.g. failure polling) are idempotent. The audio
+task tracks the generation and must disable its old RX channel
+before accepting any new PCM. A failed RX stop is retried and no
+amplitude is published until a confirmed fresh capture begins.
+
+During Pip voice playback RX is explicitly disabled, not merely
+silenced in the UI. Echo suppression for one further second still
+applies after TX completes. Uninitialized tails of partial PCM
+buffers are never interpreted. The ES8311 RX is disabled immediately
+after the duplex codec opens, before other codec operations which
+could fail. Portable C11 tests include 20,000 rapid consent toggles.
+This is source-level validation; live I2S timing still requires bench.

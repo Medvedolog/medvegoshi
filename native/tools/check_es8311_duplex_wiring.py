@@ -23,7 +23,11 @@ for token in (
     "esp_codec_dev_read(s->codec,mono",
     "i2s_channel_enable(s->rx)",
     "i2s_channel_disable(s->rx)",
-    "mic_requested", "mic_valid=false",
+    "mic_consent", "mic_valid=false",
+    "medve_mic_consent_set(&mic_consent,enabled)",
+    "s->mic_observed_generation!=generation",
+    "mic_consent.generation==generation",
+    "mic_stop(s)",
     "medve_mic_amplitude_pcm16(mono,FRAMES,&amplitude)",
     "medve_audio_mic_latest(int64_t now_ms,",
     "now_ms-snapshot.sample_ms>400",
@@ -35,6 +39,8 @@ disable_rx=audio.index("i2s_channel_disable(s->rx)",post_open)
 mic_read=audio.index("static void mic_poll(",disable_rx)
 assert post_open<disable_rx<mic_read
 assert "if(i2s_channel_disable(s->rx)!=ESP_OK)" in audio
+assert audio.index("esp_codec_dev_open(s->codec, &sample)") < audio.index("i2s_channel_disable(s->rx)") < audio.index("esp_codec_dev_set_in_gain(")
+assert "int16_t mono[FRAMES]={0};" in audio
 assert "medve_audio_mic_request(true)" in ui
 assert "medve_audio_mic_request(false)" in ui
 assert "mic_lab_poll(time_ms)" in ui

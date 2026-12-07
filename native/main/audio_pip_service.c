@@ -11,6 +11,7 @@
 #include "board_es3c28p.h"
 #include "sdkconfig.h"
 #include "audio_mic_level.h"
+#include "audio_mic_consent.h"
 #include "esp_timer.h"
 
 #include <stdbool.h>
@@ -39,6 +40,8 @@ typedef struct {
     bool mic_failed;
     int64_t suppress_until_ms;
     uint32_t mic_errors;
+    uint32_t mic_observed_generation;
+    bool mic_stop_error_logged;
 #endif
     esp_codec_dev_handle_t codec;
     QueueHandle_t events;
@@ -53,7 +56,7 @@ typedef struct {
 static pip_audio_session_t session;
 #if CONFIG_MEDVE_NATIVE_MIC_LAB
 static portMUX_TYPE mic_lock=portMUX_INITIALIZER_UNLOCKED;
-static bool mic_requested; /* lock-protected: LVGL opt-in */
+static medve_mic_consent_t mic_consent; /* lock-protected */
 static bool mic_valid;
 static medve_audio_mic_snapshot_t mic_latest;
 #endif
@@ -154,21 +157,16 @@ static bool session_open(pip_audio_session_t *s)
     };
     if (esp_codec_dev_open(s->codec, &sample) != ESP_CODEC_DEV_OK) return false;
 #if CONFIG_MEDVE_NATIVE_MIC_LAB
-    if (esp_codec_dev_set_in_gain(s->codec,30.0f)!=ESP_CODEC_DEV_OK) return false;
-#endif
-    if (esp_codec_dev_set_out_vol(s->codec, 20.0f) != ESP_CODEC_DEV_OK) return false;
-#if CONFIG_MEDVE_NATIVE_MIC_LAB
-    /* esp_codec_dev_open(IN_OUT) enables BOTH channels immediately.
-     * Never leave the microphone I2S RX running before the operator
-     * starts LAB. The existing code's first enable() would otherwise
-     * fail with ESP_ERR_INVALID_STATE (already enabled).
-     * Keep TX enabled for the shared BCLK/MCLK; GPIO1 PA stays OFF. */
+    /* IN_OUT enables RX as part of open. Disable immediately BEFORE
+     * subsequent operations which may fail, and before ready/consent. */
     if(i2s_channel_disable(s->rx)!=ESP_OK){
         ESP_LOGE(TAG,"Cannot establish consent-gated MIC RX disabled state");
         return false;
     }
     s->mic_running=false;
+    if (esp_codec_dev_set_in_gain(s->codec,30.0f)!=ESP_CODEC_DEV_OK) return false;
 #endif
+    if (esp_codec_dev_set_out_vol(s->codec, 20.0f) != ESP_CODEC_DEV_OK) return false;
 
     /* Prime the I2S DMA before allowing the amplifier to switch on.
      * Hold PA disabled and stop I2S when no voice is playing. */
@@ -180,6 +178,29 @@ static bool session_open(pip_audio_session_t *s)
      * RX was explicitly DISABLED after codec-open so consent is real. */
     return true;
 }
+
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+/* All I2S state transitions happen ONLY on the audio owner task.
+ * On disable failure, never claim that RX stopped; retry every poll
+ * and keep all PCM telemetry unavailable. */
+static bool mic_stop(pip_audio_session_t *s)
+{
+    portENTER_CRITICAL(&mic_lock);
+    mic_valid=false;
+    portEXIT_CRITICAL(&mic_lock);
+    if(!s->mic_running)return true;
+    if(i2s_channel_disable(s->rx)!=ESP_OK){
+        s->mic_failed=true;
+        if(!s->mic_stop_error_logged){
+            ESP_LOGE(TAG,"Cannot disable MIC RX: fail closed and retry");
+            s->mic_stop_error_logged=true;
+        }
+        return false;
+    }
+    s->mic_running=false;
+    return true;
+}
+#endif
 
 #if CONFIG_MEDVE_NATIVE_PIP_AUDIO
 /* Return false on write failure; the service will fail closed. */
@@ -211,10 +232,9 @@ static bool play_voice(pip_audio_session_t *s, int sound)
     gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF);
 
 #if CONFIG_MEDVE_NATIVE_MIC_LAB
-    /* Clock remains up; invalidate measurements during loudspeaker use. */
-    portENTER_CRITICAL(&mic_lock);
-    mic_valid=false;
-    portEXIT_CRITICAL(&mic_lock);
+    /* Stop physical RX while speaker is playing, instead of merely
+     * hiding old amplitudes. Re-arm only after playback and consent. */
+    if(!mic_stop(s))return false;
 #else
     if (i2s_channel_enable(s->tx) != ESP_OK) return false;
 #endif
@@ -257,15 +277,21 @@ finish:
 static void mic_poll(pip_audio_session_t *s)
 {
     bool want;
+    uint32_t generation;
     portENTER_CRITICAL(&mic_lock);
-    want=mic_requested;
+    want=mic_consent.requested;
+    generation=mic_consent.generation;
     if(!want)mic_valid=false;
     portEXIT_CRITICAL(&mic_lock);
-    if(!want || s->mic_failed){
-        if(s->mic_running){
-            (void)i2s_channel_disable(s->rx);
-            s->mic_running=false;
-        }
+    /* A stop/start could have occurred entirely while the audio
+     * task was blocked by voice playback. Epoch check still detects
+     * it and forces a fresh RX session. */
+    if(s->mic_observed_generation!=generation){
+        if(!mic_stop(s))return;
+        s->mic_observed_generation=generation;
+    }
+    if(!want||s->mic_failed){
+        (void)mic_stop(s);
         return;
     }
     if(!s->mic_running){
@@ -276,7 +302,7 @@ static void mic_poll(pip_audio_session_t *s)
         }
         s->mic_running=true;
     }
-    int16_t mono[FRAMES];
+    int16_t mono[FRAMES]={0}; /* never interpret uninitialized tail */
     const int result=esp_codec_dev_read(s->codec,mono,(int)sizeof(mono));
     if(result!=ESP_CODEC_DEV_OK){
         if(++s->mic_errors>=8){
@@ -298,7 +324,8 @@ static void mic_poll(pip_audio_session_t *s)
         .peak_pcm=amplitude.peak,.mean_pcm=amplitude.mean_abs
     };
     portENTER_CRITICAL(&mic_lock);
-    if(mic_requested){
+    if(mic_consent.requested &&
+       mic_consent.generation==generation){
         mic_latest=reading;
         mic_valid=true;
     }
@@ -332,6 +359,9 @@ static void pip_audio_task(void *ctx)
                 s->ready=false;
                 s->failed=true;
                 gpio_set_level(BOARD_AUDIO_PA,BOARD_AUDIO_PA_OFF);
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+                (void)mic_stop(s);
+#endif
                 ESP_LOGE(TAG,"Pip audio owner stopped after write failure");
                 vTaskDelete(NULL);
                 return;
@@ -382,7 +412,7 @@ bool medve_audio_mic_request(bool enabled)
 {
     if(!session.events||session.failed)return false;
     portENTER_CRITICAL(&mic_lock);
-    mic_requested=enabled;
+    (void)medve_mic_consent_set(&mic_consent,enabled);
     mic_valid=false; /* do not reuse pre-consent or pre-resume samples */
     portEXIT_CRITICAL(&mic_lock);
     return true;
@@ -394,7 +424,7 @@ bool medve_audio_mic_latest(int64_t now_ms,
     bool valid;
     medve_audio_mic_snapshot_t snapshot;
     portENTER_CRITICAL(&mic_lock);
-    valid=mic_requested&&mic_valid;
+    valid=mic_consent.requested&&mic_valid;
     snapshot=mic_latest;
     portEXIT_CRITICAL(&mic_lock);
     if(!valid||snapshot.sample_ms<0||now_ms<snapshot.sample_ms||
