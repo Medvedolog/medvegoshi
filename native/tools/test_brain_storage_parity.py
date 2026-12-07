@@ -267,7 +267,7 @@ def test_store(lib, root, py, first, second):
 
 
 def test_native_adapter(lib, installation_root, original):
-    (installation_root / "native").mkdir()
+    (installation_root / "native").mkdir(parents=True)
     a, scratch = buffer(), buffer()
     blob = buffer(original)
     lib.test_set_storage(False, False)
