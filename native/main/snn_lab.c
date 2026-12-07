@@ -329,6 +329,11 @@ void medve_snn_lab_touch(bool pressed,int32_t x,int32_t y,
     if(medve_snn_lab_active())
         medve_snn_lab_sensor_touch(&lab.sensor,pressed,x,y,ms);
 }
+void medve_snn_lab_select_pet(medve_snn_pet_source_t pet)
+{
+    if(pet==MEDVE_SNN_PET_PIP||pet==MEDVE_SNN_PET_RYSKA)
+        lab.selected_pet=pet;
+}
 bool medve_snn_lab_pet_event(medve_snn_pet_source_t pet,
                                medve_reward_event_t event,int64_t ms)
 {
@@ -338,12 +343,16 @@ bool medve_snn_lab_pet_event(medve_snn_pet_source_t pet,
     medve_snn_pet_scope_t candidate=lab.pet_scope;
     if(pet!=MEDVE_SNN_PET_NONE &&
        !medve_snn_pet_scope_record(&candidate,pet,ms))return false;
+    const medve_snn_pet_source_t target=pet==MEDVE_SNN_PET_NONE
+                                           ?lab.selected_pet:pet;
     const lab_command_t message={
-        .kind=CMD_EVENT,.monotonic_ms=ms,.event=event
+        .kind=CMD_EVENT,.monotonic_ms=ms,.event=event,.pet=target
     };
     if(!submit(&message))return false;
-    if(pet!=MEDVE_SNN_PET_NONE)
+    if(pet!=MEDVE_SNN_PET_NONE){
         lab.pet_scope=candidate;
+        lab.selected_pet=pet;
+    }
     return true;
 }
 bool medve_snn_lab_event(medve_reward_event_t event,int64_t ms)
@@ -380,7 +389,8 @@ void medve_snn_lab_ui_tick(int64_t ms)
        This is a deliberately synthetic uptime clock, never a
        pretense of real weather/weekday/battery/RTC data. */
     lab_command_t message={.kind=CMD_SAMPLE,
-                           .monotonic_ms=second*1000};
+                           .monotonic_ms=second*1000,
+                           .pet=lab.selected_pet};
     if(lab.battery_sample_ms>=0&&ms>=lab.battery_sample_ms&&
        ms-lab.battery_sample_ms<=10000){
         message.voltage_real=true;
@@ -423,6 +433,7 @@ void medve_snn_lab_touch(bool down,int32_t x,int32_t y,int64_t now)
 {
     (void)down;(void)x;(void)y;(void)now;
 }
+void medve_snn_lab_select_pet(medve_snn_pet_source_t pet){(void)pet;}
 bool medve_snn_lab_event(medve_reward_event_t event,int64_t ms)
 {
     (void)event;(void)ms;return false;
