@@ -1,0 +1,193 @@
+/* Ryska: original procedural character geometry rendered by native C.
+ * 12 poses compiled from zoo/animals/ryska/face.py; a separate in-RAM
+ * pet_t, without sharing or overwriting Pip's saved state.
+ *
+ * TEMPORARY LIMIT: Ryska's needs are not yet saved across reboot.
+ * This is a working interactive game preview, NOT the complete Zoo port.
+ */
+#include "ryska_screen.h"
+#include "ryska_art.h"
+#include "pet.h"
+#include "lvgl.h"
+#include "esp_timer.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include <stdint.h>
+#include <string.h>
+
+extern const lv_font_t medve_ru_font;
+extern void medve_zoo_ui_open(void);
+
+enum { RYSKA_W = 220, RYSKA_H = 176 };
+static lv_obj_t *screen;
+static lv_obj_t *canvas;
+static lv_obj_t *info;
+static uint16_t *pixels;
+static pet_t pet;
+static bool initialized;
+static int64_t origin_us, epoch;
+static int64_t action_end_us;
+static int action; /* 0 idle, 1 greet, 2 eat, 3 play, 4 walk */
+static int play_count;
+static medve_ryska_frame_t drawn = MEDVE_RYSKA_FRAME_COUNT;
+static char displayed_info[64];
+
+static void set_info(const char *text)
+{
+    if (strcmp(displayed_info, text) == 0) return;
+    lv_label_set_text(info, text);
+    strncpy(displayed_info, text, sizeof(displayed_info) - 1);
+    displayed_info[sizeof(displayed_info) - 1] = '\0';
+}
+
+static void animate(int kind, int64_t duration_us, const char *description)
+{
+    action = kind;
+    action_end_us = esp_timer_get_time() + duration_us;
+    set_info(description);
+    drawn = MEDVE_RYSKA_FRAME_COUNT;
+}
+
+static void on_stroke(lv_event_t *event)
+{
+    (void)event;
+    (void)pet_event(&pet, PET_STROKE);
+    animate(1, INT64_C(1500000), "Рыська мурлычет!");
+}
+
+static void on_feed(lv_event_t *event)
+{
+    (void)event;
+    (void)pet_event(&pet, PET_FEED);
+    animate(2, INT64_C(2100000), "Рыська кушает");
+}
+
+static void on_play(lv_event_t *event)
+{
+    (void)event;
+    (void)pet_event(&pet, PET_PLAY);
+    ++play_count;
+    if (play_count % 3 == 0)
+        animate(4, INT64_C(2100000), "Рыська гуляет");
+    else animate(3, INT64_C(2100000), "Рыська прыгает!");
+}
+
+static void on_back(lv_event_t *event)
+{
+    (void)event;
+    medve_zoo_ui_open();
+}
+
+static lv_obj_t *button(lv_obj_t *parent, const char *title,
+                        int x, int y, int w, int h, lv_event_cb_t callback)
+{
+    lv_obj_t *o = lv_button_create(parent);
+    lv_obj_set_size(o, w, h);
+    lv_obj_set_pos(o, x, y);
+    lv_obj_set_style_bg_color(o, lv_color_hex(0x0F766E), 0);
+    lv_obj_t *label = lv_label_create(o);
+    lv_obj_set_style_text_font(label, &medve_ru_font, 0);
+    lv_label_set_text(label, title);
+    lv_obj_center(label);
+    lv_obj_add_event_cb(o, callback, LV_EVENT_CLICKED, NULL);
+    return o;
+}
+
+static medve_ryska_frame_t choose_frame(int64_t now)
+{
+    const int64_t elapsed = now - origin_us;
+    const unsigned beat = (unsigned)(elapsed / INT64_C(260000));
+    if (action_end_us > now) {
+        switch (action) {
+        case 1: return RYSKA_GREETING;
+        case 2: return (beat & 1u) ? RYSKA_EAT_OPEN : RYSKA_EAT_CLOSED;
+        case 3: return (beat & 1u) ? RYSKA_JUMP_HIGH : RYSKA_JUMP_LOW;
+        case 4: return (beat & 1u) ? RYSKA_WALK_LEFT : RYSKA_WALK_RIGHT;
+        default: break;
+        }
+    }
+    if (pet.asleep) return RYSKA_ASLEEP;
+    if (pet.food < 0.20f || pet.fun < 0.15f)
+        return RYSKA_SAD;
+    if (elapsed % INT64_C(4800000) < INT64_C(260000))
+        return RYSKA_BLINK;
+    return RYSKA_IDLE;
+}
+
+static void timer_cb(lv_timer_t *timer)
+{
+    (void)timer;
+    if (!initialized || lv_screen_active() != screen) return;
+    const int64_t now = esp_timer_get_time();
+    const int64_t clock_s = epoch + (now - origin_us) / INT64_C(1000000);
+    if (clock_s > pet.last) pet_update(&pet, clock_s, 0);
+    if (action && action_end_us <= now) {
+        action = 0;
+        set_info(pet.asleep ? "Рыська спит" :
+                 pet.food < 0.20f ? "Рыська голодна" :
+                 pet.fun < 0.15f ? "Рыська скучает" : "Рыська рядом");
+    }
+    const medve_ryska_frame_t frame = choose_frame(now);
+    if (drawn == frame) return;
+    if (medve_ryska_render(pixels, RYSKA_W, RYSKA_H, frame)) {
+        drawn = frame;
+        lv_obj_invalidate(canvas);
+    }
+}
+
+bool medve_ryska_screen_create(void)
+{
+    if (initialized) return true;
+    pixels = heap_caps_calloc(RYSKA_W * RYSKA_H, sizeof(*pixels),
+                              MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!pixels) {
+        ESP_LOGE("medve_ryska", "Ryska canvas unavailable: insufficient PSRAM");
+        return false;
+    }
+    screen = lv_obj_create(NULL);
+    lv_obj_set_style_bg_color(screen, lv_color_hex(0x111827), 0);
+    lv_obj_set_style_text_color(screen, lv_color_hex(0xF8FAFC), 0);
+    lv_obj_set_style_border_width(screen, 0, 0);
+    lv_obj_set_style_pad_all(screen, 4, 0);
+
+    lv_obj_t *title = lv_label_create(screen);
+    lv_obj_set_style_text_font(title, &medve_ru_font, 0);
+    lv_label_set_text(title, "Рыська C (демо)");
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 0);
+
+    canvas = lv_canvas_create(screen);
+    lv_canvas_set_buffer(canvas, pixels, RYSKA_W, RYSKA_H,
+                         LV_COLOR_FORMAT_RGB565);
+    lv_obj_align(canvas, LV_ALIGN_TOP_MID, 0, 25);
+    lv_obj_add_flag(canvas, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(canvas, on_stroke, LV_EVENT_CLICKED, NULL);
+
+    info = lv_label_create(screen);
+    lv_obj_set_style_text_font(info, &medve_ru_font, 0);
+    lv_obj_set_width(info, 224);
+    lv_obj_set_style_text_align(info, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(info, LV_ALIGN_TOP_MID, 0, 205);
+
+    button(screen, "Гладить", 5, 227, 75, 38, on_stroke);
+    button(screen, "Кормить", 83, 227, 75, 38, on_feed);
+    button(screen, "Играть", 161, 227, 74, 38, on_play);
+    button(screen, "К зверятам", 20, 270, 200, 39, on_back);
+
+    origin_us = esp_timer_get_time();
+    pet_init(&pet, INT64_C(1780000000), 0, UINT32_C(0x5259534B));
+    epoch = pet.last;
+    lv_label_set_text(info, "Рыська рядом");
+    strncpy(displayed_info, "Рыська рядом", sizeof(displayed_info) - 1);
+    lv_timer_create(timer_cb, 220, NULL);
+    initialized = true;
+    ESP_LOGI("medve_ryska", "Ryska original-art C preview created; saves disabled");
+    return true;
+}
+
+void medve_ryska_screen_open(void)
+{
+    if (!initialized) return;
+    drawn = MEDVE_RYSKA_FRAME_COUNT;
+    animate(1, INT64_C(1200000), "Рыська приветствует");
+    lv_screen_load(screen);
+}

@@ -6,6 +6,7 @@ on:
       - feature/medvegoshi-native
     paths:
       - "native/**"
+      - "zoo/animals/ryska/face.py"
       - ".github/workflows/build-medvegoshi-native.yml"
 concurrency:
   group: medvegoshi-native-${{ github.ref }}
@@ -63,6 +64,17 @@ jobs:
             native/components/zoo_core/zoo_catalog.c \
             -o build/pip-host/zoo-catalog-test
           build/pip-host/zoo-catalog-test
+      - name: Generate original Ryska art and exercise all native poses
+        shell: bash
+        run: |
+          python3 native/tools/gen_ryska_frames.py
+          python3 native/tools/gen_ryska_frames.py --check
+          cc -std=c11 -O2 -Wall -Wextra -Werror \
+            -I native/components/zoo_core \
+            native/tests/test_ryska_art.c \
+            native/components/zoo_core/ryska_art.c \
+            -lm -o build/pip-host/ryska-art-test
+          build/pip-host/ryska-art-test
       - name: Exercise Pip snapshot CRC and corruption recovery
         shell: bash
         run: |

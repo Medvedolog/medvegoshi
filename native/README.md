@@ -189,3 +189,30 @@ migration, shrinking legacy FAT, or proprietary block filesystem is
 required for **a genuinely fresh installation**. Existing users retain
 their old MicroPython data until they explicitly elect a destructive
 reinstall with suitable backup/recovery steps.
+
+
+## N2R — Native Ryska interactive preview
+
+The native Zoo now has **two** interactive screens: original Pip and
+**Ryska**, the lynx. The second screen uses the ORIGINAL layered artwork
+in zoo/animals/ryska/face.py, not a replacement placeholder. At CMake
+configuration time native/tools/gen_ryska_frames.py runs on the build
+host and turns 12 real Ryska poses into C command tables. Device firmware
+runs zoo_core/ryska_art.c (pure C11 RGB565 software painter); no Python
+interpreter, Pillow, PNG decoder or Python files run on ESP32-S3.
+
+Ryska has a separate RAM pet_t, live hunger/play/affection interactions,
+touch-to-stroke, feeding, play, short walking/jump animations and sleep
+frame. The Zoo menu can open and return from Ryska without changing the
+active Pip save or touching any other saved pet data.
+
+**Important limitations:** Ryska's needs are currently RAM-only and do
+not survive a power cycle; original Capigoshi Zoo lifecycle and per-animal
+NVS storage are still pending. Display, touch speed and audio on ES3C28P
+are not physically verified. The optional ES8311 Pip voice path is not
+pretended to be Ryska audio. Do not treat this as a release ready to flash
+without a backup and device verification.
+
+See docs/N2R-RYSKA-NATIVE.md. Host CI checks frame generation,
+renders all 12 poses and validates that exactly Pip and Ryska are
+marked playable in the 14-pet catalogue.

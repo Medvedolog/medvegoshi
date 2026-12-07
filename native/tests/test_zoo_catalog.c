@@ -23,13 +23,14 @@ int main(void)
         assert(strcmp(pet->id, ids[i]) == 0);
         assert(medve_zoo_find(ids[i]) == pet);
         if (pet->playable) {
-            assert(strcmp(pet->id, "pip") == 0);
+            assert(strcmp(pet->id, "pip") == 0 ||
+                   strcmp(pet->id, "ryska") == 0);
             ++ready;
         }
         for (size_t j = 0; j < i; ++j)
             assert(strcmp(medve_zoo_at(j)->id, pet->id) != 0);
     }
-    assert(ready == 1);
-    puts("Native Zoo: 14 stable IDs, Pip only playable, OK");
+    assert(ready == 2);
+    puts("Native Zoo: 14 stable IDs, Pip and Ryska playable, OK");
     return 0;
 }

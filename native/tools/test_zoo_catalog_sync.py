@@ -21,7 +21,7 @@ for pet_id in ("pip", "girafa", "bjorni", "ryska", "fennec"):
         (ROOT / "zoo/animals" / pet_id / "manifest.json").read_text(encoding="utf-8")
     )
     assert info["id"] == pet_id
-    expected.append((pet_id, info["name_ru"], pet_id == "pip"))
+    expected.append((pet_id, info["name_ru"], pet_id in ("pip", "ryska")))
 
 catalogue = (ROOT / "native/components/zoo_core/zoo_catalog.c").read_text(
     encoding="utf-8"

@@ -4,6 +4,8 @@
 #include "zoo_ui.h"
 #include "zoo_catalog.h"
 #include "pip_screen.h"
+#include "ryska_screen.h"
+#include <string.h>
 #include "lvgl.h"
 
 extern const lv_font_t medve_ru_font;
@@ -14,6 +16,7 @@ static lv_obj_t *zoo_detail_page;
 static lv_obj_t *detail_name;
 static lv_obj_t *detail_status;
 static bool pip_ready;
+static bool ryska_ready;
 
 static lv_obj_t *make_page(void)
 {
@@ -67,22 +70,26 @@ static void choose_animal(lv_event_t *event)
     const medve_zoo_pet_t *animal =
         (const medve_zoo_pet_t *)lv_event_get_user_data(event);
     if (!animal) return;
-    if (animal->playable && pip_ready) {
-        /* Return to the Zoo after visiting Pip from its catalogue. */
+    if (animal->playable && strcmp(animal->id, "pip") == 0 && pip_ready) {
         medve_pip_screen_open_with_back(zoo_list_page);
+        return;
+    }
+    if (animal->playable && strcmp(animal->id, "ryska") == 0 && ryska_ready) {
+        medve_ryska_screen_open();
         return;
     }
     lv_label_set_text(detail_name, animal->name_ru);
     lv_label_set_text(detail_status, animal->playable
-        ? "Пип временно недоступен.\nНе хватило памяти для экрана."
+        ? "Экран временно недоступен.\nНе хватает памяти."
         : "Этот друг уже есть в списке.\nЕго игра пока переносится на C.\nСохранения не меняются.");
     lv_screen_load(zoo_detail_page);
 }
 
-bool medve_zoo_ui_create(bool pip_available)
+bool medve_zoo_ui_create(bool pip_available, bool ryska_available)
 {
     if (zoo_list_page) return false;
     pip_ready = pip_available;
+    ryska_ready = ryska_available;
 
     zoo_list_page = make_page();
     lv_obj_t *heading = make_label(zoo_list_page, "Мои зверята (14)", 220);
@@ -103,7 +110,10 @@ bool medve_zoo_ui_create(bool pip_available)
         const medve_zoo_pet_t *animal = medve_zoo_at(i);
         lv_obj_t *item = make_button(list, animal->name_ru, 204, 39,
                                      choose_animal, (void *)animal);
-        if (!animal->playable || !pip_ready)
+        const bool available = animal->playable &&
+            ((strcmp(animal->id, "pip") == 0 && pip_ready) ||
+             (strcmp(animal->id, "ryska") == 0 && ryska_ready));
+        if (!available)
             lv_obj_set_style_bg_color(item, lv_color_hex(0x374151), 0);
     }
     lv_obj_t *home = make_button(zoo_list_page, "В меню", 202, 39,

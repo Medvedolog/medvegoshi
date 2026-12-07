@@ -32,3 +32,6 @@ design_handoff_capigoshi_1c/*.dc.html
 
 # Cache local do wrangler
 .wrangler/
+
+# Generated from zoo/animals/ryska/face.py during native CMake configuration
+native/components/zoo_core/ryska_frames.inc

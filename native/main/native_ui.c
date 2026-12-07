@@ -22,6 +22,7 @@
 #include "board_es3c28p.h"
 #include "pip_screen.h"
 #include "zoo_ui.h"
+#include "ryska_screen.h"
 #include "native_storage.h"
 #include "sdkconfig.h"
 
@@ -253,7 +254,8 @@ static void create_pages(void)
     screen_pip = make_page();
     const bool pip_ready = medve_pip_screen_create(screen_pip);
     if (!pip_ready) ESP_LOGW(TAG, "Pip preview disabled (no PSRAM)");
-    const bool zoo_ready = medve_zoo_ui_create(pip_ready);
+    const bool ryska_ready = medve_ryska_screen_create();
+    const bool zoo_ready = medve_zoo_ui_create(pip_ready, ryska_ready);
     for (unsigned i = 0; i < sizeof(labels) / sizeof(labels[0]); ++i) {
         if (i == 0) add_menu_button(list, labels[i], pip_cb, pip_ready);
         else if (i == 1) add_menu_button(list, labels[i], zoo_cb, zoo_ready);

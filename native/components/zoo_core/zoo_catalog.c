@@ -17,7 +17,7 @@ static const medve_zoo_pet_t pets[MEDVE_ZOO_PET_COUNT] = {
     {"pip",        "Пип",        true},
     {"girafa",     "Жирафик",    false},
     {"bjorni",     "Бйорни",     false},
-    {"ryska",      "Рыська",     false},
+    {"ryska",      "Рыська",     true},
     {"fennec",     "Фенек",      false},
 };
 
