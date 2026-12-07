@@ -434,3 +434,20 @@ interpolated time currents, timed credit for rewards and punishments,
 habituation, delayed touch/audio penalties, and daily forgetting.
 No new Flash I/O or autonomous pet task is introduced. These
 components await the complete Cerebro coordinator and hardware QA.
+
+
+## N3E — Original full one-second neural coordinator in native C
+
+snn_drives.c now ports the original seven x10 needs and
+weather-dependent aging, while snn_cerebro.c connects all previously
+ported original modules into one source-order Cerebro.segundo()
+iteration: maintenance, event rewards, sleep/locks, condition masks,
+20 neural ticks, STDP, action selection and rewards/learning.
+Every buffer and random sample is supplied explicitly. Host CI
+compares original Python behavior and the full native coordinator.
+
+This does **not** make neural behavior available from the UI.
+A hardware-specific sensor adapter, safe first-use brain init,
+explicit activation, nonblocking scheduling and animation mapping
+are still necessary. The module does not write Flash or import
+existing brains behind the user's back.

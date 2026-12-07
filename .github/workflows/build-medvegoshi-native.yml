@@ -16,6 +16,7 @@ on:
       - "companion/actions.py"
       - "companion/relogio.py"
       - "companion/drives.py"
+      - "companion/clima.py"
       - "companion/reward.py"
       - "companion/clima.py"
       - "companion/config.py"
@@ -133,6 +134,11 @@ jobs:
         shell: bash
         run: |
           python3 native/tools/test_snn_clock_reward_parity.py
+      - name: Compare original seven needs and full Cerebro coordinator with native C
+        shell: bash
+        run: |
+          python3 native/tools/test_snn_drives_parity.py
+          python3 native/tools/test_snn_cerebro_parity.py
       - name: Exercise Pip snapshot CRC and corruption recovery
         shell: bash
         run: |

@@ -37,9 +37,9 @@ typedef struct {
     int32_t *last_input;          /* [107] */
     int32_t *last_hidden;         /* [96] */
     int32_t *last_output;         /* [outputs] */
-    const int16_t *direct;        /* [outputs] */
+    int16_t *direct;              /* [outputs], updated by Cerebro */
 
-    const int16_t *noise;         /* [1024] */
+    int16_t *noise;               /* [1024], adult-noise regeneration */
     int32_t *current_h;           /* [96] scratch, as Rede._I */
     int32_t *current_o;           /* [outputs] scratch, as Rede._J */
     uint16_t *spikes_h;           /* [96] previous then current, _bh */

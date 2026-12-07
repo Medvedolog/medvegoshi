@@ -376,3 +376,67 @@ complete per-second Cerebro coordinator. They are compiled into
 ESP-IDF but are not scheduled into Pip/Ryska until brain activation,
 drive dynamics, actual sensors and action animations are implemented
 and tested. No pet or brain save is modified by this stage.
+
+
+## N3E — Original Cerebro one-second control loop in pure native C
+
+New components:
+- snn_drives.c/.h: all 7 original x10 integer needs, one-minute
+  decay/update, mood weather target, 60% affection memory and 50%
+  mature affection floor, energy effects of sleeping, owner-event
+  modulation and real encoder values. C never uses floating point.
+- snn_cerebro.c/.h: complete in-memory one-second orchestration
+  using the previously ported encoder, 100-action catalogue,
+  96-neuron SNN, 20×50ms neural ticks, STDP/R-STDP learning,
+  72-cell time clock, and reward/habituation windows.
+
+The C coordinator follows companion/cerebro.py state ordering:
+1. Age, minute, hourly/600-second/24-hour maintenance and weather
+   update; every-second expired sound/touch credits.
+2. Forced wake and sleep based on the original energy thresholds,
+   strong-event interrupts and indefinite/temporary action locks;
+   locked actions advance neural time WITHOUT running 20 ticks.
+3. Build the original full 34-field action eligibility context.
+4. Choose original child/adult noise, zero direct currents, add
+   time-habit current, hunger/stress overrides and loneliness.
+5. Encode the original 107 inputs once, then run twenty 50ms
+   random-driven encoder/SNN/STDP steps and every 100th-tick
+   homeostatic adjustment.
+6. Select a 100-action winner and apply original action execution,
+   request mark, intrinsic sound cost, credit timing and counts.
+7. For events: score owner response with PRE-EVENT needs, apply
+   reward to SNN eligibility, delayed marks and time-habit
+   learning, then update mood/affection and physical needs.
+
+All neural buffers must be owned and initialized externally:
+the new coordinator does NOT allocate or initialize the random
+SNN weights, allocate a FreeRTOS task, bind physical sensors,
+generate wall-clock timestamps or write any brain/pet records.
+It takes caller-provided 8/4-bit random samples and a bounded
+noise initializer for testable stochastic reproducibility.
+The 100-action 72-cell learned clock is the same memory
+layout as the original CAPB brain.bin.
+
+Regression:
+- native/tools/test_snn_drives_parity.py: 1,000 minutes, with
+  both real Python and production C needs; drives, climate,
+  signed rounding, interaction, sleep and neural normalization.
+- native/tools/test_snn_cerebro_parity.py: true original Python
+  Cerebro.segundo() + evento() versus the complete production
+  C coordinator, pre-initialized with the same original Python
+  neural weights and CSR topology. Both receive identical
+  sensory data, events and recorded 8/4-bit/noise random draws.
+  Test compares every second's action, seven needs, all input
+  and output weights, clock habits, spike and decay times,
+  encoder state, pending reward deadlines, learned action times
+  and selection/cooldown history.
+
+Important limits: source Cerebro assumes imu=mic=1
+in candidate context, regardless of board reality. That source
+assumption is reproduced only for parity and must be replaced
+with actual capability detection for physical operation.
+The trusted RTC, real weather/audio/touch adapters, generated
+first-run neural random initialization, safe brain startup load
+and neural-to-original-animation mapping have NOT been enabled.
+The native game remains under its existing tested C pet model.
+No new board Flash I/O occurs in this milestone.
