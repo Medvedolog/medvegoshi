@@ -399,7 +399,8 @@ static void lab_poll(void)
             const int64_t now_ms=esp_timer_get_time()/1000;
             medve_snn_auto_gate_t candidate=lab_auto_gate;
             medve_snn_route_t cue;
-            if(medve_snn_auto_prepare(
+            if(result.pet==MEDVE_SNN_PET_PIP &&
+               medve_snn_auto_prepare(
                    &candidate,result.action,result.timestamp_ms,
                    medve_snn_lab_owner_activity_ms_for(MEDVE_SNN_PET_PIP),
                    now_ms,true,true,&cue) &&
@@ -409,7 +410,8 @@ static void lab_poll(void)
                 /* Never render a Pip-triggered neural cue on Ryska.
                  * Recheck source identity for the other screen. */
                 candidate=lab_auto_gate;
-                if(medve_snn_auto_prepare(
+                if(result.pet==MEDVE_SNN_PET_RYSKA &&
+                   medve_snn_auto_prepare(
                        &candidate,result.action,result.timestamp_ms,
                        medve_snn_lab_owner_activity_ms_for(MEDVE_SNN_PET_RYSKA),
                        now_ms,true,true,&cue) &&
@@ -419,7 +421,7 @@ static void lab_poll(void)
         }
 #endif
         if(show_diag){
-        char label[640];
+        char label[768];
         char battery_label[96];
         char mic_label[96];
         if(result.microphone_real)
@@ -435,10 +437,13 @@ static void lab_poll(void)
             snprintf(battery_label,sizeof(battery_label),
                      "нет калиброванного замера");
         }
+        const char *pet_name=result.pet==MEDVE_SNN_PET_RYSKA
+                            ?"Рыська":"Пип";
         medve_snn_expression_t expr;
         const bool mapped=medve_snn_expression_get(result.action,&expr);
         snprintf(label,sizeof(label),
                  "#%u %s\n%s\n"
+                 "Питомец: %s (%s)\n"
                  "Мозг: %lu мкс | ср %lu\n"
                  "P95 %lu | пик %lu мкс\n"
                  "PSRAM: %lu КБ свободно\n"
@@ -453,6 +458,9 @@ static void lab_poll(void)
                  mapped?expr.name:"неизвестно",
                  mapped&&expr.speech?expr.speech:
                      mapped&&expr.movement?expr.movement:"...",
+                 pet_name,
+                 CONFIG_MEDVE_NATIVE_SNN_DUAL_PET_LAB
+                     ?"отдельная PSRAM":"общий LAB",
                  (unsigned long)result.elapsed_us,
                  (unsigned long)result.mean_us,
                  (unsigned long)result.p95_us,
