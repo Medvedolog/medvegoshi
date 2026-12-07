@@ -21,6 +21,7 @@
 #include "src/draw/sw/lv_draw_sw_utils.h"
 
 #include "board_es3c28p.h"
+#include "board_battery.h"
 #include "pip_screen.h"
 #include "zoo_ui.h"
 #include "ryska_screen.h"
@@ -64,6 +65,28 @@ static uint32_t flushes;
 static uint32_t flush_pixels;
 static uint32_t touch_reads_failed;
 static uint32_t touch_reads_ok;
+#if CONFIG_MEDVE_NATIVE_BATTERY_ADC_LAB
+static bool battery_init_attempted;
+static bool battery_ready;
+static int64_t battery_last_poll=-1;
+static void battery_poll(int64_t now_ms)
+{
+    if(!medve_snn_lab_active())return;
+    if(battery_last_poll>=0 && now_ms>=battery_last_poll &&
+       now_ms-battery_last_poll<5000)return;
+    battery_last_poll=now_ms;
+    if(!battery_init_attempted){
+        battery_init_attempted=true;
+        battery_ready=medve_board_battery_init();
+    }
+    medve_board_battery_t reading;
+    if(battery_ready&&medve_board_battery_read(&reading)&&
+       reading.calibrated)
+        medve_snn_lab_set_voltage(reading.millivolts,now_ms);
+}
+#else
+static inline void battery_poll(int64_t now_ms){(void)now_ms;}
+#endif
 
 /* Kept local: app_main still owns the original LCD initialization. */
 static esp_err_t send_cmd(uint8_t command)
@@ -647,7 +670,9 @@ void medve_native_ui_run(spi_device_handle_t spi,
         lv_tick_inc(passed);
         /* Publish the second boundary BEFORE LVGL reads newer touches:
            owner events must never be processed before an older SNN tick. */
-        medve_snn_lab_ui_tick(esp_timer_get_time()/1000);
+        const int64_t time_ms=esp_timer_get_time()/1000;
+        battery_poll(time_ms);
+        medve_snn_lab_ui_tick(time_ms);
         uint32_t sleep_ms = lv_timer_handler();
 #if CONFIG_MEDVE_NATIVE_SNN_LAB
         lab_poll();
