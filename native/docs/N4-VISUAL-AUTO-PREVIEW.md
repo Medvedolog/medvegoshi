@@ -63,3 +63,20 @@ binary, original-layout partition-table binary, `sdkconfig`, map,
 release, and not a substitute for checking the complete flash backup,
 board identity, storage layout, and ESP-IDF bootloader compatibility.
 The archived default application remains SNN OFF and silent.
+
+## N4F1 — source-scoped owner interactions
+
+Each physical Pip and Ryska game callback now submits an explicit
+`MEDVE_SNN_PET_PIP` or `MEDVE_SNN_PET_RYSKA` source tag. Only the
+latest accepted source can authorize a visible cue on its own active
+screen. A second pet's physical event revokes the first pet's visual
+authorization, and pause/resume clears the source metadata. Anonymous
+shadow learning events do not authorize any cue.
+
+**Crucial distinction:** this change prevents *visual cross-pet
+misrouting*, not learned-weight cross-contamination. The LAB still owns
+**one shared disposable seed=1 Cerebro**, which receives owner events
+from both pets. Separate neural PSRAM contexts and independent,
+versioned learned-brain checkpoints remain required before this can
+be called independent autonomous animal personalities. These changes
+do not modify either existing `medve_pip` or `medve_ryska` NVS state.

@@ -352,13 +352,23 @@ static void lab_poll(void)
            !medve_snn_lab_failed()){
             /* Commit only when a game screen actually accepted this cue.
              * Worker cannot touch LVGL, pet_t, flash or audio. */
+            const int64_t now_ms=esp_timer_get_time()/1000;
             medve_snn_auto_gate_t candidate=lab_auto_gate;
             medve_snn_route_t cue;
             if(medve_snn_auto_prepare(
                    &candidate,result.action,result.timestamp_ms,
-                   medve_snn_lab_owner_activity_ms(),
-                   esp_timer_get_time()/1000,true,true,&cue)){
-                if(medve_pip_screen_auto_preview(&cue)||
+                   medve_snn_lab_owner_activity_ms_for(MEDVE_SNN_PET_PIP),
+                   now_ms,true,true,&cue) &&
+               medve_pip_screen_auto_preview(&cue)){
+                lab_auto_gate=candidate;
+            }else{
+                /* Never render a Pip-triggered neural cue on Ryska.
+                 * Recheck source identity for the other screen. */
+                candidate=lab_auto_gate;
+                if(medve_snn_auto_prepare(
+                       &candidate,result.action,result.timestamp_ms,
+                       medve_snn_lab_owner_activity_ms_for(MEDVE_SNN_PET_RYSKA),
+                       now_ms,true,true,&cue) &&
                    medve_ryska_screen_auto_preview(&cue))
                     lab_auto_gate=candidate;
             }

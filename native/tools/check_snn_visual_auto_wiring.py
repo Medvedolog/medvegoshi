@@ -16,14 +16,20 @@ assert "depends on MEDVE_NATIVE_SNN_LAB" in config
 assert "config MEDVE_NATIVE_SNN_VISUAL_AUTO" in config
 assert "default n" in config
 for term in ("medve_snn_lab_pause()", "medve_snn_auto_gate_start(",
-             "medve_snn_auto_prepare(", "medve_snn_lab_owner_activity_ms()",
+             "medve_snn_auto_prepare(",
+             "medve_snn_lab_owner_activity_ms_for(MEDVE_SNN_PET_PIP)",
+             "medve_snn_lab_owner_activity_ms_for(MEDVE_SNN_PET_RYSKA)",
              "medve_pip_screen_auto_preview(&cue)",
              "medve_ryska_screen_auto_preview(&cue)"):
     assert term in ui, term
 assert "lab_auto_enabled=false;" in ui
-assert "medve_snn_lab_owner_activity_ms(void)" in lab
-assert "lab.last_owner_event_ms=-1;" in lab
-assert "lab.last_owner_event_ms=ms;" in lab
+assert "medve_snn_lab_owner_activity_ms_for(medve_snn_pet_source_t pet)" in lab
+assert "medve_snn_lab_pet_event(medve_snn_pet_source_t pet," in lab
+assert "medve_snn_pet_scope_reset(&lab.pet_scope);" in lab
+assert "lab.pet_scope=candidate;" in lab
+assert "medve_snn_lab_pet_event(MEDVE_SNN_PET_NONE,event,ms)" in lab
+assert "medve_snn_lab_pet_event(MEDVE_SNN_PET_PIP," in pip
+assert "medve_snn_lab_pet_event(MEDVE_SNN_PET_RYSKA," in ryska
 for code in (pip,ryska):
     part=code[code.index("bool medve_"+("pip" if code is pip else "ryska")+
                             "_screen_auto_preview"):]
