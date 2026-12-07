@@ -111,7 +111,8 @@ def check_catalog(lib):
             info.name.decode("ascii"), info.category,
             info.sound, info.energy_cost, info.duration_seconds,
             info.cooldown_seconds
-        ) == original, (i, original, info)
+        ) == (original[0], original[1], original[2], original[4],
+              original[5], original[6]), (i, original, info)
     assert not lib.medve_snn_action_info(N, ct.byref(Info()))
     assert not lib.medve_snn_action_context_set(
         ct.byref(Context()), b"not_a_known_field", 1
