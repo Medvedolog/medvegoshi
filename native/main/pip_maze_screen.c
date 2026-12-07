@@ -129,13 +129,12 @@ static lv_obj_t *button(lv_obj_t *page,const char *label,int x,int y,
     lv_obj_set_style_text_font(text,&medve_ru_font,0);
     lv_label_set_text(text,label);
     lv_obj_center(text);
-    lv_obj_add_event_cb(obj,action,LV_EVENT_PRESSED,arg);
     if(action==input_cb){
+        lv_obj_add_event_cb(obj,action,LV_EVENT_PRESSED,arg);
         lv_obj_add_event_cb(obj,action,LV_EVENT_RELEASED,arg);
         lv_obj_add_event_cb(obj,action,LV_EVENT_PRESS_LOST,arg);
     }else{
-        /* No double-firing: navigation only on a full click. */
-        lv_obj_remove_event_cb(obj,action);
+        /* Navigation fires only on complete clicks, not on press. */
         lv_obj_add_event_cb(obj,action,LV_EVENT_CLICKED,arg);
     }
     return obj;
