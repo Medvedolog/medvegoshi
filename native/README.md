@@ -1,6 +1,17 @@
 # MedveGoshi Native — ESP-IDF N1c LVGL prototype (ES3C28P)
 
-**EXPERIMENTAL / BUILD-ONLY / HARDWARE UNTESTED.** The current `main` and `feature/russian-game-ui` MicroPython projects are **unchanged**.
+**EXPERIMENTAL / HARDWARE UNTESTED.** Native CI now also archives a
+separate **fresh-layout laboratory kit** with bootloader, verified partition
+table and OTA_0 app. This is **NOT** a MedveGosher one-click factory image
+and must not be used as an in-place migration of existing MicroPython
+devices. See [N2T lab bundle](docs/N2T-FRESH-LAB-KIT.md).
+
+The build uses ESP-IDF 5.5.2 and targets only LCDWIKI ES3C28P. Pip and
+Ryska have independent C touch-interactive screens; a 14-pet catalogue
+shows the other 12 as still unported. Both C pets can persist in separate
+NVS namespaces on the experimental verified fresh layout; the legacy
+diagnostic firmware remains read-only. Independent host tests verify the
+save isolation and the fresh image manifest. Physical tests pending. The current `main` and `feature/russian-game-ui` MicroPython projects are **unchanged**.
 
 This folder is the first *real C firmware source* for the gradual, unified native migration specified in [the migration TZ](../docs/MEDVEGOSHI-NATIVE-MIGRATION-TZ.md). It targets **LCDWIKI ES3C28P** (ESP32-S3, ILI9341 SPI 240×320, FT6336 family touch, ES8311, 16 MiB flash). Do not use this build for Waveshare IPS 1.83 or AMOLED V1/V2.
 
@@ -235,3 +246,28 @@ The CI host regression compiles both real ESP-IDF NVS wrappers against a
 fake two-namespace driver to test isolation, corrupt CRC, read failures
 and interrupted commits. This does not substitute for physical testing of
 NVS across reboot on an actual ES3C28P.
+
+
+## N2T — First-install LAB-ONLY binary set
+
+The native GitHub Actions `native-build` job now publishes a separate
+artifact `medvegoshi-es3c28p-FRESH-LAB-ONLY-UNTESTED` **only after**
+successful fresh 16 MiB ESP-IDF compilation and exact binary partition
+table inspection.
+
+The package contains the three images at bootloader 0x0, partition table
+0x8000 and OTA_0 app 0x20000, with per-file SHA256, source commit, target
+chip, flash size, exact offsets and an explicit `automatic_flash_allowed:
+false` machine-readable gate. It is intentionally not named
+`FACTORY` and it is not consumed by MedveGosher as a native update.
+The default legacy-layout diagnostic firmware remains in its own artifact.
+
+To inspect the downloaded laboratory kit locally (without any flashing):
+
+```bash
+python3 native/tools/package_fresh_lab.py verify path/to/extracted/kit
+```
+
+See `native/docs/N2T-FRESH-LAB-KIT.md`. A full-flash backup, user-approved
+fresh installation and verified device testing remain prerequisites for
+an actual one-click installation workflow.
