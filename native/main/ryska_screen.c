@@ -385,3 +385,23 @@ bool medve_ryska_screen_preview(const medve_snn_route_t *cue)
     drawn=MEDVE_RYSKA_FRAME_COUNT;
     return true;
 }
+
+/* N4: render-only neural response; never calls pet_event/NVS/audio.
+ * A user-initiated animation or the top game drawer takes priority. */
+bool medve_ryska_screen_auto_preview(const medve_snn_route_t *cue)
+{
+    const int64_t now=esp_timer_get_time();
+    if(!initialized||lv_screen_active()!=screen||
+       medve_game_drawer_busy(&game_drawer)||
+       action_end_us>now||preview_until_us>now)return false;
+    return medve_ryska_screen_preview(cue);
+}
+void medve_ryska_screen_clear_neural_preview(void)
+{
+    preview_until_us=0;
+    if(!initialized)return;
+    drawn=MEDVE_RYSKA_FRAME_COUNT;
+    set_info(pet.asleep ? "Рыська спит" :
+             pet.food < 0.20f ? "Рыська голодна" :
+             pet.fun < 0.15f ? "Рыська скучает" : "Рыська рядом");
+}

@@ -435,6 +435,7 @@ void medve_pip_screen_open_with_back(lv_obj_t *back_screen)
     if (!initialized) return;
     return_screen = back_screen;
     medve_game_drawer_reset(&game_drawer);
+    preview_until_us=0;
     cached_phase = -1;
     lv_screen_load(pip_page);
 }
@@ -484,4 +485,22 @@ bool medve_pip_screen_preview(const medve_snn_route_t *cue)
                      (int64_t)cue->duration_ms*1000;
     displayed_mood=preview_mood;
     return true;
+}
+
+/* N4 experimental LVGL-owner-only visual output: never calls pet_event,
+ * NVS or audio. A current owner interaction and open drawer take priority. */
+bool medve_pip_screen_auto_preview(const medve_snn_route_t *cue)
+{
+    const int64_t now=esp_timer_get_time();
+    if(!initialized||lv_screen_active()!=pip_page||
+       medve_game_drawer_busy(&game_drawer)||
+       reaction_until_us>now||preview_until_us>now)return false;
+    return medve_pip_screen_preview(cue);
+}
+void medve_pip_screen_clear_neural_preview(void)
+{
+    preview_until_us=0;
+    displayed_mood=-1;
+    if(initialized&&mood_label)
+        lv_label_set_text(mood_label,mood_ru(pet_mood(&pet,0)));
 }

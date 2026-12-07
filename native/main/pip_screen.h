@@ -19,3 +19,9 @@ void medve_pip_screen_open_with_back(lv_obj_t *back_screen);
  * a manual user interaction. Never calls pet_event or marks NVS dirty. */
 #include "snn_action_route.h"
 bool medve_pip_screen_preview(const medve_snn_route_t *route);
+
+/* N4 experimental visual-only auto-mimicry and immediate cancellation.
+ * The caller must enforce lab provenance/cooldown; this layer only
+ * refuses to overwrite a real interaction or active drawer. */
+bool medve_pip_screen_auto_preview(const medve_snn_route_t *route);
+void medve_pip_screen_clear_neural_preview(void);
