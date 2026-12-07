@@ -2,6 +2,7 @@
  * No LVGL/Pip/ESP-IDF or user Flash writes.
  */
 #include "snn_action_route.h"
+#include "snn_auto_gate.h"
 #include "snn_expression.h"
 #include "snn_perf.h"
 #include <assert.h>
@@ -77,6 +78,59 @@ int main(void)
                                    0,1,true,true,true,&route));
     assert(route.source_movement==NULL);
     assert(route.pose==MEDVE_SNN_POSE_NONE);
+
+    /* Experimental auto visual cues require a real post-consent owner
+     * event and must NEVER inherit manual click/audio permission. */
+    medve_snn_auto_gate_t auto_gate;
+    medve_snn_auto_gate_start(&auto_gate,1000);
+    memset(&route,0xC3,sizeof(route));
+    sentinel=route;
+    const size_t smile=index_of("rir");
+    assert(!medve_snn_auto_prepare(&auto_gate,smile,5000,2000,5200,
+                                    true,false,&route));
+    assert(!medve_snn_auto_prepare(&auto_gate,smile,5000,2000,5200,
+                                    false,true,&route));
+    assert(!medve_snn_auto_prepare(&auto_gate,smile,5000,900,5200,
+                                    true,true,&route));
+    assert(!medve_snn_auto_prepare(&auto_gate,smile,4300,2000,4400,
+                                    true,true,&route));
+    assert(!medve_snn_auto_prepare(&auto_gate,smile,1000,2000,5100,
+                                    true,true,&route));
+    assert(!medve_snn_auto_prepare(&auto_gate,smile,5000,2000,8001,
+                                    true,true,&route));
+    assert(!medve_snn_auto_prepare(&auto_gate,index_of("dormir"),
+                                    5000,2000,5200,true,true,&route));
+    assert(memcmp(&route,&sentinel,sizeof(route))==0);
+    assert(medve_snn_auto_prepare(&auto_gate,smile,5000,2000,5200,
+                                   true,true,&route));
+    assert(route.voice==MEDVE_SNN_VOICE_NONE);
+    assert(route.duration_ms==1200);
+    assert(route.pose==MEDVE_SNN_POSE_HAPPY);
+    assert(!medve_snn_auto_prepare(&auto_gate,smile,6000,2000,6500,
+                                    true,true,&route)); /* same touch */
+    assert(!medve_snn_auto_prepare(&auto_gate,smile,9500,6900,9700,
+                                    true,true,&route)); /* cooldown */
+    medve_snn_auto_gate_start(&auto_gate,12000);
+    assert(!medve_snn_auto_prepare(&auto_gate,smile,12500,11500,15000,
+                                    true,true,&route)); /* old touch */
+    assert(medve_snn_auto_prepare(&auto_gate,smile,15000,13000,15700,
+                                   true,true,&route));
+    assert(route.voice==MEDVE_SNN_VOICE_NONE);
+
+    unsigned safe_actions=0;
+    for(size_t i=0;i<100;++i){
+        medve_snn_auto_gate_start(&auto_gate,1000);
+        if(medve_snn_auto_prepare(&auto_gate,i,5000,2000,5200,
+                                   true,true,&route)){
+            assert(route.voice==MEDVE_SNN_VOICE_NONE);
+            assert(route.duration_ms<=1200);
+            assert(route.pose!=MEDVE_SNN_POSE_NONE);
+            ++safe_actions;
+        }
+    }
+    assert(safe_actions>0 && safe_actions<100);
+    puts("OK: opt-in 100-action visual-only auto filter, fresh owner event, "
+         "cooldown, consent, silence, disabled modes");
 
     medve_snn_perf_t perf;
     medve_snn_perf_stats_t stat;

@@ -17,6 +17,7 @@ def main():
                         "-Werror","-I",str(source),
                         str(ROOT/"native/tests/test_snn_action_route.c"),
                         str(source/"snn_action_route.c"),
+                        str(source/"snn_auto_gate.c"),
                         str(source/"snn_expression.c"),
                         str(source/"snn_perf.c"),"-o",str(exe)],
                        check=True)
