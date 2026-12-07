@@ -81,6 +81,26 @@ bool medve_vida_wake(medve_vida_state_t *s, int64_t now)
     return true;
 }
 
+bool medve_vida_allow_sleep(medve_vida_state_t *s,int64_t now)
+{
+    if (!valid_time(s,now)) return false;
+    s->last_ms=now;
+    s->awake_until_ms=now-1;
+    return true;
+}
+
+bool medve_vida_restore_sleep(medve_vida_state_t *s,int64_t now)
+{
+    if (!valid_time(s,now)) return false;
+    s->last_ms=now;
+    s->awake_until_ms=now-1;
+    s->asleep=true;
+    s->going_sleep=false;
+    s->move=MEDVE_VIDA_NONE;
+    s->say=NULL;
+    return true;
+}
+
 static bool start_yawn(medve_vida_state_t *s, int64_t now,
                        const medve_vida_random_t *rng)
 {

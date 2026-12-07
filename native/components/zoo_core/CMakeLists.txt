@@ -34,5 +34,5 @@ if(NOT ZOO_ART_RESULT EQUAL 0)
     message(FATAL_ERROR "Zoo source-to-RGB565 generation failed: ${ZOO_ART_ERROR}")
 endif()
 idf_component_register(SRCS "zoo_catalog.c" "ryska_art.c" "game_scene.c" "pet_hud.c"
-    "vida_walk_sleep.c" "zoo_art.c" "zoo_care.c" "zoo_save.c"
+    "vida_walk_sleep.c" "zoo_lifecycle.c" "zoo_art.c" "zoo_care.c" "zoo_save.c"
     INCLUDE_DIRS "." REQUIRES pip_core)

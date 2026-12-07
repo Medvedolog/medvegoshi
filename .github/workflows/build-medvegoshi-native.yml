@@ -128,6 +128,7 @@ jobs:
         shell: bash
         run: |
           python3 native/tools/test_vida_walk_sleep_parity.py
+          python3 native/tools/test_zoo_lifecycle_parity.py
       - name: Verify the speaker-only DMA drain bound
         shell: bash
         run: |

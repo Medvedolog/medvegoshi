@@ -104,9 +104,18 @@ int main(void)
         tap(ACT_BACK);assert(visible==&home&&active==NULL&&saved[i]);
         assert(stored[i].asleep&&stored[i].satiety==100&&stored[i].happiness==80);
         assert(medve_zoo_game_open(p,&home)&&active->care.asleep);
+        assert(old_pose==MEDVE_ZOO_ART_ASLEEP&&!active->vida.going_sleep);
         tap(ACT_BED);tap(ACT_AFFECTION);tap(ACT_WALK);
         assert(!active->care.asleep&&active->care.happiness==100&&
                active->vida.move==MEDVE_VIDA_WALK);
+        /* Stop/reopen is still the same resident. A quick deliberate
+         * bedtime overrides the automatic source wake grace. */
+        const int64_t now=uptime_ms();
+        assert(medve_vida_init(&active->vida,now,120));
+        assert(medve_vida_wake(&active->vida,now));
+        tap(ACT_BED);
+        assert(active->vida.move==MEDVE_VIDA_YAWN);
+        tap(ACT_BED);
         tap(ACT_BACK);
         assert(!stored[i].asleep&&stored[i].happiness==100);
     }

@@ -68,6 +68,10 @@ bool medve_vida_walk_replay(medve_vida_state_t *state, int64_t now_ms,
                            double target_x, double duration_ms);
 /* Equivalent to acordar(...), with source's default 60-second awake grace. */
 bool medve_vida_wake(medve_vida_state_t *state, int64_t now_ms);
+/* An explicit owner bedtime overrides wake grace; existing movement ends normally. */
+bool medve_vida_allow_sleep(medve_vida_state_t *state, int64_t now_ms);
+/* On reopening an already asleep pet, start from sleep rather than replay yawn. */
+bool medve_vida_restore_sleep(medve_vida_state_t *state, int64_t now_ms);
 bool medve_vida_step(medve_vida_state_t *state, int64_t now_ms, bool sleep_due,
                      const medve_vida_random_t *random,
                      medve_vida_frame_t *frame);

@@ -183,6 +183,7 @@ static void clicked(lv_event_t *event)
             say("Просыпаюсь!",MEDVE_ZOO_ART_SURPRISED,now+1600);
         } else {
             active->manual_sleep=active->care.asleep=true;
+            (void)medve_vida_allow_sleep(&active->vida,now);
             reaction_until=0;
         }
         action_changed(now);
@@ -299,6 +300,7 @@ bool medve_zoo_game_open(const medve_zoo_pet_t *animal,lv_obj_t *back)
         active->initialized=true;
     }
     (void)medve_vida_init(&active->vida,now,DEFAULT_X);
+    if (sleeping()) (void)medve_vida_restore_sleep(&active->vida,now);
     active->next_minute=now+60000;
     stats_shown[0]='\0';
     reaction_until=0;
