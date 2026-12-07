@@ -41,6 +41,8 @@ typedef struct {
     int64_t monotonic_ms;
     medve_snn_sample_t sample;
     medve_reward_event_t event;
+    uint16_t voltage_mv;
+    bool voltage_real;
 } lab_command_t;
 
 typedef struct {
@@ -51,6 +53,8 @@ typedef struct {
     medve_snn_lab_sensor_t sensor; /* LVGL-owned, never deref on worker */
     medve_snn_perf_t performance; /* worker-owned */
     int64_t last_sample_second;
+    int64_t battery_sample_ms; /* UI owner only; never read by worker */
+    uint16_t battery_mv;
     medve_snn_pet_scope_t pet_scope; /* UI owner only, never worker */
     atomic_bool active;
     atomic_bool failed;
@@ -135,6 +139,8 @@ static void worker(void *arg)
                     MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),
                 .timestamp_ms=cmd.monotonic_ms,
                 .generation=cmd.generation,
+                .battery_voltage_mv=cmd.voltage_mv,
+                .battery_voltage_real=cmd.voltage_real,
                 .ok=ok&&within_budget
             };
             if(!medve_snn_lab_command_current(
@@ -159,6 +165,8 @@ bool medve_snn_lab_start(void)
         if(lab.commands)(void)xQueueReset(lab.commands);
         if(lab.results)(void)xQueueReset(lab.results);
         medve_snn_lab_sensor_init(&lab.sensor);
+        lab.battery_sample_ms=-1;
+        lab.battery_mv=0;
         medve_snn_pet_scope_reset(&lab.pet_scope);
         /* Keep last_sample_second: resetting it could resubmit an already
          * processed Cerebro second during a same-second resume. */
@@ -184,6 +192,8 @@ bool medve_snn_lab_start(void)
     lab.commands=commands;
     lab.results=results;
     lab.last_sample_second=-1;
+    lab.battery_sample_ms=-1;
+    lab.battery_mv=0;
     medve_snn_pet_scope_reset(&lab.pet_scope);
     medve_snn_lab_sensor_init(&lab.sensor);
     medve_snn_perf_init(&lab.performance);
@@ -218,6 +228,8 @@ void medve_snn_lab_pause(void)
     if(lab.commands)(void)xQueueReset(lab.commands);
     if(lab.results)(void)xQueueReset(lab.results);
     medve_snn_lab_sensor_init(&lab.sensor);
+    lab.battery_sample_ms=-1;
+    lab.battery_mv=0;
     medve_snn_pet_scope_reset(&lab.pet_scope);
 }
 bool medve_snn_lab_active(void)
@@ -275,6 +287,13 @@ int64_t medve_snn_lab_owner_activity_ms_for(medve_snn_pet_source_t pet)
     if(!medve_snn_lab_active()||medve_snn_lab_failed())return -1;
     return medve_snn_pet_scope_event_for(&lab.pet_scope,pet);
 }
+void medve_snn_lab_set_voltage(uint16_t mv,int64_t sample_ms)
+{
+    /* Physical eFuse-calibrated reading, not Li-ion percent/SoC. */
+    if(!medve_snn_lab_active()||sample_ms<0||mv<500||mv>5000)return;
+    lab.battery_mv=mv;
+    lab.battery_sample_ms=sample_ms;
+}
 void medve_snn_lab_ui_tick(int64_t ms)
 {
     if(!medve_snn_lab_active()||ms<0)return;
@@ -285,6 +304,11 @@ void medve_snn_lab_ui_tick(int64_t ms)
        pretense of real weather/weekday/battery/RTC data. */
     lab_command_t message={.kind=CMD_SAMPLE,
                            .monotonic_ms=second*1000};
+    if(lab.battery_sample_ms>=0&&ms>=lab.battery_sample_ms&&
+       ms-lab.battery_sample_ms<=10000){
+        message.voltage_real=true;
+        message.voltage_mv=lab.battery_mv;
+    }
     if(!medve_snn_lab_sensor_sample(&lab.sensor,second*1000,
                                     &message.sample))return;
     if(submit(&message))lab.last_sample_second=second;
@@ -326,6 +350,10 @@ bool medve_snn_lab_pet_event(medve_snn_pet_source_t pet,
 int64_t medve_snn_lab_owner_activity_ms_for(medve_snn_pet_source_t pet)
 {
     (void)pet;return -1;
+}
+void medve_snn_lab_set_voltage(uint16_t mv,int64_t ms)
+{
+    (void)mv;(void)ms;
 }
 void medve_snn_lab_ui_tick(int64_t ms){(void)ms;}
 bool medve_snn_lab_take(medve_snn_lab_result_t *out)
