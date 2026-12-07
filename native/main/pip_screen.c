@@ -24,6 +24,7 @@
 #include "pip_nvs.h"
 #include "pip_mood_native.h"
 #include "pip_care_native.h"
+#include "pip_maze_screen.h"
 #include "game_scene.h"
 #include "game_drawer.h"
 #include "game_hud.h"
@@ -311,15 +312,34 @@ static void on_feed(lv_event_t *event)
             esp_timer_get_time()/1000);
 }
 
+/* A real original Pip-KeyPet maze completion, not a free tap reward.
+ * Keep the original PET_PLAY refusal for an exhausted Pip. */
+static void maze_won(void)
+{
+    const int64_t now=esp_timer_get_time();
+    const int64_t sim_now=start_epoch+(now-start_us)/INT64_C(1000000);
+    if(sim_now>pet.last)pet_update(&pet,sim_now,0);
+    if(care_action(MEDVE_PIP_CARE_PLAY,INT64_C(1800000)))
+        (void)medve_snn_lab_pet_event(
+            MEDVE_SNN_PET_PIP,MEDVE_EVENT_JOGO_FIM,now/1000);
+}
 static void on_play(lv_event_t *event)
 {
     (void)event;
-    /* If the real Pip is too tired, show/voice PIP_NO but do not
-     * award the neural "game finished" event or persist fake progress. */
-    if(care_action(MEDVE_PIP_CARE_PLAY,INT64_C(1800000)))
-        (void)medve_snn_lab_pet_event(
-            MEDVE_SNN_PET_PIP,MEDVE_EVENT_JOGO_FIM,
-            esp_timer_get_time()/1000);
+    if(pet.asleep){
+        reaction=PIP_ASLEEP;
+        reaction_until_us=esp_timer_get_time()+INT64_C(1200000);
+        return;
+    }
+    if(pet.energy<pet_tune.play_tired){
+        (void)care_action(MEDVE_PIP_CARE_PLAY,INT64_C(1800000));
+        return;
+    }
+    /* No change to pet_t, NVS or SNN on launch or cancellation. */
+    if(!medve_pip_maze_screen_open(
+           pet.rng^(uint32_t)(esp_timer_get_time()/1000))){
+        ESP_LOGW(TAG,"Source Pip maze unavailable: no game reward");
+    }
 }
 
 static void on_face_tap(lv_event_t *event)
@@ -447,7 +467,7 @@ bool medve_pip_screen_create(lv_obj_t *screen)
     medve_game_hud_update(&game_hud, &pet);
     button(screen, "Ласка", 7, 256, 72, 32, on_pet);
     button(screen, "Кормить", 84, 256, 72, 32, on_feed);
-    button(screen, "Играть", 161, 256, 72, 32, on_play);
+    button(screen, "Лабиринт", 161, 256, 72, 32, on_play);
     lv_obj_t *bed=button(screen, "Спать", 5, 290, 110, 28, on_bed);
     bed_label=lv_obj_get_child(bed,0);
     displayed_bed=-1;
@@ -456,6 +476,10 @@ bool medve_pip_screen_create(lv_obj_t *screen)
 
     if (!medve_game_drawer_create(&game_drawer, screen, save_before_leave, NULL))
         ESP_LOGW(TAG, "Top game sheet could not be created");
+    /* Original MIT Pip maze shares the Pip face PSRAM buffer. Neither
+     * screen paints while the other screen is active. */
+    if(!medve_pip_maze_screen_create(pixels,pip_page,maze_won))
+        ESP_LOGW(TAG,"Original Pip maze screen unavailable");
     lv_timer_create(timer_cb, 160, NULL);
     initialized = true;
     ESP_LOGI(TAG, "Original Pip face.c + pet.c LVGL preview ready, %u bytes PSRAM",
