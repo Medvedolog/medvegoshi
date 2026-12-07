@@ -407,3 +407,19 @@ The module is NOT called at game startup: user saves remain
 untouched, the actual 100-action brain is not scheduled in
 Pip/Ryska, and real ESP32 hardware power-failure behavior
 still needs testing. See `docs/N2W-SNN-PORT-PLAN.md`.
+
+## N3C — Original 100-action decision policy in C
+
+The portable `snn_core/snn_actions.c` now evaluates the entire
+original 100-action catalogue, cooldowns, context preconditions,
+energy-cost gate, duration/lock rules, and SNN output-spike
+selection, including exact tie-breaking against output voltage.
+A build-host Python generator compiles the original
+`companion/actions.py` table into immutable native C
+data. CI compares the actual source Python policy with
+the actual C code on hundreds of contexts and execution
+sequences.
+
+**Not yet active in games:** the remaining `Cerebro`
+orchestrator and real sensor/action mappings. This step
+does not overwrite Pip/Ryska saves or start neural tasks.

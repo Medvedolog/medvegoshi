@@ -298,3 +298,44 @@ allocation and action selection, actual calling of this
 adapter from a verified game build, and the hardware power-cut
 matrix on real ESP32-S3. This code offers a verified COMPATIBLE
 PERSISTENCE INTERFACE, not an installed/activated neural brain.
+
+## N3C — Original 100-action policy and preconditions in native C
+
+`native/components/snn_core/snn_actions.c/.h` implements the pure,
+allocation-free decision policy in `companion/actions.py::Acoes`.
+
+**Source of truth**: `native/tools/gen_snn_actions_catalog.py`
+imports the exact source Python `CATALOGO` and compiled `PRECOND`
+on the **build host**, producing a gitignored
+`snn_actions_catalog.inc`. The ESP-IDF component's CMake
+configuration automatically regenerates it when the source
+catalogue changes; no MicroPython interpreter or text parser is
+present on the ESP32-S3. Exactly 100 action indices, all
+categories, names, energy costs, durations, cooldowns and sound
+flags are preserved in immutable tables.
+
+The C policy evaluates the original conditions as **OR of ANDs**
+(`|` and `,`) with source-compatible absent-key=0,
+strict `<`/`>` semantics, 40% battery-equivalent energy gate
+(`energy*10 < 400` for cost>=3), and mandatory quiet action.
+It preserves per-action cooldown timestamps, indefinite sleeping
+locks (`duration=-1`), time-bounded locks, explicit unlock and
+spike-count selection with potential as tie-breaker; fewer than
+four spikes selects the quiet action.
+
+The differential host regression
+`native/tools/test_snn_actions_parity.py` imports the genuine
+`companion.actions` and compiles **production** `snn_actions.c`.
+It checks every catalogue record and condition field, 800
+randomized source contexts (80,000 individual DNF decisions),
+800 availability masks, 800 winner selections and 200
+successive execute/lock/cooldown transitions; malformed
+action IDs are fail-closed. No source Python files are edited.
+
+**Still not an active autonomous game.** Native has not yet
+ported `Cerebro.segundo` coordination, real board sensor
+adapters, all per-action animated/audio executions, reward
+event scheduling or explicit user-approved activation.
+The computed action indices are not yet displayed by or
+scheduled into Pip/Ryska. Existing learned brain saves
+remain unchanged.

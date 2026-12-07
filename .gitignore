@@ -35,3 +35,6 @@ design_handoff_capigoshi_1c/*.dc.html
 
 # Generated from zoo/animals/ryska/face.py during native CMake configuration
 native/components/zoo_core/ryska_frames.inc
+
+# Generated from companion/actions.py at native build configuration time
+native/components/snn_core/snn_actions_catalog.inc

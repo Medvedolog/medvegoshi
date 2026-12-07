@@ -13,6 +13,7 @@ on:
       - "companion/learn.py"
       - "companion/placa.py"
       - "companion/cerebro.py"
+      - "companion/actions.py"
       - "companion/relogio.py"
       - "companion/drives.py"
       - "companion/reward.py"
@@ -124,6 +125,10 @@ jobs:
         shell: bash
         run: |
           python3 native/tools/test_brain_storage_parity.py
+      - name: Compare original 100-action selection and preconditions with native C
+        shell: bash
+        run: |
+          python3 native/tools/test_snn_actions_parity.py
       - name: Exercise Pip snapshot CRC and corruption recovery
         shell: bash
         run: |
