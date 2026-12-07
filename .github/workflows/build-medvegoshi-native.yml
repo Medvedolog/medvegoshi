@@ -162,6 +162,20 @@ jobs:
             -o /tmp/medve-es8311-mic-consent-test
           /tmp/medve-es8311-mic-consent-test
           python3 native/tools/check_es8311_duplex_wiring.py
+      - name: Verify isolated dual-pet SNN routing and source birth
+        shell: bash
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I native/main \
+            native/tests/test_snn_pet_brain_route.c \
+            -o /tmp/medve-snn-dual-pet-router-test
+          /tmp/medve-snn-dual-pet-router-test
+          python3 native/tools/check_snn_dual_pet_wiring.py
+          python3 native/tools/gen_snn_lab_birth.py \
+            --seed 1337 --symbol medve_snn_lab_birth_ryska \
+            --output /tmp/medve-snn-ryska-1337.inc
+          python3 native/tools/gen_snn_lab_birth.py \
+            --seed 1337 --symbol medve_snn_lab_birth_ryska \
+            --output /tmp/medve-snn-ryska-1337.inc --check
       - name: Validate real GPIO9 calibrated ADC voltage conversion
         shell: bash
         run: |
@@ -378,12 +392,38 @@ jobs:
           printf '%s\n' 'N4F3 BENCH ONLY: ES3C28P; untested on board.' 'Manual opt-in LAB starts microphone RX; pause stops RX.' 'Microphone PCM NOT recorded; only amplitude reaches Cerebro.' 'Contains SNN_LAB=y MIC_LAB=y PIP_AUDIO=y VISUAL_AUTO=y.' 'NOT a factory/OTA image. Backup flash and verify partitions.' > build/n4f3-mic-duplex-bench/READ-ME-FIRST.txt
           (cd build/n4f3-mic-duplex-bench && sha256sum medvegoshi_native.bin partition-table.bin sdkconfig > SHA256SUMS)
           (cd build/n4f3-mic-duplex-bench && sha256sum -c SHA256SUMS)
+          # N4F5: two independent original Python-seeded neural owners.
+          # Only one selected Cerebro advances at each 1-second sample.
+          grep -q '^# CONFIG_MEDVE_NATIVE_SNN_DUAL_PET_LAB is not set$' sdkconfig
+          sed -i 's/^# CONFIG_MEDVE_NATIVE_SNN_DUAL_PET_LAB is not set$/CONFIG_MEDVE_NATIVE_SNN_DUAL_PET_LAB=y/' sdkconfig
+          idf.py reconfigure
+          idf.py build
+          grep -q '^CONFIG_MEDVE_NATIVE_SNN_DUAL_PET_LAB=y$' sdkconfig
+          grep -q '^CONFIG_MEDVE_NATIVE_MIC_LAB=y$' sdkconfig
+          grep -q '^CONFIG_MEDVE_NATIVE_PIP_AUDIO=y$' sdkconfig
+          mkdir -p build/n4f5-dual-pet-bench
+          cp build/medvegoshi_native.bin build/n4f5-dual-pet-bench/
+          cp build/medvegoshi_native.map build/n4f5-dual-pet-bench/
+          cp build/partition_table/partition-table.bin build/n4f5-dual-pet-bench/
+          cp sdkconfig build/n4f5-dual-pet-bench/
+          printf '%s\n' 'N4F5 BENCH ONLY: two independent source-born PSRAM brains, no storage writes.' 'Pip seed=1; Ryska seed=1337; only the selected brain advances.' 'Includes manual LAB, MIC, Pip audio, opt-in visual auto.' 'NOT a production release; FIRST BACKUP existing flash/NVS and verify partition map.' > build/n4f5-dual-pet-bench/READ-ME-FIRST.txt
+          (cd build/n4f5-dual-pet-bench && sha256sum medvegoshi_native.bin partition-table.bin sdkconfig > SHA256SUMS)
+          (cd build/n4f5-dual-pet-bench && sha256sum -c SHA256SUMS)
+          sed -i 's/^CONFIG_MEDVE_NATIVE_SNN_DUAL_PET_LAB=y$/# CONFIG_MEDVE_NATIVE_SNN_DUAL_PET_LAB is not set/' sdkconfig
+          idf.py reconfigure
           sed -i 's/^CONFIG_MEDVE_NATIVE_PIP_AUDIO=y$/# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set/' sdkconfig
           sed -i 's/^CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO=y$/# CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO is not set/' sdkconfig
           sed -i 's/^CONFIG_MEDVE_NATIVE_MIC_LAB=y$/# CONFIG_MEDVE_NATIVE_MIC_LAB is not set/' sdkconfig
           idf.py reconfigure
           sed -i 's/^CONFIG_MEDVE_NATIVE_SNN_LAB=y$/# CONFIG_MEDVE_NATIVE_SNN_LAB is not set/' sdkconfig
           idf.py reconfigure
+      - name: Archive N4F5 isolated Pip/Ryska neural LAB (NOT factory)
+        uses: actions/upload-artifact@v4
+        with:
+          name: medvegoshi-es3c28p-N4F5-DUAL-PET-MIC-LAB-UNTESTED
+          path: native/build/n4f5-dual-pet-bench/
+          if-no-files-found: error
+          retention-days: 14
       - name: Archive separate N4F3 duplex MEMS bench app (NOT factory)
         uses: actions/upload-artifact@v4
         with:
