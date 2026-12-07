@@ -5,6 +5,7 @@ The portable C tests execute every original neural action. This source
 wiring guard checks the ESP-IDF/LVGL glue without claiming hardware proof.
 """
 from pathlib import Path
+import re
 root=Path(__file__).resolve().parents[2]
 ui=(root/"native/main/native_ui.c").read_text(encoding="utf-8")
 lab=(root/"native/main/snn_lab.c").read_text(encoding="utf-8")
@@ -28,8 +29,9 @@ assert "medve_snn_lab_pet_event(medve_snn_pet_source_t pet," in lab
 assert "medve_snn_pet_scope_reset(&lab.pet_scope);" in lab
 assert "lab.pet_scope=candidate;" in lab
 assert "medve_snn_lab_pet_event(MEDVE_SNN_PET_NONE,event,ms)" in lab
-assert "medve_snn_lab_pet_event(MEDVE_SNN_PET_PIP," in pip
-assert "medve_snn_lab_pet_event(MEDVE_SNN_PET_RYSKA," in ryska
+# Ignore purely formatting-only newlines in production C owner event calls.
+assert re.search(r"medve_snn_lab_pet_event\\(\\s*MEDVE_SNN_PET_PIP\\s*,", pip)
+assert re.search(r"medve_snn_lab_pet_event\\(\\s*MEDVE_SNN_PET_RYSKA\\s*,", ryska)
 for code in (pip,ryska):
     part=code[code.index("bool medve_"+("pip" if code is pip else "ryska")+
                             "_screen_auto_preview"):]
