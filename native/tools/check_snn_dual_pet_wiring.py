@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""N4F5 static source routing checks, not ESP32 hardware validation."""
+from pathlib import Path
+root=Path(__file__).resolve().parents[2]
+lab=(root/"native/main/snn_lab.c").read_text(encoding="utf-8")
+head=(root/"native/main/snn_lab.h").read_text(encoding="utf-8")
+pip=(root/"native/main/pip_screen.c").read_text(encoding="utf-8")
+ryska=(root/"native/main/ryska_screen.c").read_text(encoding="utf-8")
+ui=(root/"native/main/native_ui.c").read_text(encoding="utf-8")
+cmake=(root/"native/main/CMakeLists.txt").read_text(encoding="utf-8")
+kconfig=(root/"native/main/Kconfig.projbuild").read_text(encoding="utf-8")
+gen=(root/"native/tools/gen_snn_lab_birth.py").read_text(encoding="utf-8")
+flow=(root/".github/workflows/build-medvegoshi-native.yml").read_text(encoding="utf-8")
+assert "config MEDVE_NATIVE_SNN_DUAL_PET_LAB" in kconfig
+assert "depends on MEDVE_NATIVE_SNN_LAB" in kconfig
+assert "default n" in kconfig
+assert '"--seed" "1337"' in cmake
+assert '"--symbol" "medve_snn_lab_birth_ryska"' in cmake
+assert "content(seed=1,symbol=" in gen
+for token in (
+    '#include "snn_lab_birth_ryska.inc"',
+    "medve_snn_lab_birth_ryska,MEDVE_SNN_LAB_BIRTH_RYSKA_BYTES",
+    "medve_native_snn_psram_create(",
+    "medve_snn_owner_destroy(ryska)",
+    "medve_snn_pet_brain_route(",
+    "cmd.pet,MEDVE_SNN_PET_PIP,lab.owner,ryska_owner,dual,",
+    ".pet=resolved,",
+    ".pet=lab.selected_pet",
+    ".event=event,.pet=target",
+    "lab.selected_pet=pet;",
+    "medve_snn_lab_select_pet(medve_snn_pet_source_t pet)",
+    "medve_snn_owner_used_bytes(lab.ryska_owner)",
+): assert token in lab, token
+assert "medve_snn_pet_source_t pet;" in head
+assert "medve_snn_lab_select_pet(MEDVE_SNN_PET_PIP)" in pip
+assert "medve_snn_lab_select_pet(MEDVE_SNN_PET_RYSKA)" in ryska
+assert "result.pet==MEDVE_SNN_PET_PIP" in ui
+assert "result.pet==MEDVE_SNN_PET_RYSKA" in ui
+assert "N4F5-DUAL-PET-MIC-LAB-UNTESTED" in flow
+assert all(token not in lab for token in ("nvs_set", "esp_partition_write", "esp_littlefs_format", "fopen("))
+print("OK: dual isolated source-born Pip/Ryska Cerebro, per-pet results, no fallback or flash writes")
