@@ -150,3 +150,44 @@ seed-compatible initialiser, reward eligibility learning loop,
 clock/habits, action policies and persistent learned `brain.bin`
 state are outstanding. Until these are ported/tested, the SNN
 is compiled but **not scheduled or used by native Pip/Ryska**.
+
+## N2Z — Original 107-channel sensory encoder in pure C
+
+`native/components/snn_core/snn_encoder.h/.c` now ports the
+genuine `companion/encoder.py::Codificador`, rather than designing a
+new, incompatible input representation. The static 107-neuron layout
+and all **20 original input groups** are preserved: time, weekday,
+touch region/type/frequency, idle time, movement, orientation,
+sound intensity/event, light, battery, other-pet proximity/state,
+novelty, seven four-neuron drive groups, last-action hash,
+response, weather and temperature.
+
+Every call to `medve_snn_encoder_encode()` samples all continuous
+inputs into the original integer tent/population curves, handles
+circular time and discrete binary groups, and re-arms 3-tick event
+bursts. `medve_snn_encoder_spikes()` then consumes exactly one
+caller-supplied 8-bit draw for each nonzero activated input
+*without* a pending burst, as in the original Python
+`random.getrandbits(8)` code. Burst spikes take precedence over
+probabilistic spikes and decrement on every 50ms tick. The C
+engine leaves encoded state untouched if input event indices or
+output-buffer capacity are invalid. No physical sensors, RNG
+implementation, Python runtime, heap allocations or flash writes
+are part of this module.
+
+CI runs `native/tools/test_snn_encoder_parity.py`. That script
+directly imports the production `companion.encoder.Codificador`
+and `companion.clima.indice`, and calls the compiled, production
+C implementation on the same input readings. It compares all
+107 activations, burst counters, output spike indices and the
+*exact number and order* of random draws over 80 sets of
+readings × 7 successive SNN ticks, plus invalid-input
+fail-closed tests. Weather aliases and absent readings are
+covered.
+
+**Still outstanding:** physical sensor adapters, original
+`snn.Rede` seed-compatible weights/CSR initialisation,
+recurrent SNN ↔ encoder scheduler, original reward and
+STDP/R-STDP learning orchestrator, decision/action system,
+and import/export of each animal's backed-up `brain.bin`.
+This C encoder is compiled but not yet used to drive Pip/Ryska.

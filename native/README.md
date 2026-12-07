@@ -353,3 +353,20 @@ current buffers. This is only the numerical network runtime; neural
 initialisation, the original 107-channel encoder, STDP/R-STDP
 orchestration, action selection and safely migrated brain saves
 remain to be implemented and enabled.
+
+## N2Z — Native sensory encoder, parity-tested against Python
+
+`native/components/snn_core/snn_encoder.c` now implements all
+20 original input groups (107 neurons) from `companion/encoder.py`:
+population-coded sensors, eight circular time neurons, per-event
+three-tick spike bursts, seven drive groups, previous-action bits,
+weather and temperature. Each 50ms spike draw takes a caller-
+provided 8-bit RNG callback in the **same order** as the original.
+The C module has no Python runtime, heap, I/O or ESP-IDF dependencies.
+
+A new differential test invokes the **real** Python Codificador and
+compiled production C with identical readings and RNG streams.
+Successful tests do not mean the brain is active in either pet:
+actual sensor acquisition, seeded network initialisation,
+learning, action choice and independent persistent weights
+remain pending. See `docs/N2W-SNN-PORT-PLAN.md`.

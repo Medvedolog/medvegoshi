@@ -8,6 +8,8 @@ on:
       - "native/**"
       - "zoo/animals/ryska/face.py"
       - "companion/nucleo.py"
+      - "companion/encoder.py"
+      - "companion/clima.py"
       - "companion/config.py"
       - ".github/workflows/build-medvegoshi-native.yml"
 concurrency:
@@ -103,6 +105,10 @@ jobs:
         shell: bash
         run: |
           python3 native/tools/test_snn_runtime_parity.py
+      - name: Parity-test original 107-input sensory encoder vs native C
+        shell: bash
+        run: |
+          python3 native/tools/test_snn_encoder_parity.py
       - name: Exercise Pip snapshot CRC and corruption recovery
         shell: bash
         run: |
