@@ -10,6 +10,8 @@
 #include "audio_es8311.h"
 #include "board_es3c28p.h"
 #include "sdkconfig.h"
+#include "audio_mic_level.h"
+#include "esp_timer.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -25,12 +27,19 @@
 #include "freertos/task.h"
 #include "voice.h"
 
-#if CONFIG_MEDVE_NATIVE_PIP_AUDIO
+#if CONFIG_MEDVE_NATIVE_PIP_AUDIO || CONFIG_MEDVE_NATIVE_MIC_LAB
 static const char *TAG = "medve_pip_audio";
 enum { FRAMES = 256, MAX_BLOCKS = (BOARD_AUDIO_SAMPLE_RATE * 3 / FRAMES) + 1 };
 
 typedef struct {
     i2s_chan_handle_t tx;
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+    i2s_chan_handle_t rx;
+    bool mic_running; /* only audio task owns I2S0 RX */
+    bool mic_failed;
+    int64_t suppress_until_ms;
+    uint32_t mic_errors;
+#endif
     esp_codec_dev_handle_t codec;
     QueueHandle_t events;
     i2c_master_bus_handle_t bus;
@@ -42,13 +51,25 @@ typedef struct {
 } pip_audio_session_t;
 
 static pip_audio_session_t session;
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+static portMUX_TYPE mic_lock=portMUX_INITIALIZER_UNLOCKED;
+static bool mic_requested; /* lock-protected: LVGL opt-in */
+static bool mic_valid;
+static medve_audio_mic_snapshot_t mic_latest;
+#endif
 
 /* Called only by the audio task. Construction occurs once per boot. */
 static bool session_open(pip_audio_session_t *s)
 {
     const i2s_chan_config_t cfg =
         I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+    /* Source: Xiaozhi LCDWIKI. Allocate RX+TX *together* on I2S0,
+     * sharing BCLK, WS, MCLK. No second competing I2S controller. */
+    if (i2s_new_channel(&cfg, &s->tx, &s->rx) != ESP_OK) return false;
+#else
     if (i2s_new_channel(&cfg, &s->tx, NULL) != ESP_OK) return false;
+#endif
 
     i2s_std_config_t std = {
         .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(BOARD_AUDIO_SAMPLE_RATE),
@@ -57,11 +78,19 @@ static bool session_open(pip_audio_session_t *s)
         .gpio_cfg = {
             .mclk = BOARD_I2S_MCLK, .bclk = BOARD_I2S_BCLK,
             .ws = BOARD_I2S_WS, .dout = BOARD_I2S_DOUT,
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+            .din = BOARD_I2S_DIN,
+#else
             .din = I2S_GPIO_UNUSED,
+#endif
         },
     };
     std.clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_256;
     if (i2s_channel_init_std_mode(s->tx, &std) != ESP_OK) return false;
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+    if (i2s_channel_init_std_mode(s->rx, &std) != ESP_OK) return false;
+    /* RX is configured, but stays DISABLED until explicit LAB consent. */
+#endif
     /* Codec init needs clocking; the PA remains disabled. */
     if (i2s_channel_enable(s->tx) != ESP_OK) return false;
 
@@ -73,6 +102,9 @@ static bool session_open(pip_audio_session_t *s)
     audio_codec_i2s_cfg_t i2s_cfg = {
         .port = I2S_NUM_0,
         .tx_handle = s->tx,
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+        .rx_handle = s->rx,
+#endif
     };
     const audio_codec_ctrl_if_t *ctrl = audio_codec_new_i2c_ctrl(&i2c_cfg);
     const audio_codec_data_if_t *data = audio_codec_new_i2s_data(&i2s_cfg);
@@ -82,7 +114,11 @@ static bool session_open(pip_audio_session_t *s)
     es8311_codec_cfg_t codec_cfg = {
         .ctrl_if = ctrl,
         .gpio_if = gpio,
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+        .codec_mode = ESP_CODEC_DEV_WORK_MODE_BOTH,
+#else
         .codec_mode = ESP_CODEC_DEV_WORK_MODE_DAC,
+#endif
         .pa_pin = BOARD_AUDIO_PA,
         .pa_reverted = true,
         .master_mode = false,
@@ -93,7 +129,11 @@ static bool session_open(pip_audio_session_t *s)
     const audio_codec_if_t *codec = es8311_codec_new(&codec_cfg);
     if (!codec) return false;
     esp_codec_dev_cfg_t dev_cfg = {
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+        .dev_type = ESP_CODEC_DEV_TYPE_IN_OUT,
+#else
         .dev_type = ESP_CODEC_DEV_TYPE_OUT,
+#endif
         .codec_if = codec,
         .data_if = data,
     };
@@ -102,17 +142,30 @@ static bool session_open(pip_audio_session_t *s)
 
     esp_codec_dev_sample_info_t sample = {
         .sample_rate = BOARD_AUDIO_SAMPLE_RATE,
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+        /* Source Xiaozhi: mono codec samples on stereo Philips I2S bus. */
+        .channel = 1,
+        .channel_mask = 0,
+#else
         .channel = 2,
         .channel_mask = 0x03,
+#endif
         .bits_per_sample = 16,
     };
     if (esp_codec_dev_open(s->codec, &sample) != ESP_CODEC_DEV_OK) return false;
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+    if (esp_codec_dev_set_in_gain(s->codec,30.0f)!=ESP_CODEC_DEV_OK) return false;
+#endif
     if (esp_codec_dev_set_out_vol(s->codec, 20.0f) != ESP_CODEC_DEV_OK) return false;
 
     /* Prime the I2S DMA before allowing the amplifier to switch on.
      * Hold PA disabled and stop I2S when no voice is playing. */
     gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF);
+#if !CONFIG_MEDVE_NATIVE_MIC_LAB
     if (i2s_channel_disable(s->tx) != ESP_OK) return false;
+#endif
+    /* Shared duplex TX remains clocked but GPIO1 amplifier is OFF.
+     * Hardware PCM RX is not enabled until the user explicitly agrees. */
     return true;
 }
 
