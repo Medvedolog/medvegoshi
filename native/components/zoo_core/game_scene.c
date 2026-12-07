@@ -81,17 +81,22 @@ static void dot(const painter_t *p, int x, int y, uint16_t color)
 }
 static void fill(painter_t *p, int x0,int y0,int x1,int y1,uint16_t color)
 {
-    if(x0<0)x0=0; if(y0<0)y0=0;
-    if(x1>p->w)x1=p->w; if(y1>p->h)y1=p->h;
+    if(x0<0)x0=0;
+    if(y0<0)y0=0;
+    if(x1>p->w)x1=p->w;
+    if(y1>p->h)y1=p->h;
     for(int y=y0;y<y1;y++)
         for(int x=x0;x<x1;x++) p->px[(size_t)y*(size_t)p->w+(size_t)x]=color;
 }
 static void ell(painter_t *p,int cx,int cy,int rx,int ry,uint16_t color)
 {
-    if(rx<1)rx=1; if(ry<1)ry=1;
+    if(rx<1)rx=1;
+    if(ry<1)ry=1;
     int x0=cx-rx,x1=cx+rx,y0=cy-ry,y1=cy+ry;
-    if(x0<0)x0=0; if(y0<0)y0=0;
-    if(x1>=p->w)x1=p->w-1; if(y1>=p->h)y1=p->h-1;
+    if(x0<0)x0=0;
+    if(y0<0)y0=0;
+    if(x1>=p->w)x1=p->w-1;
+    if(y1>=p->h)y1=p->h-1;
     for(int y=y0;y<=y1;y++){
         int64_t dy=(int64_t)(y-cy)*(y-cy)*rx*rx;
         int64_t rhs=(int64_t)rx*rx*ry*ry;
@@ -107,9 +112,12 @@ static void triangle(painter_t *p,int x0,int y0,int x1,int y1,
     /* Edge functions, tolerant to both winding orders. */
     int lo_x=x0<x1?x0:x1,hi_x=x0>x1?x0:x1;
     int lo_y=y0<y1?y0:y1,hi_y=y0>y1?y0:y1;
-    if(x2<lo_x)lo_x=x2; if(x2>hi_x)hi_x=x2;
-    if(y2<lo_y)lo_y=y2; if(y2>hi_y)hi_y=y2;
-    if(lo_x<0)lo_x=0; if(lo_y<0)lo_y=0;
+    if(x2<lo_x)lo_x=x2;
+    if(x2>hi_x)hi_x=x2;
+    if(y2<lo_y)lo_y=y2;
+    if(y2>hi_y)hi_y=y2;
+    if(lo_x<0)lo_x=0;
+    if(lo_y<0)lo_y=0;
     if(hi_x>=p->w)hi_x=p->w-1;
     if(hi_y>=p->h)hi_y=p->h-1;
     int winding=(x1-x0)*(y2-y0)-(y1-y0)*(x2-x0);
