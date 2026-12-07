@@ -42,6 +42,20 @@ menu "MedveGoshi Native diagnostics"
             persistence, NVS writes or flash formatting is permitted.
             The lab must be explicitly activated each boot.
 
+    config MEDVE_NATIVE_MIC_LAB
+        bool "LAB-only ES8311 MEMS microphone PCM16 input (manual consent)"
+        depends on MEDVE_NATIVE_SNN_LAB && !MEDVE_NATIVE_AUDIO_SMOKE
+        default n
+        help
+            Experimental ESP32-S3 I2S0 RX GPIO6, ES8311 ADC in one audio
+            owner task with the existing Pip TX GPIO8. Compiled OFF by
+            default. Only captures after the user manually starts the
+            neural LAB; pausing LAB stops RX. Never saves raw audio,
+            recognizes speech, calls network, changes pet state, controls
+            sound playback, or writes flash. A PCM16 mean-absolute
+            amplitude is submitted with a fresh hardware timestamp.
+            Not a sound level in dB SPL: hardware validation required.
+
     config MEDVE_NATIVE_AUDIO_SMOKE
         bool "Enable experimental ES8311 speaker sine test at boot"
         default n
