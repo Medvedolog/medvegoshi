@@ -10,7 +10,7 @@ enum { MEDVE_ZOO_PET_COUNT = 14 };
 typedef struct {
     const char *id;       /* stable save key */
     const char *name_ru;  /* canonical visible name */
-    bool playable;        /* only a genuinely ported native app */
+    bool playable;        /* dedicated app; other IDs use shared adult Zoo */
 } medve_zoo_pet_t;
 
 size_t medve_zoo_count(void);

@@ -1,8 +1,9 @@
-/* Native 14-pet catalogue, with honest statuses for unported games.
+/* Native 14-pet catalogue: dedicated Pip/Ryska and shared adult Zoo.
  * No save writes or character replacement happen in this menu.
  */
 #include "zoo_ui.h"
 #include "zoo_catalog.h"
+#include "zoo_game_screen.h"
 #include "pip_screen.h"
 #include "ryska_screen.h"
 #include <string.h>
@@ -75,13 +76,12 @@ static void choose_animal(lv_event_t *event)
         return;
     }
     if (animal->playable && strcmp(animal->id, "ryska") == 0 && ryska_ready) {
-        medve_ryska_screen_open();
+        medve_ryska_screen_open_with_back(zoo_list_page);
         return;
     }
+    if (!animal->playable && medve_zoo_game_open(animal,zoo_list_page)) return;
     lv_label_set_text(detail_name, animal->name_ru);
-    lv_label_set_text(detail_status, animal->playable
-        ? "Экран временно недоступен.\nНе хватает памяти."
-        : "Этот друг уже есть в списке.\nЕго игра пока переносится на C.\nСохранения не меняются.");
+    lv_label_set_text(detail_status, "Экран временно недоступен.\nСохранения не меняются.");
     lv_screen_load(zoo_detail_page);
 }
 
@@ -110,7 +110,7 @@ bool medve_zoo_ui_create(bool pip_available, bool ryska_available)
         const medve_zoo_pet_t *animal = medve_zoo_at(i);
         lv_obj_t *item = make_button(list, animal->name_ru, 204, 39,
                                      choose_animal, (void *)animal);
-        const bool available = animal->playable &&
+        const bool available = !animal->playable ||
             ((strcmp(animal->id, "pip") == 0 && pip_ready) ||
              (strcmp(animal->id, "ryska") == 0 && ryska_ready));
         if (!available)

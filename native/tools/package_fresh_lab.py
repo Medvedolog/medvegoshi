@@ -24,7 +24,11 @@ MAX_BOOTLOADER_BYTES = 0x8000
 PARTITION_OFFSET = 0x8000
 PARTITION_CAPACITY = 0x1000
 IMAGE_CHIP_ID = 0x0009   # esp_image_header_t chip_id for ESP32-S3
-SCHEMA = 1
+SCHEMA = 2
+NVS_NAMESPACES = {
+    1: ["medve_pip", "medve_ryska"],
+    2: ["medve_pip", "medve_ryska", "medve_zoo"],
+}
 
 PARTS = (
     ("bootloader", "bootloader.bin", 0x00000000, MAX_BOOTLOADER_BYTES),
@@ -32,7 +36,7 @@ PARTS = (
     ("ota_0", "medvegoshi_native.bin", APP_OFFSET, APP_CAPACITY),
 )
 
-INSTRUCTIONS = """MedveGoshi Native / ES3C28P
+INSTRUCTIONS_V1 = """MedveGoshi Native / ES3C28P
 LABORATORY BUILD - UNTESTED ON REAL HARDWARE
 
 STOP: THIS IS NOT A ONE-CLICK FACTORY FIRMWARE OR AN IN-PLACE UPDATE.
@@ -58,6 +62,11 @@ Use only after hardware smoke tests and a properly reviewed installer
 are available. README is intentionally a warning, not a flashing guide.
 """
 
+INSTRUCTIONS = INSTRUCTIONS_V1.replace(
+    "Pip and Ryska use separate NVS namespaces only on the fresh profile.",
+    "Pip, Ryska and the adult Zoo use separate NVS namespaces on the fresh profile.\n"
+    "Zoo uses an isolated key per actor; older MicroPython saves are not migrated."
+)
 
 class BundleError(ValueError):
     pass
@@ -112,7 +121,7 @@ def new_manifest(source_sha: str, components: dict) -> dict:
         "automatic_flash_allowed": False,
         "destructive_partition_change": True,
         "firmware_commit": source_sha.lower(),
-        "nvs_namespaces": ["medve_pip", "medve_ryska"],
+        "nvs_namespaces": NVS_NAMESPACES[SCHEMA].copy(),
         "components": components,
     }
 
@@ -144,13 +153,14 @@ def verify(directory: Path) -> dict:
     try:
         meta = json.loads((directory / "FLASH-MANIFEST.json").read_text(
             encoding="utf-8"))
-        if (meta["schema_version"] != SCHEMA or meta["board_id"] != BOARD_ID
+        schema = meta["schema_version"]
+        if (type(schema) is not int or schema not in NVS_NAMESPACES or meta["board_id"] != BOARD_ID
             or meta["chip"] != SOC or meta["flash_size_bytes"] != FLASH_BYTES
             or meta["flash_profile"] != "fresh-dual-ota-littlefs-16m"
             or meta["status"] != "LAB_ONLY_UNTESTED"
             or meta["automatic_flash_allowed"] is not False
             or meta["destructive_partition_change"] is not True
-            or meta["nvs_namespaces"] != ["medve_pip", "medve_ryska"]):
+            or meta["nvs_namespaces"] != NVS_NAMESPACES[schema]):
             raise BundleError("unsafe or unexpected manifest metadata")
         if not re.fullmatch(r"[a-f0-9]{40}", meta["firmware_commit"]):
             raise BundleError("bad source commit in manifest")
@@ -175,7 +185,8 @@ def verify(directory: Path) -> dict:
             for name in ("bootloader", "partitions", "ota_0"))
         if (directory / "SHA256SUMS").read_text(encoding="ascii") != expected_sums:
             raise BundleError("SHA256SUMS mismatch")
-        if (directory / "README-LAB-ONLY.txt").read_text(encoding="utf-8") != INSTRUCTIONS:
+        expected_notice = INSTRUCTIONS_V1 if schema == 1 else INSTRUCTIONS
+        if (directory / "README-LAB-ONLY.txt").read_text(encoding="utf-8") != expected_notice:
             raise BundleError("missing or altered installation warning")
         return meta
     except (OSError, KeyError, TypeError, json.JSONDecodeError) as error:

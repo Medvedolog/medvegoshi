@@ -6,6 +6,7 @@
 #include "ryska_screen.h"
 #include "ryska_art.h"
 #include "ryska_nvs.h"
+#include "pip_care_native.h"
 #include "game_scene.h"
 #include "game_drawer.h"
 #include "game_hud.h"
@@ -38,7 +39,7 @@ static pet_t pet;
 static bool initialized;
 static int64_t origin_us, epoch;
 static int64_t action_end_us;
-static int action; /* 0 idle, 1 greet, 2 eat, 3 play, 4 walk */
+static int action; /* 0 idle, 1 greet, 2 eat, 3 play, 4 walk, 5 asleep, 6 tired */
 static int preview_kind;
 static int64_t preview_until_us;
 static int play_count;
@@ -127,10 +128,21 @@ static void on_feed(lv_event_t *event)
 static void on_play(lv_event_t *event)
 {
     (void)event;
-    (void)pet_event(&pet, PET_PLAY);
-    mark_changed();
+    const int64_t now = esp_timer_get_time();
+    const int64_t clock_s = epoch + (now - origin_us) / INT64_C(1000000);
+    if (clock_s > pet.last) pet_update(&pet, clock_s, 0);
     preview_until_us = 0; /* physical user input overrides visual preview */
-    (void)medve_snn_lab_pet_event(MEDVE_SNN_PET_RYSKA,MEDVE_EVENT_JOGO_FIM,esp_timer_get_time()/1000);
+    medve_pip_care_result_t result;
+    if (!medve_pip_care_apply(&pet, MEDVE_PIP_CARE_PLAY, &result)) return;
+    if (!result.changed) {
+        /* Do not persist, increment play count or train Cerebro for a refusal. */
+        animate(result.asleep ? 5 : 6, INT64_C(1200000),
+                result.asleep ? "Рыська спит" : "Рыська устала");
+        return;
+    }
+    mark_changed();
+    (void)medve_snn_lab_pet_event(MEDVE_SNN_PET_RYSKA, MEDVE_EVENT_JOGO_FIM,
+                                  now / 1000);
     ++play_count;
     if (play_count % 3 == 0)
         animate(4, INT64_C(2100000), "Рыська гуляет");
@@ -192,6 +204,8 @@ static medve_ryska_frame_t choose_frame(int64_t now)
         case 2: return (beat & 1u) ? RYSKA_EAT_OPEN : RYSKA_EAT_CLOSED;
         case 3: return (beat & 1u) ? RYSKA_JUMP_HIGH : RYSKA_JUMP_LOW;
         case 4: return (beat & 1u) ? RYSKA_WALK_LEFT : RYSKA_WALK_RIGHT;
+        case 5: return RYSKA_ASLEEP;
+        case 6: return RYSKA_SAD;
         default: break;
         }
     }

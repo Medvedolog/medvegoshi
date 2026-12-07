@@ -9,7 +9,7 @@ import struct
 import tempfile
 
 from package_fresh_lab import (
-    APP_CAPACITY, BundleError, PARTITION_OFFSET,
+    APP_CAPACITY, BundleError, PARTITION_OFFSET, INSTRUCTIONS, INSTRUCTIONS_V1,
     package, verify,
 )
 from verify_partition_binary import EXPECTED, FRESH_EXPECTED
@@ -57,7 +57,8 @@ with tempfile.TemporaryDirectory() as work:
     assert good["destructive_partition_change"] is True
     assert good["components"]["partitions"]["flash_offset"] == f"0x{PARTITION_OFFSET:08x}"
     assert good["components"]["ota_0"]["flash_offset"] == "0x00020000"
-    assert good["nvs_namespaces"] == ["medve_pip", "medve_ryska"]
+    assert good["schema_version"] == 2
+    assert good["nvs_namespaces"] == ["medve_pip", "medve_ryska", "medve_zoo"]
     assert verify(out) == good
     rejects(lambda: package(boot, parts, app, out, "b" * 40), "nonempty output")
 
@@ -93,7 +94,17 @@ with tempfile.TemporaryDirectory() as work:
     meta_file.write_text(json.dumps(good), encoding="utf-8")
     assert verify(out) == good
 
-    (out / "README-LAB-ONLY.txt").unlink()
+    warning_file = out / "README-LAB-ONLY.txt"
+    old = dict(good, schema_version=1, nvs_namespaces=["medve_pip", "medve_ryska"])
+    meta_file.write_text(json.dumps(old), encoding="utf-8")
+    warning_file.write_text(INSTRUCTIONS_V1, encoding="utf-8")
+    assert verify(out) == old
+    meta_file.write_text(json.dumps(dict(old, schema_version=2)), encoding="utf-8")
+    warning_file.write_text(INSTRUCTIONS, encoding="utf-8")
+    rejects(lambda: verify(out), "schema 2 hides the Zoo namespace")
+    meta_file.write_text(json.dumps(good), encoding="utf-8")
+    assert verify(out) == good
+    warning_file.unlink()
     rejects(lambda: verify(out), "deleted destructive-install warning")
 
 print("OK: fresh lab kit metadata, hashes, chip ID, legacy rejection, offsets and warnings")

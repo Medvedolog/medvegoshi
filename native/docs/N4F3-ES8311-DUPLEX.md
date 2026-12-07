@@ -21,12 +21,13 @@ configured as IN_OUT. Shared I2C bus on GPIO15/16.
 
 `CONFIG_MEDVE_NATIVE_SNN_LAB=y` and
 `CONFIG_MEDVE_NATIVE_MIC_LAB=y` are both required. Microphone support
-defaults OFF even if the LAB is built. RX starts disabled, and only
-`Диагностика > Включить тест мозга` calls
-`medve_audio_mic_request(true)`; pausing LAB and worker failure
-call the matching disable. The audio service owns all codec and I2S
-operations. The main LVGL/owner task only reads timestamped aggregate
-amplitude samples.
+defaults OFF even if the LAB is built. After `Диагностика >
+Включить тест мозга`, use the separate `Включить микрофон`
+button; starting the brain alone does not grant consent. The
+`Выключить микрофон` button, LAB pause and worker failure revoke
+the request and discard unpublished amplitude. Resume requires
+a new opt-in. The audio service owns all codec and I2S operations.
+The main LVGL/owner task only reads timestamped aggregate amplitude.
 
 No raw PCM is written to NVS, LittleFS, network, display, or user files;
 speech transcription is not implemented. The microphone is inactive in
@@ -60,7 +61,8 @@ before an app-only bench test. This is not a factory image or OTA
 release; flashing a whole image is NOT authorized by this document.
 
 On ES3C28P: verify sound level rises with a voice near the microphone;
-verify silence is close to zero; test repeated LAB pause/resume,
+verify silence is close to zero. Confirm brain start/resume alone leaves
+the microphone off. Test explicit enable/disable, LAB pause/resume,
 Pip voice playback while LAB runs, no RX samples or feedback reactions
 during playback, stale/failed microphone disconnection, and no
 change to NVS. Check memory/stack and LCD FPS.
@@ -70,7 +72,7 @@ change to NVS. Check memory/stack and LCD FPS.
 The ESP codec device library enables both I2S channels when `esp_codec_dev_open`
 is called for `ESP_CODEC_DEV_TYPE_IN_OUT`. N4F3 explicitly disables RX
 *after* the open, before declaring the audio owner ready. The audio
-owner reenables RX only on manual LAB consent and disables it on pause.
+owner reenables RX only on explicit microphone consent and disables it on pause.
 A failure to establish the initially disabled RX state aborts audio
 service initialization; no silent recording fallback is allowed.
 

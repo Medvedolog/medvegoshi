@@ -402,6 +402,11 @@ void medve_snn_lab_set_sound(uint8_t level,int64_t sample_ms)
     lab.sound_level=level;
     lab.sound_sample_ms=sample_ms;
 }
+void medve_snn_lab_clear_sound(void)
+{
+    lab.sound_sample_ms=-1;
+    lab.sound_level=0;
+}
 void medve_snn_lab_ui_tick(int64_t ms)
 {
     if(!medve_snn_lab_active()||ms<0)return;
@@ -483,6 +488,7 @@ void medve_snn_lab_set_sound(uint8_t level,int64_t ms)
 {
     (void)level;(void)ms;
 }
+void medve_snn_lab_clear_sound(void){}
 void medve_snn_lab_ui_tick(int64_t ms){(void)ms;}
 bool medve_snn_lab_take(medve_snn_lab_result_t *out)
 {

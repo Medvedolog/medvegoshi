@@ -41,8 +41,21 @@ assert post_open<disable_rx<mic_read
 assert "if(i2s_channel_disable(s->rx)!=ESP_OK)" in audio
 assert audio.index("esp_codec_dev_open(s->codec, &sample)") < audio.index("i2s_channel_disable(s->rx)") < audio.index("esp_codec_dev_set_in_gain(")
 assert "int16_t mono[FRAMES]={0};" in audio
-assert "medve_audio_mic_request(true)" in ui
-assert "medve_audio_mic_request(false)" in ui
+mic_button_callback=ui[ui.index("static void lab_mic_cb("):
+                       ui.index("static void lab_toggle_cb(")]
+stop=ui[ui.index("static void lab_mic_stop("):ui.index("static void lab_mic_cb(")]
+brain=ui[ui.index("static void lab_toggle_cb("):ui.index("static void lab_poll(")]
+failure=ui[ui.index("if(medve_snn_lab_failed())"):]
+assert ui.count("medve_audio_mic_request(true)")==1
+assert "medve_audio_mic_request(true)" in mic_button_callback
+assert "medve_audio_mic_request(true)" not in brain
+assert "medve_audio_mic_request(false)" in stop
+assert "medve_snn_lab_clear_sound();" in stop
+assert "lab_mic_enabled=false" in stop
+assert "lab_mic_stop();" in brain and "lab_mic_stop();" in failure
+assert "lv_obj_add_event_cb(lab_mic_button,lab_mic_cb,LV_EVENT_CLICKED,NULL)" in ui
+assert 'make_label(lab_mic_button,"Включить микрофон"' in ui
+assert "lv_obj_add_state(lab_mic_button,LV_STATE_DISABLED)" in ui
 assert "mic_lab_poll(time_ms)" in ui
 assert "medve_snn_lab_set_sound(reading.level,reading.sample_ms)" in ui
 assert "medve_snn_lab_set_sound(uint8_t level,int64_t sample_ms)" in lab

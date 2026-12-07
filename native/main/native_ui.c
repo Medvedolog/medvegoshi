@@ -52,6 +52,11 @@ static lv_obj_t *label_diag;
 #if CONFIG_MEDVE_NATIVE_SNN_LAB
 static lv_obj_t *lab_label;
 static lv_obj_t *lab_button;
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+static lv_obj_t *lab_mic_button;
+static bool lab_mic_enabled; /* request accepted, not a hardware result */
+static int64_t lab_mic_enabled_ms;
+#endif
 static medve_snn_lab_result_t lab_latest;
 static medve_snn_route_gate_t lab_route_gate;
 static bool lab_has_latest;
@@ -70,7 +75,7 @@ static uint32_t touch_reads_ok;
  * Raw microphone samples NEVER leave the audio owner's task stack. */
 static void mic_lab_poll(int64_t now_ms)
 {
-    if(!medve_snn_lab_active())return;
+    if(!lab_mic_enabled||!medve_snn_lab_active())return;
     medve_audio_mic_snapshot_t reading;
     if(medve_audio_mic_latest(now_ms,&reading))
         medve_snn_lab_set_sound(reading.level,reading.sample_ms);
@@ -344,12 +349,46 @@ static void lab_auto_cb(lv_event_t *event)
     }
 }
 #endif
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+static void lab_mic_stop(void)
+{
+    if(lab_mic_enabled)(void)medve_audio_mic_request(false);
+    lab_mic_enabled=false;
+    medve_snn_lab_clear_sound();
+    lv_label_set_text(lv_obj_get_child(lab_mic_button,0),
+                      "Включить микрофон");
+}
+
+static void lab_mic_cb(lv_event_t *event)
+{
+    (void)event;
+    if(!medve_snn_lab_active()||medve_snn_lab_failed())return;
+    if(lab_mic_enabled){
+        lab_mic_stop();
+        lv_label_set_text(lab_label,"Микрофон выключен.");
+    }else{
+        /* The Brain Start button never grants microphone consent. */
+        const int64_t now_ms=esp_timer_get_time()/1000;
+        if(!medve_audio_mic_request(true)){
+            lv_label_set_text(lab_label,"Микрофон недоступен.");
+            return;
+        }
+        lab_mic_enabled_ms=now_ms;
+        lab_mic_enabled=true;
+        lv_label_set_text(lv_obj_get_child(lab_mic_button,0),
+                          "Выключить микрофон");
+        lv_label_set_text(lab_label,"Микрофон: только уровень, без записи.");
+    }
+}
+#endif
+
 static void lab_toggle_cb(lv_event_t *event)
 {
     (void)event;
     if(medve_snn_lab_active()){
 #if CONFIG_MEDVE_NATIVE_MIC_LAB
-        (void)medve_audio_mic_request(false);
+        lab_mic_stop();
+        lv_obj_add_state(lab_mic_button,LV_STATE_DISABLED);
 #endif
         medve_snn_lab_pause();
         lab_has_latest=false;
@@ -370,9 +409,8 @@ static void lab_toggle_cb(lv_event_t *event)
             lab_has_latest=false;
             medve_snn_route_gate_init(&lab_route_gate);
 #if CONFIG_MEDVE_NATIVE_MIC_LAB
-            /* Explicit operator consent. RX was disabled since boot. */
-            if(!medve_audio_mic_request(true))
-                ESP_LOGW(TAG,"ES8311 microphone unavailable; LAB runs without audio");
+            lab_mic_stop();
+            lv_obj_remove_state(lab_mic_button,LV_STATE_DISABLED);
 #endif
 #if CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO
             lab_auto_enabled=false;
@@ -384,7 +422,7 @@ static void lab_toggle_cb(lv_event_t *event)
         lv_label_set_text(lab_label,ok
             ? "Теневой LAB. Тач FT6336.\n"
               "Аккум: GPIO9 (мВ); часы uptime.\n"
-              "ES8311 микрофон: если включен в сборке.\n"
+              "Микрофон выключен.\n"
               "RTC/IMU нет; автозвук выключен."
             : "Отказ: PSRAM или очередь.\nСохранения не изменены.");
         if(ok)lv_label_set_text(lv_obj_get_child(lab_button,0),"Пауза теста");
@@ -432,11 +470,17 @@ static void lab_poll(void)
         char label[768];
         char battery_label[96];
         char mic_label[96];
-        if(result.microphone_real)
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+        if(!lab_mic_enabled)
+            snprintf(mic_label,sizeof(mic_label),"выкл");
+        else if(result.microphone_real&&result.timestamp_ms>=lab_mic_enabled_ms)
             snprintf(mic_label,sizeof(mic_label),
                      "PCM %u/100 (не дБ)",(unsigned)result.microphone_level);
         else
             snprintf(mic_label,sizeof(mic_label),"нет свежего PCM");
+#else
+        snprintf(mic_label,sizeof(mic_label),"нет в сборке");
+#endif
         if(result.battery_voltage_real){
             const unsigned v=(unsigned)result.battery_voltage_mv;
             snprintf(battery_label,sizeof(battery_label),
@@ -491,7 +535,8 @@ static void lab_poll(void)
     }
     if(medve_snn_lab_failed()){
 #if CONFIG_MEDVE_NATIVE_MIC_LAB
-        (void)medve_audio_mic_request(false);
+        lab_mic_stop();
+        lv_obj_add_state(lab_mic_button,LV_STATE_DISABLED);
 #endif
 #if CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO
         if(lab_auto_enabled){
@@ -650,6 +695,14 @@ static void create_pages(void)
     lv_obj_t *lab_caption=make_label(lab_button,"Включить тест мозга",190);
     lv_obj_center(lab_caption);
     lv_obj_add_event_cb(lab_button,lab_toggle_cb,LV_EVENT_CLICKED,NULL);
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+    lab_mic_button=lv_button_create(lab_panel);
+    lv_obj_set_size(lab_mic_button,194,36);
+    lv_obj_t *mic_caption=make_label(lab_mic_button,"Включить микрофон",188);
+    lv_obj_center(mic_caption);
+    lv_obj_add_event_cb(lab_mic_button,lab_mic_cb,LV_EVENT_CLICKED,NULL);
+    lv_obj_add_state(lab_mic_button,LV_STATE_DISABLED);
+#endif
 #if CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO
     lab_auto_button=lv_button_create(lab_panel);
     lv_obj_set_size(lab_auto_button,194,40);

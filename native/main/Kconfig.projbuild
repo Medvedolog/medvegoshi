@@ -63,8 +63,8 @@ menu "MedveGoshi Native diagnostics"
         help
             Experimental ESP32-S3 I2S0 RX GPIO6, ES8311 ADC in one audio
             owner task with the existing Pip TX GPIO8. Compiled OFF by
-            default. Only captures after the user manually starts the
-            neural LAB; pausing LAB stops RX. Never saves raw audio,
+            default. Capture requires a separate microphone opt-in after
+            starting neural LAB. Pause or failure stops RX. Never saves raw audio,
             recognizes speech, calls network, changes pet state, controls
             sound playback, or writes flash. A PCM16 mean-absolute
             amplitude is submitted with a fresh hardware timestamp.

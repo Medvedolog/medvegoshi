@@ -63,6 +63,7 @@ void medve_snn_lab_set_voltage(uint16_t battery_mv,int64_t sample_ms);
  * No recording and no guess about spoken words, clap or sound event.
  */
 void medve_snn_lab_set_sound(uint8_t level,int64_t sample_ms);
+void medve_snn_lab_clear_sound(void); /* revoke producer-side sample */
 /* Call once per LVGL event-loop iteration, not from a FreeRTOS timer. */
 void medve_snn_lab_ui_tick(int64_t monotonic_ms);
 bool medve_snn_lab_take(medve_snn_lab_result_t *out);
