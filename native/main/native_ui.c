@@ -399,6 +399,15 @@ static void lab_poll(void)
 #endif
         if(show_diag){
         char label[640];
+        char battery_label[48];
+        if(result.battery_voltage_real){
+            const unsigned v=(unsigned)result.battery_voltage_mv;
+            snprintf(battery_label,sizeof(battery_label),
+                     "%u.%03u В, процент неизвестен",v/1000,v%1000);
+        }else{
+            snprintf(battery_label,sizeof(battery_label),
+                     "нет калиброванного замера");
+        }
         medve_snn_expression_t expr;
         const bool mapped=medve_snn_expression_get(result.action,&expr);
         snprintf(label,sizeof(label),
@@ -410,8 +419,9 @@ static void lab_poll(void)
                  "SNN: %lu КБ | стек: %lu Б\n"
                  "Всего: %lu; бюджет пропущен: %lu\n"
                  "Сенсоры: FT6336; часы uptime\n"
-                 "Батарея/звук/IMU условные\n"
-                 "Автозвук и автозапись выключены",
+                 "Аккум: %s\n"
+                 "Микрофон: пока нет PCM; IMU/RTC: нет\n"
+                 "Автозвук/автозапись: выкл",
                  (unsigned)result.action,
                  mapped?expr.name:"неизвестно",
                  mapped&&expr.speech?expr.speech:
@@ -425,7 +435,8 @@ static void lab_poll(void)
                  (unsigned long)(result.psram_bytes/1024u),
                  (unsigned long)result.stack_free_bytes,
                  (unsigned long)result.completed,
-                 (unsigned long)result.missed_budget);
+                 (unsigned long)result.missed_budget,
+                 battery_label);
         lv_label_set_text(lab_label,result.ok?label:
                           "ОШИБКА / превышение 750 мс.\n"
                           "Нейрозадача остановлена.");
