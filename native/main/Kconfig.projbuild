@@ -15,6 +15,21 @@ menu "MedveGoshi Native diagnostics"
             before considering any autonomous mode.
 
 
+    config MEDVE_NATIVE_SNN_VISUAL_AUTO
+        bool "Compile experimental touch-triggered SNN visual auto mode"
+        depends on MEDVE_NATIVE_SNN_LAB
+        default n
+        help
+            Lab firmware only, separately opt-in from Diagnostics UI.
+            Output is a short source-derived VISUAL approximation after
+            an actual owner button or touch event; only safe visual poses.
+            A 15-second cooldown and fresh decision/event gate apply.
+            Synthetic battery, uptime-as-wall-clock and missing sensors
+            remain LAB placeholders: this is NOT production autonomy.
+            No automatic audio, pet_event, game-state mutation, learning
+            persistence, NVS writes or flash formatting is permitted.
+            The lab must be explicitly activated each boot.
+
     config MEDVE_NATIVE_AUDIO_SMOKE
         bool "Enable experimental ES8311 speaker sine test at boot"
         default n

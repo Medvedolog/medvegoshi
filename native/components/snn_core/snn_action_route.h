@@ -59,6 +59,10 @@ typedef struct {
     bool has_shown;
 } medve_snn_route_gate_t;
 
+/* Build a source-based visual cue only; never authorizes rendering or
+ * sound. The manual and experimental auto gates are independent. */
+bool medve_snn_route_build(size_t action,bool allow_audio,
+                           medve_snn_route_t *out);
 void medve_snn_route_gate_init(medve_snn_route_gate_t *gate);
 
 /* User consent MUST come from a direct LVGL button interaction.

@@ -41,6 +41,26 @@ static medve_snn_voice_t sound_voice(const char *sound)
     /* Original 'moeda' is NOT in native Pip synthesizer: stay silent. */
     return MEDVE_SNN_VOICE_NONE;
 }
+bool medve_snn_route_build(size_t action,bool allow_audio,
+                           medve_snn_route_t *out)
+{
+    if(!out)return false;
+    medve_snn_expression_t source;
+    if(!medve_snn_expression_get(action,&source))return false;
+    const medve_snn_route_t result={
+        .action=(uint16_t)action,
+        .pose=movement_pose(source.movement),
+        .voice=allow_audio?sound_voice(source.sound):
+               MEDVE_SNN_VOICE_NONE,
+        .name=source.name,
+        .source_movement=source.movement,
+        .source_speech=source.speech,
+        .source_sound=source.sound,
+        .duration_ms=1800
+    };
+    *out=result;
+    return true;
+}
 void medve_snn_route_gate_init(medve_snn_route_gate_t *gate)
 {
     if (!gate) return;
@@ -59,20 +79,7 @@ bool medve_snn_route_prepare(medve_snn_route_gate_t *gate,
          (decision_ms<=gate->last_decision_ms ||
           now_ms<gate->last_shown_at_ms ||
           now_ms-gate->last_shown_at_ms<1500)))return false;
-    medve_snn_expression_t source;
-    if(!medve_snn_expression_get(action,&source))return false;
-    medve_snn_route_t result={
-        .action=(uint16_t)action,
-        .pose=movement_pose(source.movement),
-        .voice=allow_audio?sound_voice(source.sound):
-               MEDVE_SNN_VOICE_NONE,
-        .name=source.name,
-        .source_movement=source.movement,
-        .source_speech=source.speech,
-        .source_sound=source.sound,
-        .duration_ms=1800
-    };
-    *out=result;
+    if(!medve_snn_route_build(action,allow_audio,out))return false;
     gate->last_decision_ms=decision_ms;
     gate->last_shown_at_ms=now_ms;
     gate->has_shown=true;
