@@ -15,6 +15,18 @@ menu "MedveGoshi Native diagnostics"
             before considering any autonomous mode.
 
 
+    config MEDVE_NATIVE_BATTERY_ADC_LAB
+        bool "Measure REAL ES3C28P GPIO9 calibrated battery voltage in LAB"
+        depends on MEDVE_NATIVE_SNN_LAB
+        default y
+        help
+            GPIO9 ADC1 channel 8, 200k/200k divider on ES3C28P.
+            ESP32-S3 eFuse curve-fitting calibration is mandatory.
+            Only voltage in millivolts is reported. Never infer SoC,
+            charge status, battery presence or neuron battery=percentage.
+            A read failure leaves the sensor unavailable. Sampling is
+            owned by the UI task and is at most once per 5 seconds.
+
     config MEDVE_NATIVE_SNN_VISUAL_AUTO
         bool "Compile experimental touch-triggered SNN visual auto mode"
         depends on MEDVE_NATIVE_SNN_LAB
