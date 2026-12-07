@@ -1,5 +1,24 @@
+# Lab blueprint is created from source Python only in an explicitly
+# opt-in shadow build. No generated birth is embedded by default.
+if(CONFIG_MEDVE_NATIVE_SNN_LAB)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    execute_process(
+        COMMAND "${Python3_EXECUTABLE}"
+          "${CMAKE_CURRENT_LIST_DIR}/../tools/gen_snn_lab_birth.py"
+          "--output" "${CMAKE_CURRENT_LIST_DIR}/snn_lab_birth.inc"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}/../.."
+        RESULT_VARIABLE LAB_BIRTH_RESULT
+        ERROR_VARIABLE LAB_BIRTH_ERROR
+    )
+    if(NOT LAB_BIRTH_RESULT EQUAL 0)
+        message(FATAL_ERROR "SNN lab birth generation: ${LAB_BIRTH_ERROR}")
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_LIST_DIR}/../../companion/snn.py"
+        "${CMAKE_CURRENT_LIST_DIR}/../../companion/config.py")
+endif()
 idf_component_register(
-    SRCS "main.c" "audio_es8311.c" "audio_pip_service.c" "native_ui.c" "zoo_ui.c" "game_drawer.c" "game_hud.c" "ryska_screen.c" "ryska_nvs.c" "snn_brain_adapter.c" "snn_psram.c" "medve_ru_font.c" "pip_probe.c" "pip_screen.c" "pip_flash_adapter.c" "native_storage.c" "pip_nvs.c"
+    SRCS "main.c" "audio_es8311.c" "audio_pip_service.c" "native_ui.c" "zoo_ui.c" "game_drawer.c" "game_hud.c" "ryska_screen.c" "ryska_nvs.c" "snn_brain_adapter.c" "snn_lab.c" "snn_psram.c" "medve_ru_font.c" "pip_probe.c" "pip_screen.c" "pip_flash_adapter.c" "native_storage.c" "pip_nvs.c"
     INCLUDE_DIRS "."
     REQUIRES esp_driver_gpio esp_driver_spi esp_driver_i2c heap esp_system esp_codec_dev esp_driver_i2s esp_timer lvgl pip_core zoo_core snn_core spi_flash esp_partition littlefs nvs_flash
 )

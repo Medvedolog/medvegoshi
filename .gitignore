@@ -38,3 +38,7 @@ native/components/zoo_core/ryska_frames.inc
 
 # Generated from companion/actions.py at native build configuration time
 native/components/snn_core/snn_actions_catalog.inc
+
+# N3F2 generated from original companion/expressao.py and snn.py
+native/components/snn_core/snn_expression_catalog.inc
+native/main/snn_lab_birth.inc

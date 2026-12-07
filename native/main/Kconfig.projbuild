@@ -1,5 +1,20 @@
 menu "MedveGoshi Native diagnostics"
 
+    config MEDVE_NATIVE_SNN_LAB
+        bool "Enable opt-in experimental neural shadow task (never archived)"
+        default n
+        help
+            LAB ONLY: expose a manually activated diagnostic shadow brain
+            with its own FreeRTOS queue and PSRAM-only allocation.
+            A clean Rede(seed=1) is generated from source Python at
+            build time, never from existing user data. FT6336 contacts
+            and user button events are real; clock uses device uptime,
+            while missing RTC, IMU, mic, battery, weather are neutral
+            documented placeholders. No neural decision reaches pet
+            animations, ES8311, game NVS, or LittleFS. Test on hardware
+            before considering any autonomous mode.
+
+
     config MEDVE_NATIVE_AUDIO_SMOKE
         bool "Enable experimental ES8311 speaker sine test at boot"
         default n

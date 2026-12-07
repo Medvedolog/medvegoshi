@@ -1,0 +1,35 @@
+/* N3F2: opt-in bench-only Companion shadow brain.
+ * LVGL is sole I2C/display/audio owner. No worker routine touches
+ * LVGL, ES8311, pet_t, NVS or LittleFS. The worker only processes
+ * queued copies of touch and sample inputs, and publishes decisions.
+ */
+#pragma once
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include "snn_reward.h"
+
+typedef struct {
+    uint16_t action;
+    uint32_t neural_ticks;
+    uint32_t elapsed_us;
+    size_t psram_bytes;
+    int64_t timestamp_ms;
+    bool ok;
+} medve_snn_lab_result_t;
+
+/* These functions must be called ONLY by the LVGL task.
+ * Start is explicit and requires CONFIG_MEDVE_NATIVE_SNN_LAB=y.
+ * Pause inhibits new inputs; PSRAM remains reserved for the lab
+ * until reboot. No user brain is ever imported in this mode. */
+bool medve_snn_lab_start(void);
+void medve_snn_lab_pause(void);
+bool medve_snn_lab_active(void);
+bool medve_snn_lab_failed(void);
+void medve_snn_lab_touch(bool pressed,int32_t x,int32_t y,
+                         int64_t monotonic_ms);
+bool medve_snn_lab_event(medve_reward_event_t event,
+                          int64_t monotonic_ms);
+/* Call once per LVGL event-loop iteration, not from a FreeRTOS timer. */
+void medve_snn_lab_ui_tick(int64_t monotonic_ms);
+bool medve_snn_lab_take(medve_snn_lab_result_t *out);

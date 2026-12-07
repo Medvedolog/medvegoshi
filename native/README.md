@@ -494,3 +494,26 @@ MicroPython neural birth weights and hidden CSR topology into
 a non-overwriting MBI1 file, without altering pet saves.
 Nothing is imported or activated automatically. See
 `native/docs/N2W-SNN-PORT-PLAN.md`.
+
+## N3F2 — Optional neuro shadow worker (NOT autonomous gameplay)
+
+A manually enabled, **unarchived** `CONFIG_MEDVE_NATIVE_SNN_LAB=y`
+build adds a low-priority FreeRTOS neural task. The only reader
+of the FT6336 touch controller remains the existing LVGL UI:
+it sends physical contacts and owner button events into a
+bounded queue. The brain returns actions over a separate queue.
+All 100 action-to-movement/Russian-speech/sound identities are
+generated from the source `companion/expressao.py` and appear
+as diagnostic text only. An overfull queue, neural error or
+over-budget tick disables the shadow brain.
+
+At start it uses a newly generated, **fresh seed=1** MBI1
+birth in PSRAM, never a user's `brain.bin`. It never controls
+the Pip/Ryska faces, never plays a neural sound, and never
+writes pet or brain saves. It does NOT pretend that an RTC,
+battery sensor, microphone, IMU or weather service is present:
+diagnostics explicitly label their laboratory stand-ins
+(uptime clock and neutral placeholder readings).
+The default/shipping Kconfig has this option **OFF**.
+See `native/docs/N2W-SNN-PORT-PLAN.md` for lab limitations
+and hardware acceptance criteria.

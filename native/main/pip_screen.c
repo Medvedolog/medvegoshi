@@ -26,6 +26,7 @@
 #include "game_scene.h"
 #include "game_drawer.h"
 #include "game_hud.h"
+#include "snn_lab.h"
 
 extern const lv_font_t medve_ru_font;
 static const char *TAG = "medve_pip_ui";
@@ -257,6 +258,7 @@ static void on_pet(lv_event_t *event)
     (void)event;
     (void)pet_event(&pet, PET_STROKE);
     mark_changed();
+    (void)medve_snn_lab_event(MEDVE_EVENT_CARINHO,esp_timer_get_time()/1000);
     (void)medve_audio_pip_enqueue(VOICE_LOVE);
     reaction = PIP_LOVE;
     reaction_until_us = esp_timer_get_time() + INT64_C(1800000);
@@ -267,6 +269,7 @@ static void on_feed(lv_event_t *event)
     (void)event;
     (void)pet_event(&pet, PET_FEED);
     mark_changed();
+    (void)medve_snn_lab_event(MEDVE_EVENT_COMIDA,esp_timer_get_time()/1000);
     (void)medve_audio_pip_enqueue(VOICE_NOM);
     reaction = PIP_HAPPY;
     reaction_until_us = esp_timer_get_time() + INT64_C(1800000);
@@ -277,6 +280,7 @@ static void on_play(lv_event_t *event)
     (void)event;
     (void)pet_event(&pet, PET_PLAY);
     mark_changed();
+    (void)medve_snn_lab_event(MEDVE_EVENT_JOGO_FIM,esp_timer_get_time()/1000);
     (void)medve_audio_pip_enqueue(VOICE_HAPPY);
     reaction = PIP_HAPPY;
     reaction_until_us = esp_timer_get_time() + INT64_C(1800000);
@@ -287,6 +291,7 @@ static void on_face_tap(lv_event_t *event)
     (void)event;
     (void)pet_event(&pet, PET_POKE);
     mark_changed();
+    (void)medve_snn_lab_event(MEDVE_EVENT_TOQUE,esp_timer_get_time()/1000);
     (void)medve_audio_pip_enqueue(VOICE_POKE);
     reaction = PIP_SURPRISED;
     reaction_until_us = esp_timer_get_time() + INT64_C(900000);

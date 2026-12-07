@@ -9,6 +9,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "driver/gpio.h"
@@ -24,6 +25,9 @@
 #include "zoo_ui.h"
 #include "ryska_screen.h"
 #include "native_storage.h"
+#include "snn_lab.h"
+#include "snn_expression.h"
+#include "esp_timer.h"
 #include "sdkconfig.h"
 
 extern const lv_font_t medve_ru_font;
@@ -40,6 +44,10 @@ static lv_obj_t *storage_confirm_button;
 static bool storage_armed;
 #endif
 static lv_obj_t *label_diag;
+#if CONFIG_MEDVE_NATIVE_SNN_LAB
+static lv_obj_t *lab_label;
+static lv_obj_t *lab_button;
+#endif
 static uint32_t flushes;
 static uint32_t flush_pixels;
 static uint32_t touch_reads_failed;
@@ -103,28 +111,34 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void)indev;
     data->state = LV_INDEV_STATE_RELEASED;
-    if (!ts) return;
+    int32_t x = 0, y = 0;
+    if (!ts) goto report;
     uint8_t reg = 0x02;
     uint8_t raw[5] = {0};
     esp_err_t err = i2c_master_transmit_receive(ts, &reg, 1, raw,
                                                  sizeof(raw), 60);
     if (err != ESP_OK) {
         ++touch_reads_failed;
-        return;
+        goto report;
     }
     ++touch_reads_ok;
     uint8_t count = raw[0] & 15;
     uint8_t event = raw[1] >> 6;
-    if (count != 1 || (event != 0 && event != 2)) return;
-    int32_t x = ((raw[1] & 15) << 8) | raw[2];
-    int32_t y = ((raw[3] & 15) << 8) | raw[4];
+    if (count != 1 || (event != 0 && event != 2)) goto report;
+    x = ((raw[1] & 15) << 8) | raw[2];
+    y = ((raw[3] & 15) << 8) | raw[4];
     /* Board reference TOUCH_MIRROR_X true; verify on real hardware. */
     x = BOARD_LCD_WIDTH - 1 - x;
     if (x < 0 || x >= BOARD_LCD_WIDTH || y < 0 || y >= BOARD_LCD_HEIGHT)
-        return;
+        goto report;
     data->state = LV_INDEV_STATE_PRESSED;
     data->point.x = x;
     data->point.y = y;
+report:
+    /* Same LVGL task reads FT6336 and records contacts; no concurrent
+       I2C bus reads. The neural worker gets a COPY through its queue. */
+    medve_snn_lab_touch(data->state == LV_INDEV_STATE_PRESSED,
+                        x, y, esp_timer_get_time() / 1000);
 }
 
 static lv_obj_t *make_label(lv_obj_t *parent, const char *text, int width)
@@ -167,6 +181,52 @@ static void diag_cb(lv_event_t *event)
     lv_screen_load(screen_diag);
 }
 
+#if CONFIG_MEDVE_NATIVE_SNN_LAB
+static void lab_toggle_cb(lv_event_t *event)
+{
+    (void)event;
+    if (medve_snn_lab_active()) {
+        medve_snn_lab_pause();
+        lv_label_set_text(lab_label,"Пауза. Весы в PSRAM.\nЗаписи Flash нет.");
+        lv_label_set_text(lv_obj_get_child(lab_button,0),"Продолжить тест");
+    } else {
+        const bool ok=medve_snn_lab_start();
+        lv_label_set_text(lab_label,ok
+            ? "Теневой мозг работает.\nТолько FT6336; часы — uptime.\nНет RTC/IMU/микрофона.\nАккумулятор условный.\nЗвук и сохранение ВЫКЛ."
+            : "Отказ: PSRAM или очередь.\nСохранения не изменены.");
+        if(ok)lv_label_set_text(lv_obj_get_child(lab_button,0),"Пауза теста");
+    }
+}
+static void lab_poll(void)
+{
+    medve_snn_lab_result_t result;
+    /* All LVGL changes happen ONLY here, never in the worker. */
+    if(lv_screen_active()!=screen_diag)return;
+    while(medve_snn_lab_take(&result)){
+        char label[256];
+        medve_snn_expression_t expr;
+        const bool mapped=medve_snn_expression_get(result.action,&expr);
+        snprintf(label,sizeof(label),
+                 "Секунда %lu | %lu мкс\nДействие %u: %s\n"
+                 "Движение: %s\nРеплика: %s\n"
+                 "Звук: %s (отключён)",
+                 (unsigned long)(result.timestamp_ms/1000),
+                 (unsigned long)result.elapsed_us,
+                 (unsigned)result.action,
+                 mapped?expr.name:"неизвестно",
+                 mapped&&expr.movement?expr.movement:"нет",
+                 mapped&&expr.speech?expr.speech:"нет",
+                 mapped&&expr.sound?expr.sound:"нет");
+        lv_label_set_text(lab_label,result.ok?label:
+                          "ОШИБКА нейросети.\nРабота остановлена.");
+    }
+    if(medve_snn_lab_failed()){
+        lv_label_set_text(lv_obj_get_child(lab_button,0),"Ошибка / стоп");
+        lv_obj_add_state(lab_button,LV_STATE_DISABLED);
+    }
+}
+#endif
+
 #if CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING
 static void storage_confirm_cb(lv_event_t *event)
 {
@@ -174,8 +234,8 @@ static void storage_confirm_cb(lv_event_t *event)
     if (!storage_armed) {
         storage_armed = true;
         lv_label_set_text(storage_label,
-            "ВНИМАНИЕ: только новая Flash!\\n"
-            "Проверьте пустой раздел.\\n"
+            "ВНИМАНИЕ: только новая Flash!\n"
+            "Проверьте пустой раздел.\n"
             "Повторите нажатие.");
         lv_obj_add_flag(storage_confirm_button, LV_OBJ_FLAG_CLICKABLE);
         return;
@@ -183,8 +243,8 @@ static void storage_confirm_cb(lv_event_t *event)
     storage_armed = false;
     const bool created = medve_storage_provision_blank(true);
     lv_label_set_text(storage_label, created
-        ? "LittleFS подготовлена.\\nДанные не затронуты."
-        : "Отказ: раздел не пуст\\nили схема не совпала.\\nНичего не стирали.");
+        ? "LittleFS подготовлена.\nДанные не затронуты."
+        : "Отказ: раздел не пуст\nили схема не совпала.\nНичего не стирали.");
     lv_obj_add_state(storage_confirm_button, LV_STATE_DISABLED);
 }
 
@@ -194,8 +254,8 @@ static void storage_cb(lv_event_t *event)
     storage_armed = false;
     lv_label_set_text(storage_label,
         medve_storage_is_mounted()
-        ? "LittleFS уже смонтирована.\\nПовторная инициализация запрещена."
-        : "Создать хранилище?\\nТолько для новой чистой Flash.\\nДва нажатия для подтверждения.");
+        ? "LittleFS уже смонтирована.\nПовторная инициализация запрещена."
+        : "Создать хранилище?\nТолько для новой чистой Flash.\nДва нажатия для подтверждения.");
     if (!medve_storage_is_mounted())
         lv_obj_remove_state(storage_confirm_button, LV_STATE_DISABLED);
     else lv_obj_add_state(storage_confirm_button, LV_STATE_DISABLED);
@@ -268,7 +328,7 @@ static void create_pages(void)
     lv_obj_t *storage_title = make_label(screen_storage, "Хранилище", 220);
     lv_obj_align(storage_title, LV_ALIGN_TOP_MID, 0, 4);
     storage_label = make_label(screen_storage,
-        "Только чистая Flash.\\nБез автоформатирования.", 218);
+        "Только чистая Flash.\nБез автоформатирования.", 218);
     lv_obj_align(storage_label, LV_ALIGN_CENTER, 0, -30);
     storage_confirm_button = lv_button_create(screen_storage);
     lv_obj_set_size(storage_confirm_button, 205, 43);
@@ -291,7 +351,22 @@ static void create_pages(void)
     lv_obj_t *title = make_label(screen_diag, "Диагностика", 220);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 4);
     label_diag = make_label(screen_diag, "ES8311: тест\nЗвук выключен\nLCD и тач: тест", 220);
+#if CONFIG_MEDVE_NATIVE_SNN_LAB
+    lv_obj_align(label_diag, LV_ALIGN_TOP_MID, 0, 27);
+    lab_label=make_label(screen_diag,
+        "Нейро LAB: выключен.\nОригинальный мозг seed=1.\n"
+        "Режим без записи и звука.\nТолько тест, часы условные.", 224);
+    lv_obj_align(lab_label, LV_ALIGN_TOP_MID, 0, 95);
+    lab_button=lv_button_create(screen_diag);
+    lv_obj_set_size(lab_button,205,36);
+    lv_obj_align(lab_button,LV_ALIGN_BOTTOM_MID,0,-59);
+    lv_obj_set_style_bg_color(lab_button,lv_color_hex(0x9a3412),0);
+    lv_obj_t *lab_caption=make_label(lab_button,"Включить тест мозга",198);
+    lv_obj_center(lab_caption);
+    lv_obj_add_event_cb(lab_button,lab_toggle_cb,LV_EVENT_CLICKED,NULL);
+#else
     lv_obj_align(label_diag, LV_ALIGN_CENTER, 0, -10);
+#endif
     lv_obj_t *back = lv_button_create(screen_diag);
     lv_obj_set_size(back, 200, 43);
     lv_obj_align(back, LV_ALIGN_BOTTOM_MID, 0, -12);
@@ -339,7 +414,13 @@ void medve_native_ui_run(spi_device_handle_t spi,
         uint32_t passed = (now - last) * portTICK_PERIOD_MS;
         last = now;
         lv_tick_inc(passed);
+        /* Publish the second boundary BEFORE LVGL reads newer touches:
+           owner events must never be processed before an older SNN tick. */
+        medve_snn_lab_ui_tick(esp_timer_get_time()/1000);
         uint32_t sleep_ms = lv_timer_handler();
+#if CONFIG_MEDVE_NATIVE_SNN_LAB
+        lab_poll();
+#endif
         if (flushes >= next_log + 200) {
             ESP_LOGI(TAG, "flushes=%lu pixels=%lu touch_ok=%lu touch_err=%lu",
                      (unsigned long)flushes, (unsigned long)flush_pixels,
