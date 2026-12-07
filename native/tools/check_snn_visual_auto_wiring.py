@@ -30,8 +30,8 @@ assert "medve_snn_pet_scope_reset(&lab.pet_scope);" in lab
 assert "lab.pet_scope=candidate;" in lab
 assert "medve_snn_lab_pet_event(MEDVE_SNN_PET_NONE,event,ms)" in lab
 # Ignore purely formatting-only newlines in production C owner event calls.
-assert re.search(r"medve_snn_lab_pet_event\\(\\s*MEDVE_SNN_PET_PIP\\s*,", pip)
-assert re.search(r"medve_snn_lab_pet_event\\(\\s*MEDVE_SNN_PET_RYSKA\\s*,", ryska)
+assert re.search(r"medve_snn_lab_pet_event\(\s*MEDVE_SNN_PET_PIP\s*,", pip)
+assert re.search(r"medve_snn_lab_pet_event\(\s*MEDVE_SNN_PET_RYSKA\s*,", ryska)
 for code in (pip,ryska):
     part=code[code.index("bool medve_"+("pip" if code is pip else "ryska")+
                             "_screen_auto_preview"):]
