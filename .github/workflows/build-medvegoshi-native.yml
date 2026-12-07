@@ -259,7 +259,8 @@ jobs:
           grep -q '^# CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM is not set$' sdkconfig
           grep -q '^# CONFIG_MEDVE_NATIVE_SNN_LAB is not set$' sdkconfig
           # Kconfig omits symbols hidden by depends-on LAB=n; absence is OFF.
-          ! grep -q '^CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO=y
+          if grep -q '^CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO=y$' sdkconfig; then exit 1; fi
+          grep -q '^# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set$' sdkconfig
           grep -q '^# CONFIG_MEDVE_NATIVE_AUDIO_SMOKE is not set$' sdkconfig
           test "$(stat -c%s build/medvegoshi_native.bin)" -lt $((0x1F0000))
       - name: Default firmware checksums and size report
