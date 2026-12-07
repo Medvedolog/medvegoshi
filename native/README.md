@@ -423,3 +423,14 @@ sequences.
 **Not yet active in games:** the remaining `Cerebro`
 orchestrator and real sensor/action mappings. This step
 does not overwrite Pip/Ryska saves or start neural tasks.
+
+
+## N3D — Native C time habits and reward attribution
+
+The portable snn_core includes the original 72-cell time-habit
+learning and reward policy from companion/relogio.py and
+companion/reward.py. A Python-vs-C differential test covers
+interpolated time currents, timed credit for rewards and punishments,
+habituation, delayed touch/audio penalties, and daily forgetting.
+No new Flash I/O or autonomous pet task is introduced. These
+components await the complete Cerebro coordinator and hardware QA.

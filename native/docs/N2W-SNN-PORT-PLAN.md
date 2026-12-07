@@ -339,3 +339,40 @@ event scheduling or explicit user-approved activation.
 The computed action indices are not yet displayed by or
 scheduled into Pip/Ryska. Existing learned brain saves
 remain unchanged.
+
+
+## N3D — Original time-habit learning and reward attribution in native C
+
+The original source modules companion/relogio.py and companion/reward.py
+are now ported into portable C11 components snn_clock.c/.h and
+snn_reward.c/.h, with no heap allocation, RTC, filesystem or LVGL.
+
+**Time habits:** 72 cells of 20 minutes per action, 100 original actions.
+The original two-neighbour linear interpolation, separate negative
+and positive reward multipliers (8 and 24), 1500 absolute weight
+limit, action-start-minute credit (including later penalties), and
+one-percent daily forgetting all match the Python implementation.
+Signed floor division is explicit to avoid the C/Python difference
+for negative rewards and negative time offsets.
+
+**Rewards:** original habituation counters, sound costs and quiet
+hours; owner events with drive-modulated positive reinforcement;
+pending touch and sound replies, ignored requests, expired requests
+and corresponding delayed penalties. Event outputs retain original
+action attribution; up to two independently attributed rewards
+per event or expiration tick. Only original source action metadata
+from the generated 100-action catalogue is used.
+
+Host verification in native/tools/test_snn_clock_reward_parity.py
+compiles production C and compares it to the original Python
+Relogio and Recompensa across deterministic time/event histories.
+It checks all 7200 clock weights, current outputs, reward credits,
+habituation, pending deadlines and positive/negative reinforcement.
+The test checks original calibration constants against config.py and
+rejects invalid action/event IDs without changing state.
+
+**Important:** these are standalone kernel submodules, not the
+complete per-second Cerebro coordinator. They are compiled into
+ESP-IDF but are not scheduled into Pip/Ryska until brain activation,
+drive dynamics, actual sensors and action animations are implemented
+and tested. No pet or brain save is modified by this stage.

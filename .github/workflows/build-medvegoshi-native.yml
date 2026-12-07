@@ -129,6 +129,10 @@ jobs:
         shell: bash
         run: |
           python3 native/tools/test_snn_actions_parity.py
+      - name: Match original 72-cell habits and action reward policy in C
+        shell: bash
+        run: |
+          python3 native/tools/test_snn_clock_reward_parity.py
       - name: Exercise Pip snapshot CRC and corruption recovery
         shell: bash
         run: |
