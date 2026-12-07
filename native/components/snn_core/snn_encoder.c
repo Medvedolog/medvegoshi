@@ -34,7 +34,7 @@ enum {
     BURST_TICKS = 3,
     PROBABILITY_MAX = 128,
 };
-_Static_assert(END_INPUTS == MEDVE_SNN_N_IN,
+_Static_assert((int)END_INPUTS == (int)MEDVE_SNN_N_IN,
                "Companion original group layout has changed");
 
 static int32_t smaller(int32_t left, int32_t right)
