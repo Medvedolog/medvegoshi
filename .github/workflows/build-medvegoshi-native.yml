@@ -150,6 +150,14 @@ jobs:
         run: |
           python3 native/tools/test_snn_expression_parity.py
           python3 native/tools/test_snn_lab_sensor.py
+      - name: Verify live ES8311 microphone PCM DSP
+        shell: bash
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I native/main \
+            native/tests/test_audio_mic_level.c \
+            -o /tmp/medve-es8311-mic-level-test
+          /tmp/medve-es8311-mic-level-test
+          python3 native/tools/check_es8311_duplex_wiring.py
       - name: Validate real GPIO9 calibrated ADC voltage conversion
         shell: bash
         run: |
@@ -342,8 +350,43 @@ jobs:
           (cd build/n4-visual-auto-bench && sha256sum -c SHA256SUMS)
           sed -i 's/^CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO=y$/# CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO is not set/' sdkconfig
           idf.py reconfigure
+          # N4F3 experimental microphone permutations. These are never
+          # substituted for the silent factory-compatible default artifact.
+          grep -q '^# CONFIG_MEDVE_NATIVE_MIC_LAB is not set$' sdkconfig
+          sed -i 's/^# CONFIG_MEDVE_NATIVE_MIC_LAB is not set$/CONFIG_MEDVE_NATIVE_MIC_LAB=y/' sdkconfig
+          idf.py reconfigure
+          idf.py build
+          grep -q '^CONFIG_MEDVE_NATIVE_MIC_LAB=y$' sdkconfig
+          grep -q '^# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set$' sdkconfig
+          # Independent real MEMS RX + Pip voice TX on the same I2S0 unit.
+          sed -i 's/^# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set$/CONFIG_MEDVE_NATIVE_PIP_AUDIO=y/' sdkconfig
+          sed -i 's/^# CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO is not set$/CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO=y/' sdkconfig
+          idf.py reconfigure
+          idf.py build
+          grep -q '^CONFIG_MEDVE_NATIVE_PIP_AUDIO=y$' sdkconfig
+          grep -q '^CONFIG_MEDVE_NATIVE_MIC_LAB=y$' sdkconfig
+          grep -q '^CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO=y$' sdkconfig
+          mkdir -p build/n4f3-mic-duplex-bench
+          cp build/medvegoshi_native.bin build/n4f3-mic-duplex-bench/
+          cp build/medvegoshi_native.map build/n4f3-mic-duplex-bench/
+          cp build/partition_table/partition-table.bin build/n4f3-mic-duplex-bench/
+          cp sdkconfig build/n4f3-mic-duplex-bench/
+          printf '%s\n' 'N4F3 BENCH ONLY: ES3C28P; untested on board.' 'Manual opt-in LAB starts microphone RX; pause stops RX.' 'Microphone PCM NOT recorded; only amplitude reaches Cerebro.' 'Contains SNN_LAB=y MIC_LAB=y PIP_AUDIO=y VISUAL_AUTO=y.' 'NOT a factory/OTA image. Backup flash and verify partitions.' > build/n4f3-mic-duplex-bench/READ-ME-FIRST.txt
+          (cd build/n4f3-mic-duplex-bench && sha256sum medvegoshi_native.bin partition-table.bin sdkconfig > SHA256SUMS)
+          (cd build/n4f3-mic-duplex-bench && sha256sum -c SHA256SUMS)
+          sed -i 's/^CONFIG_MEDVE_NATIVE_PIP_AUDIO=y$/# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set/' sdkconfig
+          sed -i 's/^CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO=y$/# CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO is not set/' sdkconfig
+          sed -i 's/^CONFIG_MEDVE_NATIVE_MIC_LAB=y$/# CONFIG_MEDVE_NATIVE_MIC_LAB is not set/' sdkconfig
+          idf.py reconfigure
           sed -i 's/^CONFIG_MEDVE_NATIVE_SNN_LAB=y$/# CONFIG_MEDVE_NATIVE_SNN_LAB is not set/' sdkconfig
           idf.py reconfigure
+      - name: Archive separate N4F3 duplex MEMS bench app (NOT factory)
+        uses: actions/upload-artifact@v4
+        with:
+          name: medvegoshi-es3c28p-N4F3-MIC-DUPLEX-LAB-UNTESTED
+          path: native/build/n4f3-mic-duplex-bench/
+          if-no-files-found: error
+          retention-days: 14
       - name: Archive separate N4 neural visual lab bench binary (NOT factory)
         uses: actions/upload-artifact@v4
         with:
