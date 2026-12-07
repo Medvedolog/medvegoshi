@@ -28,6 +28,7 @@
 #include "snn_lab.h"
 #include "snn_expression.h"
 #include "snn_action_route.h"
+#include "snn_auto_gate.h"
 #include "audio_es8311.h"
 #include "voice.h"
 #include "esp_timer.h"
@@ -53,6 +54,11 @@ static lv_obj_t *lab_button;
 static medve_snn_lab_result_t lab_latest;
 static medve_snn_route_gate_t lab_route_gate;
 static bool lab_has_latest;
+#if CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO
+static bool lab_auto_enabled;
+static lv_obj_t *lab_auto_button;
+static medve_snn_auto_gate_t lab_auto_gate;
+#endif
 #endif
 static uint32_t flushes;
 static uint32_t flush_pixels;
@@ -266,11 +272,48 @@ static void lab_preview_sound_cb(lv_event_t *event)
     lab_manual_preview(false,true);
 }
 #endif
+#if CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO
+static void lab_auto_cb(lv_event_t *event)
+{
+    (void)event;
+    if(!medve_snn_lab_active()||medve_snn_lab_failed())return;
+    if(lab_auto_enabled){
+        lab_auto_enabled=false;
+        medve_pip_screen_clear_neural_preview();
+        medve_ryska_screen_clear_neural_preview();
+        lv_label_set_text(lab_label,
+            "Теневой LAB.\nАвтоматические реакции выключены.");
+        lv_label_set_text(lv_obj_get_child(lab_auto_button,0),
+                          "Авто-мимика: выкл");
+    }else{
+        /* Require a NEW actual owner event after the click. */
+        medve_snn_auto_gate_start(&lab_auto_gate,
+                                  esp_timer_get_time()/1000);
+        lab_auto_enabled=true;
+        lv_label_set_text(lab_label,
+            "Авто-мимика по касанию: ВКЛ.\n"
+            "Только короткие позы.\n"
+            "Нет автозвука и записи.\n"
+            "Батарея и часы условные.");
+        lv_label_set_text(lv_obj_get_child(lab_auto_button,0),
+                          "Авто-мимика: стоп");
+    }
+}
+#endif
 static void lab_toggle_cb(lv_event_t *event)
 {
     (void)event;
     if(medve_snn_lab_active()){
         medve_snn_lab_pause();
+        lab_has_latest=false;
+#if CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO
+        lab_auto_enabled=false;
+        medve_pip_screen_clear_neural_preview();
+        medve_ryska_screen_clear_neural_preview();
+        lv_label_set_text(lv_obj_get_child(lab_auto_button,0),
+                          "Авто-мимика: выкл");
+        lv_obj_add_state(lab_auto_button,LV_STATE_DISABLED);
+#endif
         lv_label_set_text(lab_label,
             "Пауза. Весы остаются в PSRAM.\nFlash не изменена.");
         lv_label_set_text(lv_obj_get_child(lab_button,0),"Продолжить тест");
@@ -279,6 +322,12 @@ static void lab_toggle_cb(lv_event_t *event)
         if(ok){
             lab_has_latest=false;
             medve_snn_route_gate_init(&lab_route_gate);
+#if CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO
+            lab_auto_enabled=false;
+            lv_label_set_text(lv_obj_get_child(lab_auto_button,0),
+                              "Авто-мимика: выкл");
+            lv_obj_remove_state(lab_auto_button,LV_STATE_DISABLED);
+#endif
         }
         lv_label_set_text(lab_label,ok
             ? "Теневой мозг работает.\nТолько FT6336.\n"
@@ -294,10 +343,28 @@ static void lab_poll(void)
     medve_snn_lab_result_t result;
     /* All LVGL and optional voice QUEUE calls happen only on this task.
        Worker only publishes a copied result, never GUI or ESP peripherals. */
-    if(lv_screen_active()!=screen_diag)return;
+    const bool show_diag=lv_screen_active()==screen_diag;
     while(medve_snn_lab_take(&result)){
         lab_has_latest=result.ok;
         if(result.ok)lab_latest=result;
+#if CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO
+        if(result.ok&&lab_auto_enabled&&medve_snn_lab_active()&&
+           !medve_snn_lab_failed()){
+            /* Commit only when a game screen actually accepted this cue.
+             * Worker cannot touch LVGL, pet_t, flash or audio. */
+            medve_snn_auto_gate_t candidate=lab_auto_gate;
+            medve_snn_route_t cue;
+            if(medve_snn_auto_prepare(
+                   &candidate,result.action,result.timestamp_ms,
+                   medve_snn_lab_owner_activity_ms(),
+                   esp_timer_get_time()/1000,true,true,&cue)){
+                if(medve_pip_screen_auto_preview(&cue)||
+                   medve_ryska_screen_auto_preview(&cue))
+                    lab_auto_gate=candidate;
+            }
+        }
+#endif
+        if(show_diag){
         char label[640];
         medve_snn_expression_t expr;
         const bool mapped=medve_snn_expression_get(result.action,&expr);
@@ -329,8 +396,17 @@ static void lab_poll(void)
         lv_label_set_text(lab_label,result.ok?label:
                           "ОШИБКА / превышение 750 мс.\n"
                           "Нейрозадача остановлена.");
+        }
     }
     if(medve_snn_lab_failed()){
+#if CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO
+        if(lab_auto_enabled){
+            lab_auto_enabled=false;
+            medve_pip_screen_clear_neural_preview();
+            medve_ryska_screen_clear_neural_preview();
+        }
+        lv_obj_add_state(lab_auto_button,LV_STATE_DISABLED);
+#endif
         lv_label_set_text(lv_obj_get_child(lab_button,0),"Ошибка / стоп");
         lv_obj_add_state(lab_button,LV_STATE_DISABLED);
     }
@@ -480,6 +556,17 @@ static void create_pages(void)
     lv_obj_t *lab_caption=make_label(lab_button,"Включить тест мозга",190);
     lv_obj_center(lab_caption);
     lv_obj_add_event_cb(lab_button,lab_toggle_cb,LV_EVENT_CLICKED,NULL);
+#if CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO
+    lab_auto_button=lv_button_create(lab_panel);
+    lv_obj_set_size(lab_auto_button,194,40);
+    lv_obj_set_style_bg_color(lab_auto_button,lv_color_hex(0x9a3412),0);
+    lv_obj_t *auto_caption=make_label(lab_auto_button,
+                                     "Авто-мимика: выкл",188);
+    lv_obj_center(auto_caption);
+    lv_obj_add_event_cb(lab_auto_button,lab_auto_cb,
+                        LV_EVENT_CLICKED,NULL);
+    lv_obj_add_state(lab_auto_button,LV_STATE_DISABLED);
+#endif
     lv_obj_t *pip_preview=lv_button_create(lab_panel);
     lv_obj_set_size(pip_preview,194,34);
     lv_obj_t *pip_caption=make_label(pip_preview,"Показать на Пипе (без звука)",188);
