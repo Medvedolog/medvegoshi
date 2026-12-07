@@ -9,6 +9,7 @@
  * Missing time/battery/sound/IMU remain LAB-only documented surrogates.
  */
 #include "snn_lab.h"
+#include "snn_lab_epoch.h"
 #include "sdkconfig.h"
 #if CONFIG_MEDVE_NATIVE_SNN_LAB
 
@@ -89,8 +90,9 @@ static void worker(void *arg)
     for(;;){
         if(xQueueReceive(lab.commands,&cmd,portMAX_DELAY)!=pdTRUE)
             continue;
-        if(!atomic_load(&lab.active)||
-           cmd.generation!=atomic_load(&lab.generation))continue;
+        if(!medve_snn_lab_command_current(
+               cmd.generation,atomic_load(&lab.generation),
+               atomic_load(&lab.active)))continue;
         if(cmd.kind==CMD_EVENT){
             if(!medve_snn_cerebro_event(
                    brain,cmd.event,cmd.monotonic_ms)){
@@ -130,10 +132,12 @@ static void worker(void *arg)
                 .internal_free_bytes=heap_caps_get_free_size(
                     MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),
                 .timestamp_ms=cmd.monotonic_ms,
+                .generation=cmd.generation,
                 .ok=ok&&within_budget
             };
-            if(cmd.generation!=atomic_load(&lab.generation)||
-               !atomic_load(&lab.active))continue;
+            if(!medve_snn_lab_command_current(
+                   cmd.generation,atomic_load(&lab.generation),
+                   atomic_load(&lab.active)))continue;
             (void)send_result(&result);
             if(!result.ok){
                 atomic_store(&lab.failed,true);
@@ -147,7 +151,14 @@ bool medve_snn_lab_start(void)
 {
     if(atomic_load(&lab.failed))return false;
     if(lab.task){
+        /* Single LVGL owner; invalidate and drain earlier session data
+         * before exposing the new generation to the worker. */
         atomic_fetch_add(&lab.generation,1u);
+        if(lab.commands)(void)xQueueReset(lab.commands);
+        if(lab.results)(void)xQueueReset(lab.results);
+        medve_snn_lab_sensor_init(&lab.sensor);
+        /* Keep last_sample_second: resetting it could resubmit an already
+         * processed Cerebro second during a same-second resume. */
         atomic_store(&lab.active,true);
         return true;
     }
@@ -195,8 +206,14 @@ bool medve_snn_lab_start(void)
 }
 void medve_snn_lab_pause(void)
 {
+    /* Prevent new owner messages and invalidate in-flight results.
+     * A neural second already executing cannot be rolled back, but its
+     * decision is never eligible for a later preview. */
     atomic_store(&lab.active,false);
     atomic_fetch_add(&lab.generation,1u);
+    if(lab.commands)(void)xQueueReset(lab.commands);
+    if(lab.results)(void)xQueueReset(lab.results);
+    medve_snn_lab_sensor_init(&lab.sensor);
 }
 bool medve_snn_lab_active(void)
 {
@@ -250,7 +267,16 @@ void medve_snn_lab_ui_tick(int64_t ms)
 bool medve_snn_lab_take(medve_snn_lab_result_t *out)
 {
     if(!out||!lab.results)return false;
-    return xQueueReceive(lab.results,out,0)==pdTRUE;
+    medve_snn_lab_result_t candidate;
+    while(xQueueReceive(lab.results,&candidate,0)==pdTRUE){
+        if(!medve_snn_lab_result_visible(
+             candidate.generation,atomic_load(&lab.generation),
+             atomic_load(&lab.active),atomic_load(&lab.failed),
+             candidate.ok))continue;
+        *out=candidate;
+        return true;
+    }
+    return false;
 }
 
 #else

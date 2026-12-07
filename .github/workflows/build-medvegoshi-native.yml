@@ -154,6 +154,14 @@ jobs:
         shell: bash
         run: |
           python3 native/tools/test_snn_action_route.py
+      - name: Check real LAB epoch gates against pause/resume and stale decisions
+        shell: bash
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I native/main \
+            native/tests/test_snn_lab_epoch.c \
+            -o build/pip-host/snn-lab-epoch-test
+          build/pip-host/snn-lab-epoch-test
+          python3 native/tools/check_snn_lab_epoch_wiring.py
       - name: Exercise Pip snapshot CRC and corruption recovery
         shell: bash
         run: |

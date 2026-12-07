@@ -24,6 +24,7 @@ typedef struct {
     size_t psram_largest_block;
     size_t internal_free_bytes;
     int64_t timestamp_ms;
+    uint32_t generation; /* rejects pre-pause worker publications */
     bool ok;
 } medve_snn_lab_result_t;
 
