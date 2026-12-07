@@ -191,3 +191,51 @@ recurrent SNN ↔ encoder scheduler, original reward and
 STDP/R-STDP learning orchestrator, decision/action system,
 and import/export of each animal's backed-up `brain.bin`.
 This C encoder is compiled but not yet used to drive Pip/Ryska.
+
+## N3A — Original Companion learning (STDP + R-STDP) in portable C
+
+`native/components/snn_core/snn_learning.c/.h` ports the entire
+learning policy in `companion/learn.py::Aprendizado`:
+
+- Spike-timing-dependent input synapse potentiation/depression
+  after the original 50ms C network tick.
+- Original fixed-point 16-entry trace curve, recent-spike search,
+  post-synaptic eligibility additions and reverse-timing depression.
+- Decay of active action eligibility columns every 16 network ticks,
+  including the source's >20-batch wipe.
+- Action reward/penalty with R-STDP and the original per-output
+  learned-weight floor, plus recorded recently active neurons
+  for delayed reward and punishment.
+- Every 100-tick network homeostasis: normalize 107×96 synapses and
+  adjust hidden firing thresholds, then reset measured spike counts.
+- Original 1%-per-day forgetting toward initial synaptic weights.
+  The calling brain coordinator will decide real day boundaries.
+
+C arithmetic preserves Python's signed floor division, even for
+negative reward and negative eligibility traces. The learning
+implementation uses the already independently verified
+`snn_kernel.c` operations and takes caller-owned buffers for
+eligibility, active columns, birth weights, target synapse totals
+and per-action delayed marks. There is NO heap, Python runtime,
+NVS, LittleFS or GUI dependency and NO writes to existing saves.
+
+Host CI executes `native/tools/test_snn_learning_parity.py`:
+it runs the ORIGINAL `companion.snn.Rede` and
+`companion.learn.Aprendizado` side by side with their real C
+runtime/learning implementations over two 220-tick sessions
+(440 consecutive 50ms ticks). It verifies every input/output
+weight, eligibility trace, active output column, adaptive
+threshold, spike counter, delayed memory mark and decay timestamp
+after each tick. The test delivers both positive and negative
+rewards, delayed reinforcement, normalization and forgetting.
+Malformed input/action indices are checked to leave the C state
+unchanged.
+
+**Not yet active in games:** Companion's full `Cerebro`
+scheduler, action semantics/preconditions, battery and IMU
+sensor acquisition, seeded first-time neural weight/CSR
+initialization compatible with `random.seed`, and the separately
+versioned backup-safe import/export of existing `brain.bin`.
+No learned state is stored in either Pip's or Ryska's MGP1
+NVS pet snapshot. The SNN remains compiled but **disabled for
+autonomous behavior until these remaining gates pass**.

@@ -9,6 +9,8 @@ on:
       - "zoo/animals/ryska/face.py"
       - "companion/nucleo.py"
       - "companion/encoder.py"
+      - "companion/snn.py"
+      - "companion/learn.py"
       - "companion/clima.py"
       - "companion/config.py"
       - ".github/workflows/build-medvegoshi-native.yml"
@@ -109,6 +111,10 @@ jobs:
         shell: bash
         run: |
           python3 native/tools/test_snn_encoder_parity.py
+      - name: Compare original STDP and reward learning with native C
+        shell: bash
+        run: |
+          python3 native/tools/test_snn_learning_parity.py
       - name: Exercise Pip snapshot CRC and corruption recovery
         shell: bash
         run: |

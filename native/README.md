@@ -370,3 +370,19 @@ Successful tests do not mean the brain is active in either pet:
 actual sensor acquisition, seeded network initialisation,
 learning, action choice and independent persistent weights
 remain pending. See `docs/N2W-SNN-PORT-PLAN.md`.
+
+## N3A — Companion neural STDP / R-STDP in native C
+
+`native/components/snn_core/snn_learning.c` adds the original
+learning rules from `companion/learn.py` to the already ported
+107-input, 96-hidden-neuron network. It handles spike timing,
+reward-modulated eligibility, delayed rewards and punishments,
+homeostatic thresholds and daily forgetting. All buffers are
+caller owned; no new Flash writes or model activation occur.
+
+A host parity test compares the *production Python*
+`Rede` + `Aprendizado` against the production C network and
+learning code across multiple coupled 50ms simulations, including
+the internal learning arrays and reward updates. Neural decisions,
+the full 100-action behavior catalogue and per-pet learned-brain
+save compatibility are still separate milestones.
