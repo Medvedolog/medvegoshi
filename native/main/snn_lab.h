@@ -26,6 +26,7 @@ typedef struct {
     size_t internal_free_bytes;
     int64_t timestamp_ms;
     uint32_t generation; /* rejects pre-pause worker publications */
+    medve_snn_pet_source_t pet; /* identity of brain producing this result */
     uint16_t battery_voltage_mv; /* measured mV, never percent */
     bool battery_voltage_real; /* calibrated ADC reading only */
     uint8_t microphone_level; /* raw PCM amplitude, not dB SPL */
@@ -45,10 +46,12 @@ void medve_snn_lab_touch(bool pressed,int32_t x,int32_t y,
                          int64_t monotonic_ms);
 bool medve_snn_lab_event(medve_reward_event_t event,
                           int64_t monotonic_ms);
-/* Source-tagged owner events: the shared LAB brain still collects them
- * together, but a decision must NEVER be shown on a different pet.
- * The anonymous API remains shadow-only, without auto permission.
- * All calls are restricted to the LVGL owner task. */
+/* LVGL owner selects which disposable brain advances each second.
+ * Default single-brain LAB remains unchanged unless
+ * CONFIG_MEDVE_NATIVE_SNN_DUAL_PET_LAB=y. */
+void medve_snn_lab_select_pet(medve_snn_pet_source_t pet);
+/* Source-tagged owner events are assigned to that animal's brain.
+ * Anonymous events never authorize automatic mimicry. */
 bool medve_snn_lab_pet_event(medve_snn_pet_source_t pet,
                                medve_reward_event_t event,int64_t ms);
 int64_t medve_snn_lab_owner_activity_ms_for(medve_snn_pet_source_t pet);
