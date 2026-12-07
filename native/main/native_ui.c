@@ -65,6 +65,19 @@ static uint32_t flushes;
 static uint32_t flush_pixels;
 static uint32_t touch_reads_failed;
 static uint32_t touch_reads_ok;
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+/* Only LVGL/owner reads timestamps and numeric PCM measurements.
+ * Raw microphone samples NEVER leave the audio owner's task stack. */
+static void mic_lab_poll(int64_t now_ms)
+{
+    if(!medve_snn_lab_active())return;
+    medve_audio_mic_snapshot_t reading;
+    if(medve_audio_mic_latest(now_ms,&reading))
+        medve_snn_lab_set_sound(reading.level,reading.sample_ms);
+}
+#else
+static inline void mic_lab_poll(int64_t now_ms){(void)now_ms;}
+#endif
 #if CONFIG_MEDVE_NATIVE_BATTERY_ADC_LAB
 static bool battery_init_attempted;
 static bool battery_ready;
@@ -327,6 +340,9 @@ static void lab_toggle_cb(lv_event_t *event)
 {
     (void)event;
     if(medve_snn_lab_active()){
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+        (void)medve_audio_mic_request(false);
+#endif
         medve_snn_lab_pause();
         lab_has_latest=false;
 #if CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO
@@ -345,6 +361,11 @@ static void lab_toggle_cb(lv_event_t *event)
         if(ok){
             lab_has_latest=false;
             medve_snn_route_gate_init(&lab_route_gate);
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+            /* Explicit operator consent. RX was disabled since boot. */
+            if(!medve_audio_mic_request(true))
+                ESP_LOGW(TAG,"ES8311 microphone unavailable; LAB runs without audio");
+#endif
 #if CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO
             lab_auto_enabled=false;
             lv_label_set_text(lv_obj_get_child(lab_auto_button,0),
@@ -353,10 +374,10 @@ static void lab_toggle_cb(lv_event_t *event)
 #endif
         }
         lv_label_set_text(lab_label,ok
-            ? "Теневой мозг работает.\nТолько FT6336.\n"
-              "Часы — uptime, батарея условная.\n"
-              "Нет RTC/IMU/микрофона.\n"
-              "Нейроанимации и звук вручную."
+            ? "Теневой LAB. Тач FT6336.\n"
+              "Аккум: GPIO9 (мВ); часы uptime.\n"
+              "ES8311 микрофон: если включен в сборке.\n"
+              "RTC/IMU нет; автозвук выключен."
             : "Отказ: PSRAM или очередь.\nСохранения не изменены.");
         if(ok)lv_label_set_text(lv_obj_get_child(lab_button,0),"Пауза теста");
     }
@@ -400,6 +421,12 @@ static void lab_poll(void)
         if(show_diag){
         char label[640];
         char battery_label[48];
+        char mic_label[48];
+        if(result.microphone_real)
+            snprintf(mic_label,sizeof(mic_label),
+                     "PCM %u/100 (не дБ)",(unsigned)result.microphone_level);
+        else
+            snprintf(mic_label,sizeof(mic_label),"нет свежего PCM");
         if(result.battery_voltage_real){
             const unsigned v=(unsigned)result.battery_voltage_mv;
             snprintf(battery_label,sizeof(battery_label),
@@ -420,7 +447,7 @@ static void lab_poll(void)
                  "Всего: %lu; бюджет пропущен: %lu\n"
                  "Сенсоры: FT6336; часы uptime\n"
                  "Аккум: %s\n"
-                 "Микрофон: пока нет PCM; IMU/RTC: нет\n"
+                 "Микрофон: %s; IMU/RTC: нет\n"
                  "Автозвук/автозапись: выкл",
                  (unsigned)result.action,
                  mapped?expr.name:"неизвестно",
@@ -436,13 +463,16 @@ static void lab_poll(void)
                  (unsigned long)result.stack_free_bytes,
                  (unsigned long)result.completed,
                  (unsigned long)result.missed_budget,
-                 battery_label);
+                 battery_label,mic_label);
         lv_label_set_text(lab_label,result.ok?label:
                           "ОШИБКА / превышение 750 мс.\n"
                           "Нейрозадача остановлена.");
         }
     }
     if(medve_snn_lab_failed()){
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+        (void)medve_audio_mic_request(false);
+#endif
 #if CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO
         if(lab_auto_enabled){
             lab_auto_enabled=false;
@@ -683,6 +713,7 @@ void medve_native_ui_run(spi_device_handle_t spi,
            owner events must never be processed before an older SNN tick. */
         const int64_t time_ms=esp_timer_get_time()/1000;
         battery_poll(time_ms);
+        mic_lab_poll(time_ms);
         medve_snn_lab_ui_tick(time_ms);
         uint32_t sleep_ms = lv_timer_handler();
 #if CONFIG_MEDVE_NATIVE_SNN_LAB
