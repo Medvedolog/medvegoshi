@@ -318,10 +318,26 @@ jobs:
           idf.py reconfigure
           idf.py build
           grep -q '^CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO=y$' sdkconfig
+          # Freeze ONLY the explicit N4 lab variant; default archive above
+          # remains silent, SNN-off and compatible with the legacy layout.
+          mkdir -p build/n4-visual-auto-bench
+          cp build/medvegoshi_native.bin build/n4-visual-auto-bench/
+          cp build/medvegoshi_native.map build/n4-visual-auto-bench/
+          cp build/partition_table/partition-table.bin build/n4-visual-auto-bench/
+          cp sdkconfig build/n4-visual-auto-bench/
+          printf '%s\\n' 'N4 LAB BENCH ONLY: ESP32-S3 ES3C28P; untested on board.' 'Backup full flash/NVS and verify exact partition map BEFORE flash.' 'Contains SNN_LAB=y, SNN_VISUAL_AUTO=y, PIP_AUDIO=n.' 'Press LAB start and then auto-mimic explicitly; no autostart.' 'Not a factory image; never provision or erase existing data.' > build/n4-visual-auto-bench/READ-ME-FIRST.txt
+          (cd build/n4-visual-auto-bench && sha256sum medvegoshi_native.bin partition-table.bin sdkconfig > SHA256SUMS)
           sed -i 's/^CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO=y$/# CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO is not set/' sdkconfig
           idf.py reconfigure
           sed -i 's/^CONFIG_MEDVE_NATIVE_SNN_LAB=y$/# CONFIG_MEDVE_NATIVE_SNN_LAB is not set/' sdkconfig
           idf.py reconfigure
+      - name: Archive separate N4 neural visual lab bench binary (NOT factory)
+        uses: actions/upload-artifact@v4
+        with:
+          name: medvegoshi-es3c28p-N4-NEURAL-VISUAL-LAB-UNTESTED
+          path: native/build/n4-visual-auto-bench/
+          if-no-files-found: error
+          retention-days: 14
       - name: Compile fresh dual OTA + NVS + explicit blank LittleFS UI (NEVER ARCHIVED)
         shell: bash
         run: |

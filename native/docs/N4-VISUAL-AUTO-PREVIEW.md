@@ -53,3 +53,13 @@ menu scrolling, 240x320 Russian labels, both pet screens, curtain/HUD
 priority, 20 pause/resume iterations, stale decisions, sound OFF, and
 the metrics in `N3F4-ES3C28P-HARDWARE-ACCEPTANCE.md`. Actual hardware
 success must not be inferred from GitHub Actions alone.
+
+## Downloadable diagnostic binary
+
+The Actions `native-build` job archives a **separate** artifact named
+`medvegoshi-es3c28p-N4-NEURAL-VISUAL-LAB-UNTESTED` with the N4 lab app
+binary, original-layout partition-table binary, `sdkconfig`, map,
+`SHA256SUMS` and safety notice. This is NOT a factory image, not an OTA
+release, and not a substitute for checking the complete flash backup,
+board identity, storage layout, and ESP-IDF bootloader compatibility.
+The archived default application remains SNN OFF and silent.
