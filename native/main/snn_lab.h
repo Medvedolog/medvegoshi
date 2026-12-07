@@ -40,6 +40,10 @@ void medve_snn_lab_touch(bool pressed,int32_t x,int32_t y,
                          int64_t monotonic_ms);
 bool medve_snn_lab_event(medve_reward_event_t event,
                           int64_t monotonic_ms);
+/* Timestamp from an accepted *physical owner pet interaction*;
+ * diagnostics, simulated sensors and boot do not authorize auto cues.
+ * LVGL owner only; -1 if unavailable/paused. */
+int64_t medve_snn_lab_owner_activity_ms(void);
 /* Call once per LVGL event-loop iteration, not from a FreeRTOS timer. */
 void medve_snn_lab_ui_tick(int64_t monotonic_ms);
 bool medve_snn_lab_take(medve_snn_lab_result_t *out);
