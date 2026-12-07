@@ -222,9 +222,18 @@ bool medve_snn_lab_start(void)
     medve_snn_owner_t *brain=medve_native_snn_psram_create(
         medve_snn_lab_birth,MEDVE_SNN_LAB_BIRTH_BYTES);
     if(!brain){
-        ESP_LOGE(TAG,"Lab birth refused (CRC/PSRAM)");
+        ESP_LOGE(TAG,"Pip lab birth refused (CRC/PSRAM)");
         return false;
     }
+#if CONFIG_MEDVE_NATIVE_SNN_DUAL_PET_LAB
+    medve_snn_owner_t *ryska=medve_native_snn_psram_create(
+        medve_snn_lab_birth_ryska,MEDVE_SNN_LAB_BIRTH_RYSKA_BYTES);
+    if(!ryska){
+        medve_snn_owner_destroy(brain);
+        ESP_LOGE(TAG,"Ryska isolated lab birth refused: two owners required");
+        return false;
+    }
+#endif
     QueueHandle_t commands=xQueueCreate(COMMAND_QUEUE_DEPTH,
                                          sizeof(lab_command_t));
     QueueHandle_t results=xQueueCreate(1,sizeof(medve_snn_lab_result_t));
@@ -232,9 +241,16 @@ bool medve_snn_lab_start(void)
         if(commands)vQueueDelete(commands);
         if(results)vQueueDelete(results);
         medve_snn_owner_destroy(brain);
+#if CONFIG_MEDVE_NATIVE_SNN_DUAL_PET_LAB
+        medve_snn_owner_destroy(ryska);
+#endif
         return false;
     }
     lab.owner=brain;
+#if CONFIG_MEDVE_NATIVE_SNN_DUAL_PET_LAB
+    lab.ryska_owner=ryska;
+#endif
+    lab.selected_pet=MEDVE_SNN_PET_PIP;
     lab.commands=commands;
     lab.results=results;
     lab.last_sample_second=-1;
@@ -255,6 +271,10 @@ bool medve_snn_lab_start(void)
         vQueueDelete(commands);
         vQueueDelete(results);
         medve_snn_owner_destroy(brain);
+#if CONFIG_MEDVE_NATIVE_SNN_DUAL_PET_LAB
+        medve_snn_owner_destroy(ryska);
+        lab.ryska_owner=NULL;
+#endif
         lab.owner=NULL;
         lab.commands=NULL;
         lab.results=NULL;
@@ -262,8 +282,8 @@ bool medve_snn_lab_start(void)
         ESP_LOGE(TAG,"Lab worker creation failed");
         return false;
     }
-    ESP_LOGW(TAG,"LAB SHADOW active; uptime clock, synthetic battery, "
-                 "no IMU/mic/RTC, no pet control/sounds/saves");
+    ESP_LOGW(TAG,"LAB SHADOW active; source-tagged neural memory; "
+                 "uptime/unknown SoC; no autonomous pet state or saves");
     return true;
 }
 void medve_snn_lab_pause(void)
