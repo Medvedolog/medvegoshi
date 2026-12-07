@@ -17,6 +17,8 @@
 #include <string.h>
 #include "snn_psram.h"
 #include "snn_lab_sensor.h"
+#include "snn_perf.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
@@ -33,6 +35,7 @@ enum { CMD_SAMPLE = 1, CMD_EVENT = 2,
        WORKER_STACK_BYTES = 8192 };
 typedef struct {
     uint8_t kind;
+    uint32_t generation; /* discard pre-pause queued commands */
     int64_t monotonic_ms;
     medve_snn_sample_t sample;
     medve_reward_event_t event;
@@ -44,9 +47,11 @@ typedef struct {
     TaskHandle_t task;
     medve_snn_owner_t *owner;
     medve_snn_lab_sensor_t sensor; /* LVGL-owned, never deref on worker */
+    medve_snn_perf_t performance; /* worker-owned */
     int64_t last_sample_second;
     atomic_bool active;
     atomic_bool failed;
+    atomic_uint generation;
 } medve_lab_session_t;
 
 static medve_lab_session_t lab;
@@ -84,7 +89,8 @@ static void worker(void *arg)
     for(;;){
         if(xQueueReceive(lab.commands,&cmd,portMAX_DELAY)!=pdTRUE)
             continue;
-        if(!atomic_load(&lab.active))continue;
+        if(!atomic_load(&lab.active)||
+           cmd.generation!=atomic_load(&lab.generation))continue;
         if(cmd.kind==CMD_EVENT){
             if(!medve_snn_cerebro_event(
                    brain,cmd.event,cmd.monotonic_ms)){
@@ -101,15 +107,33 @@ static void worker(void *arg)
             /* Abort shadow learning on a sustained frame-hostile tick:
                do not let an untested 1-second brain monopolize CPU. */
             const bool within_budget=duration>=0&&duration<=INT64_C(750000);
+            const uint32_t usec=(uint32_t)(duration<0?0:
+                                duration>UINT32_MAX?UINT32_MAX:duration);
+            (void)medve_snn_perf_add(&lab.performance,usec);
+            medve_snn_perf_stats_t stats;
+            (void)medve_snn_perf_read(&lab.performance,&stats);
             medve_snn_lab_result_t result={
                 .action=action,
                 .neural_ticks=brain->executed_neural_ticks,
-                .elapsed_us=(uint32_t)(duration<0?0:
-                      duration>UINT32_MAX?UINT32_MAX:duration),
+                .elapsed_us=usec,
+                .mean_us=stats.mean_us,
+                .p95_us=stats.p95_us,
+                .worst_us=stats.worst_us,
+                .completed=stats.count,
+                .missed_budget=stats.missed_budget,
+                .stack_free_bytes=(uint32_t)uxTaskGetStackHighWaterMark(NULL),
                 .psram_bytes=medve_snn_owner_used_bytes(lab.owner),
+                .psram_free_bytes=heap_caps_get_free_size(
+                    MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT),
+                .psram_largest_block=heap_caps_get_largest_free_block(
+                    MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT),
+                .internal_free_bytes=heap_caps_get_free_size(
+                    MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),
                 .timestamp_ms=cmd.monotonic_ms,
                 .ok=ok&&within_budget
             };
+            if(cmd.generation!=atomic_load(&lab.generation)||
+               !atomic_load(&lab.active))continue;
             (void)send_result(&result);
             if(!result.ok){
                 atomic_store(&lab.failed,true);
@@ -123,6 +147,7 @@ bool medve_snn_lab_start(void)
 {
     if(atomic_load(&lab.failed))return false;
     if(lab.task){
+        atomic_fetch_add(&lab.generation,1u);
         atomic_store(&lab.active,true);
         return true;
     }
@@ -146,6 +171,8 @@ bool medve_snn_lab_start(void)
     lab.results=results;
     lab.last_sample_second=-1;
     medve_snn_lab_sensor_init(&lab.sensor);
+    medve_snn_perf_init(&lab.performance);
+    atomic_store(&lab.generation,1u);
     atomic_store(&lab.active,true);
     if(xTaskCreatePinnedToCore(worker,"medve_snn_lab",
                                WORKER_STACK_BYTES,NULL,
@@ -169,6 +196,7 @@ bool medve_snn_lab_start(void)
 void medve_snn_lab_pause(void)
 {
     atomic_store(&lab.active,false);
+    atomic_fetch_add(&lab.generation,1u);
 }
 bool medve_snn_lab_active(void)
 {
@@ -181,7 +209,9 @@ bool medve_snn_lab_failed(void)
 static bool submit(const lab_command_t *message)
 {
     if(!medve_snn_lab_active()||!lab.commands)return false;
-    if(xQueueSend(lab.commands,message,0)==pdTRUE)return true;
+    lab_command_t copy=*message;
+    copy.generation=atomic_load(&lab.generation);
+    if(xQueueSend(lab.commands,&copy,0)==pdTRUE)return true;
     /* Never silently drop owner events; neural learning must stop
        rather than train against a broken chronological history. */
     atomic_store(&lab.failed,true);

@@ -517,3 +517,23 @@ diagnostics explicitly label their laboratory stand-ins
 The default/shipping Kconfig has this option **OFF**.
 See `native/docs/N2W-SNN-PORT-PLAN.md` for lab limitations
 and hardware acceptance criteria.
+
+
+## N3F3 — Manual neural action previews and on-board performance telemetry
+
+The opt-in FreeRTOS shadow-brain diagnostic now reports worker
+compute time, rolling mean/P95/worst across 32 samples, 750ms
+deadline violations, PSRAM free/largest-block and worker stack
+margin. These are measurements available WHEN TESTED on
+ES3C28P, not confirmed hardware measurements yet.
+
+The original 100 action-to-expression tuples route to
+**manual-only**, time-limited visual previews on Pip or
+Ryska using the native Pip moods/Ryska poses. This is a
+documented approximation to the original `Vida` animations
+and does not touch `pet_t` or pet NVS. A separate button
+can enqueue one original-source-identified sound using the
+existing Pip voice service **only** when optional audio is
+compiled and the user explicitly presses it. Unknown sounds
+remain silent. There is NO autonomous audio or animation,
+no brain-file import and no SNN activation in normal firmware.

@@ -14,3 +14,8 @@ bool medve_pip_screen_create(lv_obj_t *screen);
 void medve_pip_screen_open(void);
 /* Return to this LVGL screen on exit. NULL returns to HOME. */
 void medve_pip_screen_open_with_back(lv_obj_t *back_screen);
+
+/* One-shot LAB-only visual cue, called from the LVGL owner task after
+ * a manual user interaction. Never calls pet_event or marks NVS dirty. */
+#include "snn_action_route.h"
+bool medve_pip_screen_preview(const medve_snn_route_t *route);

@@ -5,3 +5,10 @@
 #include <stdbool.h>
 bool medve_ryska_screen_create(void);
 void medve_ryska_screen_open(void);
+
+#include "lvgl.h"
+#include "snn_action_route.h"
+/* Return to a custom LVGL screen (lab diagnostics) on back. */
+void medve_ryska_screen_open_with_back(lv_obj_t *back_screen);
+/* Manual visual preview only: no pet_event, sound or NVS writes. */
+bool medve_ryska_screen_preview(const medve_snn_route_t *route);

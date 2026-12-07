@@ -13,7 +13,16 @@ typedef struct {
     uint16_t action;
     uint32_t neural_ticks;
     uint32_t elapsed_us;
+    uint32_t mean_us;
+    uint32_t p95_us;
+    uint32_t worst_us;
+    uint32_t completed;
+    uint32_t missed_budget;
+    uint32_t stack_free_bytes;
     size_t psram_bytes;
+    size_t psram_free_bytes;
+    size_t psram_largest_block;
+    size_t internal_free_bytes;
     int64_t timestamp_ms;
     bool ok;
 } medve_snn_lab_result_t;

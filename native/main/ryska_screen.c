@@ -16,6 +16,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 extern const lv_font_t medve_ru_font;
@@ -23,6 +24,7 @@ extern void medve_zoo_ui_open(void);
 
 enum { RYSKA_W = 220, RYSKA_H = 176 };
 static lv_obj_t *screen;
+static lv_obj_t *return_screen;
 static lv_obj_t *canvas;
 static lv_obj_t *info;
 static lv_obj_t *save_label;
@@ -37,6 +39,8 @@ static bool initialized;
 static int64_t origin_us, epoch;
 static int64_t action_end_us;
 static int action; /* 0 idle, 1 greet, 2 eat, 3 play, 4 walk */
+static int preview_kind;
+static int64_t preview_until_us;
 static int play_count;
 static medve_ryska_frame_t drawn = MEDVE_RYSKA_FRAME_COUNT;
 static char displayed_info[64];
@@ -105,6 +109,7 @@ static void on_stroke(lv_event_t *event)
     (void)event;
     (void)pet_event(&pet, PET_STROKE);
     mark_changed();
+    preview_until_us = 0; /* physical user input overrides visual preview */
     (void)medve_snn_lab_event(MEDVE_EVENT_CARINHO,esp_timer_get_time()/1000);
     animate(1, INT64_C(1500000), "Рыська мурлычет!");
 }
@@ -114,6 +119,7 @@ static void on_feed(lv_event_t *event)
     (void)event;
     (void)pet_event(&pet, PET_FEED);
     mark_changed();
+    preview_until_us = 0; /* physical user input overrides visual preview */
     (void)medve_snn_lab_event(MEDVE_EVENT_COMIDA,esp_timer_get_time()/1000);
     animate(2, INT64_C(2100000), "Рыська кушает");
 }
@@ -123,6 +129,7 @@ static void on_play(lv_event_t *event)
     (void)event;
     (void)pet_event(&pet, PET_PLAY);
     mark_changed();
+    preview_until_us = 0; /* physical user input overrides visual preview */
     (void)medve_snn_lab_event(MEDVE_EVENT_JOGO_FIM,esp_timer_get_time()/1000);
     ++play_count;
     if (play_count % 3 == 0)
@@ -142,7 +149,11 @@ static void on_back(lv_event_t *event)
     (void)event;
     save_before_leave(NULL);
     medve_game_drawer_reset(&game_drawer);
-    medve_zoo_ui_open();
+    if (return_screen) {
+        lv_obj_t *target=return_screen;
+        return_screen=NULL;
+        lv_screen_load(target);
+    } else medve_zoo_ui_open();
 }
 
 static lv_obj_t *button(lv_obj_t *parent, const char *title,
@@ -164,6 +175,17 @@ static medve_ryska_frame_t choose_frame(int64_t now)
 {
     const int64_t elapsed = now - origin_us;
     const unsigned beat = (unsigned)(elapsed / INT64_C(260000));
+    if (preview_until_us > now) {
+        switch(preview_kind) {
+        case 1: return RYSKA_GREETING;
+        case 2: return (beat & 1u) ? RYSKA_JUMP_HIGH : RYSKA_JUMP_LOW;
+        case 3: return (beat & 1u) ? RYSKA_WALK_LEFT : RYSKA_WALK_RIGHT;
+        case 4: return RYSKA_ASLEEP;
+        case 5: return RYSKA_SAD;
+        case 6: return RYSKA_SURPRISED;
+        default: return RYSKA_IDLE;
+        }
+    }
     if (action_end_us > now) {
         switch (action) {
         case 1: return RYSKA_GREETING;
@@ -195,6 +217,13 @@ static void timer_cb(lv_timer_t *timer)
         save_checkpoint(now, false);
     update_save_label();
     medve_game_hud_update(&game_hud, &pet);
+    if (preview_until_us && now >= preview_until_us) {
+        preview_until_us=0;
+        drawn=MEDVE_RYSKA_FRAME_COUNT;
+        set_info(pet.asleep ? "Рыська спит" :
+                 pet.food < 0.20f ? "Рыська голодна" :
+                 pet.fun < 0.15f ? "Рыська скучает" : "Рыська рядом");
+    }
     if (action && action_end_us <= now) {
         action = 0;
         set_info(pet.asleep ? "Рыська спит" :
@@ -303,12 +332,56 @@ bool medve_ryska_screen_create(void)
     return true;
 }
 
-void medve_ryska_screen_open(void)
+void medve_ryska_screen_open_with_back(lv_obj_t *back_screen)
 {
     if (!initialized) return;
+    return_screen=back_screen;
+    preview_until_us=0;
     drawn = MEDVE_RYSKA_FRAME_COUNT;
     cached_phase = -1;
     medve_game_drawer_reset(&game_drawer);
     animate(1, INT64_C(1200000), "Рыська приветствует");
     lv_screen_load(screen);
+}
+void medve_ryska_screen_open(void)
+{
+    medve_ryska_screen_open_with_back(NULL);
+}
+
+/* Source Vida movement mapped to a closest ALREADY PORTED Ryska pose.
+ * No update to pet_t, no NVS or audio work. One manual one-shot only. */
+bool medve_ryska_screen_preview(const medve_snn_route_t *cue)
+{
+    if (!initialized || !cue) return false;
+    switch(cue->pose) {
+    case MEDVE_SNN_POSE_JUMP:
+    case MEDVE_SNN_POSE_DANCE:
+    case MEDVE_SNN_POSE_HAPPY: preview_kind=2;break;
+    case MEDVE_SNN_POSE_WALK: preview_kind=3;break;
+    case MEDVE_SNN_POSE_SLEEPY: preview_kind=4;break;
+    case MEDVE_SNN_POSE_SAD: preview_kind=5;break;
+    case MEDVE_SNN_POSE_SURPRISED:
+    case MEDVE_SNN_POSE_DIZZY:
+    case MEDVE_SNN_POSE_AFRAID: preview_kind=6;break;
+    case MEDVE_SNN_POSE_CURIOUS:
+    case MEDVE_SNN_POSE_LOVE:
+    case MEDVE_SNN_POSE_SHY: preview_kind=1;break;
+    default: preview_kind=0;break;
+    }
+    const char *phrase=cue->source_speech?cue->source_speech:cue->name;
+    if(!phrase)phrase="...";
+    char text[64];
+    const char prefix[]="Нейро: ";
+    size_t i=0;
+    for(;i<sizeof(prefix)-1;++i)text[i]=prefix[i];
+    while(*phrase&&*phrase!='|'&&i<sizeof(text)-1)
+        text[i++]=*phrase++;
+    text[i]='\0';
+    action=0;
+    action_end_us=0;
+    preview_until_us=esp_timer_get_time()+
+                     (int64_t)cue->duration_ms*1000;
+    set_info(text);
+    drawn=MEDVE_RYSKA_FRAME_COUNT;
+    return true;
 }

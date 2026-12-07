@@ -624,3 +624,69 @@ on LVGL and the existing audio queue, plus an opt-in safe
 migration UI that separately validates actual MicroPython
 birth topology and `brain.bin`. Neither learned state nor
 hardware behavior is activated in production by this step.
+
+
+## N3F3 — Hardware instrumentation and explicit manual expression routing
+
+The previous N3F2 full ESP-IDF CI compilation succeeded for both
+the default firmware and the **optional** FreeRTOS SNN shadow LAB;
+no physical ES3C28P measurements are claimed yet.
+
+**Measurements, available after physical device test:**
+
+- `native/components/snn_core/snn_perf.c/.h` keeps a bounded,
+  allocation-free 32-second rolling window of worker wall-time,
+  mean, P95, maximum and 750ms-budget violations.
+- The worker publishes current largest PSRAM block, free PSRAM,
+  internal free memory, its original complete-owner allocation
+  size and FreeRTOS task stack high-water mark with each result.
+  The Diagnostics page shows these values while the shadow runs.
+  Measured calculation time / 1 second is only a single-worker
+  **duty proxy**, not actual global CPU utilization. LVGL frame
+  rate and simultaneous I/O require a physical hardware run.
+
+**Original expression routing:**
+
+- New portable `snn_action_route.c/.h` combines the generated
+  original 100-action expression catalogue with a documented
+  *best-effort* mapping onto the ALREADY PORTED Pip eye-moods
+  (46 upstream moods) and Ryska 12 source-art frames.
+  Original `Vida` animation sequences are NOT in this adapter.
+- The Diagnostics LAB panel includes a manual `Показать на Пипе`
+  and `Показать на Рыське` button. Each button only accepts a
+  fresh, successful shadow neural decision, requires a live LAB,
+  rejects action replay and has a 1.5-second cooldown. The source
+  Russian phrase appears on the pet for 1.8 seconds and then
+  the normal native game resumes. Physical pet interaction
+  preempts the preview. Neither preview calls `pet_event`,
+  modifies the pet statistics, or marks NVS dirty.
+- Only if the separate experimental
+  `CONFIG_MEDVE_NATIVE_PIP_AUDIO=y` was compiled, the panel
+  shows an additional explicitly pressed
+  `Пип со звуком (разово)` button. It submits ONE mapped,
+  permitted synthesized Pip sound into the EXISTING Pip
+  ES8311/audio queue, not from the neural FreeRTOS worker.
+  Original source sounds without matching upstream Pip voice
+  (e.g. `moeda`) are deliberately silent. NO automatic playback,
+  no unattended speaker activation, no Ryska audio mapping.
+- The voice/audio producer is the LVGL owner thread only; the
+  SNN worker continues to own exclusively its private Cerebro,
+  and cannot modify any page or perform peripheral I/O.
+- LAB-only generated clean seed=1 MBI1 still never imports or
+  persists trained brains. The default firmware has no active
+  neural worker and no manual LAB controls.
+
+Regression `native/tools/test_snn_action_route.py` compiles the
+PRODUCTION C router, generated expression map and performance
+calculator; it checks all 100 actions, manual consent,
+freshness, no replay, cooldown, source phrase/movement/sound
+identity, unsupported voice silence, mean/P95/worst window and
+missed-budget counts. CI compiles both LAB+audio and LAB-only
+configurations (neither archived).
+
+**Still outstanding:** physical FT6336 and ES8311 validation,
+verified battery/RTC/sensor acquisition, measurement of actual
+CPU and LVGL frame timing under workload, source-authentic
+`Vida` motion/audio sequences, and gated migration/activation
+of a real pet's original trained `brain.bin`. None are
+enabled automatically by N3F3.

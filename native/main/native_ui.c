@@ -27,6 +27,9 @@
 #include "native_storage.h"
 #include "snn_lab.h"
 #include "snn_expression.h"
+#include "snn_action_route.h"
+#include "audio_es8311.h"
+#include "voice.h"
 #include "esp_timer.h"
 #include "sdkconfig.h"
 
@@ -47,6 +50,9 @@ static lv_obj_t *label_diag;
 #if CONFIG_MEDVE_NATIVE_SNN_LAB
 static lv_obj_t *lab_label;
 static lv_obj_t *lab_button;
+static medve_snn_lab_result_t lab_latest;
+static medve_snn_route_gate_t lab_route_gate;
+static bool lab_has_latest;
 #endif
 static uint32_t flushes;
 static uint32_t flush_pixels;
@@ -182,17 +188,103 @@ static void diag_cb(lv_event_t *event)
 }
 
 #if CONFIG_MEDVE_NATIVE_SNN_LAB
+#if CONFIG_MEDVE_NATIVE_PIP_AUDIO
+static int lab_pip_voice(medve_snn_voice_t voice)
+{
+    switch(voice) {
+    case MEDVE_SNN_VOICE_POKE: return VOICE_POKE;
+    case MEDVE_SNN_VOICE_HAPPY: return VOICE_HAPPY;
+    case MEDVE_SNN_VOICE_SAD: return VOICE_SAD;
+    case MEDVE_SNN_VOICE_OH: return VOICE_OH;
+    case MEDVE_SNN_VOICE_LOVE: return VOICE_LOVE;
+    case MEDVE_SNN_VOICE_NOM: return VOICE_NOM;
+    case MEDVE_SNN_VOICE_YAWN: return VOICE_YAWN;
+    case MEDVE_SNN_VOICE_TICK: return VOICE_TICK;
+    default: return -1;
+    }
+}
+#endif
+static void lab_manual_preview(bool ryska, bool explicit_audio_click)
+{
+    if(!lab_has_latest){
+        lv_label_set_text(lab_label,"Нет решения нейросети.\n"
+                          "Включите тест и дождитесь одного такта.");
+        return;
+    }
+    const int64_t now=esp_timer_get_time()/1000;
+    medve_snn_route_t cue;
+#if CONFIG_MEDVE_NATIVE_PIP_AUDIO
+    const bool audio_allowed=explicit_audio_click;
+#else
+    (void)explicit_audio_click;
+    const bool audio_allowed=false;
+#endif
+    if(!medve_snn_route_prepare(
+         &lab_route_gate,lab_latest.action,lab_latest.timestamp_ms,
+         now,medve_snn_lab_active()&&!medve_snn_lab_failed(),
+         true,audio_allowed,&cue)){
+        lv_label_set_text(lab_label,
+            "Отказ: мозг на паузе, решение устарело\n"
+            "или повторный показ слишком рано.");
+        return;
+    }
+    if(ryska){
+        medve_ryska_screen_open_with_back(screen_diag);
+        if(!medve_ryska_screen_preview(&cue)){
+            lv_screen_load(screen_diag);
+            lv_label_set_text(lab_label,"Рыська не инициализирована.");
+        }
+    }else{
+        medve_pip_screen_open_with_back(screen_diag);
+        if(!medve_pip_screen_preview(&cue)){
+            lv_screen_load(screen_diag);
+            lv_label_set_text(lab_label,"Пип не инициализирован.");
+            return;
+        }
+#if CONFIG_MEDVE_NATIVE_PIP_AUDIO
+        if(audio_allowed){
+            const int sound=lab_pip_voice(cue.voice);
+            if(sound>=0)(void)medve_audio_pip_enqueue(sound);
+        }
+#endif
+    }
+}
+static void lab_preview_pip_cb(lv_event_t *event)
+{
+    (void)event;
+    lab_manual_preview(false,false);
+}
+static void lab_preview_ryska_cb(lv_event_t *event)
+{
+    (void)event;
+    lab_manual_preview(true,false);
+}
+#if CONFIG_MEDVE_NATIVE_PIP_AUDIO
+static void lab_preview_sound_cb(lv_event_t *event)
+{
+    (void)event;
+    lab_manual_preview(false,true);
+}
+#endif
 static void lab_toggle_cb(lv_event_t *event)
 {
     (void)event;
-    if (medve_snn_lab_active()) {
+    if(medve_snn_lab_active()){
         medve_snn_lab_pause();
-        lv_label_set_text(lab_label,"Пауза. Весы в PSRAM.\nЗаписи Flash нет.");
+        lv_label_set_text(lab_label,
+            "Пауза. Весы остаются в PSRAM.\nFlash не изменена.");
         lv_label_set_text(lv_obj_get_child(lab_button,0),"Продолжить тест");
-    } else {
+    }else{
         const bool ok=medve_snn_lab_start();
+        if(ok){
+            lab_has_latest=false;
+            medve_snn_route_gate_init(&lab_route_gate);
+        }
         lv_label_set_text(lab_label,ok
-            ? "Теневой мозг работает.\nТолько FT6336; часы — uptime.\nНет RTC/IMU/микрофона.\nАккумулятор условный.\nЗвук и сохранение ВЫКЛ."
+            ? "Теневой мозг работает.\nТолько FT6336.\n"
+              "Часы — uptime, батарея условная.\n"
+              "Нет RTC/IMU/микрофона.\n"
+              "Нейроанимации и звук вручную."
             : "Отказ: PSRAM или очередь.\nСохранения не изменены.");
         if(ok)lv_label_set_text(lv_obj_get_child(lab_button,0),"Пауза теста");
     }
@@ -200,25 +292,43 @@ static void lab_toggle_cb(lv_event_t *event)
 static void lab_poll(void)
 {
     medve_snn_lab_result_t result;
-    /* All LVGL changes happen ONLY here, never in the worker. */
+    /* All LVGL and optional voice QUEUE calls happen only on this task.
+       Worker only publishes a copied result, never GUI or ESP peripherals. */
     if(lv_screen_active()!=screen_diag)return;
     while(medve_snn_lab_take(&result)){
-        char label[256];
+        lab_has_latest=result.ok;
+        if(result.ok)lab_latest=result;
+        char label[640];
         medve_snn_expression_t expr;
         const bool mapped=medve_snn_expression_get(result.action,&expr);
         snprintf(label,sizeof(label),
-                 "Секунда %lu | %lu мкс\nДействие %u: %s\n"
-                 "Движение: %s\nРеплика: %s\n"
-                 "Звук: %s (отключён)",
-                 (unsigned long)(result.timestamp_ms/1000),
-                 (unsigned long)result.elapsed_us,
+                 "#%u %s\n%s\n"
+                 "Мозг: %lu мкс | ср %lu\n"
+                 "P95 %lu | пик %lu мкс\n"
+                 "PSRAM: %lu КБ свободно\n"
+                 "Крупный блок: %lu КБ\n"
+                 "SNN: %lu КБ | стек: %lu Б\n"
+                 "Всего: %lu; бюджет пропущен: %lu\n"
+                 "Сенсоры: FT6336; часы uptime\n"
+                 "Батарея/звук/IMU условные\n"
+                 "Никаких автоанимаций/звуков",
                  (unsigned)result.action,
                  mapped?expr.name:"неизвестно",
-                 mapped&&expr.movement?expr.movement:"нет",
-                 mapped&&expr.speech?expr.speech:"нет",
-                 mapped&&expr.sound?expr.sound:"нет");
+                 mapped&&expr.speech?expr.speech:
+                     mapped&&expr.movement?expr.movement:"...",
+                 (unsigned long)result.elapsed_us,
+                 (unsigned long)result.mean_us,
+                 (unsigned long)result.p95_us,
+                 (unsigned long)result.worst_us,
+                 (unsigned long)(result.psram_free_bytes/1024u),
+                 (unsigned long)(result.psram_largest_block/1024u),
+                 (unsigned long)(result.psram_bytes/1024u),
+                 (unsigned long)result.stack_free_bytes,
+                 (unsigned long)result.completed,
+                 (unsigned long)result.missed_budget);
         lv_label_set_text(lab_label,result.ok?label:
-                          "ОШИБКА нейросети.\nРабота остановлена.");
+                          "ОШИБКА / превышение 750 мс.\n"
+                          "Нейрозадача остановлена.");
     }
     if(medve_snn_lab_failed()){
         lv_label_set_text(lv_obj_get_child(lab_button,0),"Ошибка / стоп");
@@ -352,18 +462,42 @@ static void create_pages(void)
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 4);
     label_diag = make_label(screen_diag, "ES8311: тест\nЗвук выключен\nLCD и тач: тест", 220);
 #if CONFIG_MEDVE_NATIVE_SNN_LAB
-    lv_obj_align(label_diag, LV_ALIGN_TOP_MID, 0, 27);
-    lab_label=make_label(screen_diag,
+    lv_obj_align(label_diag, LV_ALIGN_TOP_MID, 0, 24);
+    lv_obj_t *lab_panel=lv_obj_create(screen_diag);
+    lv_obj_set_size(lab_panel,224,184);
+    lv_obj_align(lab_panel,LV_ALIGN_TOP_MID,0,76);
+    lv_obj_set_scroll_dir(lab_panel,LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(lab_panel,LV_SCROLLBAR_MODE_ACTIVE);
+    lv_obj_set_flex_flow(lab_panel,LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(lab_panel,4,0);
+    lv_obj_set_style_pad_row(lab_panel,4,0);
+    lab_label=make_label(lab_panel,
         "Нейро LAB: выключен.\nОригинальный мозг seed=1.\n"
-        "Режим без записи и звука.\nТолько тест, часы условные.", 224);
-    lv_obj_align(lab_label, LV_ALIGN_TOP_MID, 0, 95);
-    lab_button=lv_button_create(screen_diag);
-    lv_obj_set_size(lab_button,205,36);
-    lv_obj_align(lab_button,LV_ALIGN_BOTTOM_MID,0,-59);
+        "Часы uptime. Данные не сохраняются.",194);
+    lab_button=lv_button_create(lab_panel);
+    lv_obj_set_size(lab_button,194,36);
     lv_obj_set_style_bg_color(lab_button,lv_color_hex(0x9a3412),0);
-    lv_obj_t *lab_caption=make_label(lab_button,"Включить тест мозга",198);
+    lv_obj_t *lab_caption=make_label(lab_button,"Включить тест мозга",190);
     lv_obj_center(lab_caption);
     lv_obj_add_event_cb(lab_button,lab_toggle_cb,LV_EVENT_CLICKED,NULL);
+    lv_obj_t *pip_preview=lv_button_create(lab_panel);
+    lv_obj_set_size(pip_preview,194,34);
+    lv_obj_t *pip_caption=make_label(pip_preview,"Показать на Пипе (без звука)",188);
+    lv_obj_center(pip_caption);
+    lv_obj_add_event_cb(pip_preview,lab_preview_pip_cb,LV_EVENT_CLICKED,NULL);
+    lv_obj_t *ryska_preview=lv_button_create(lab_panel);
+    lv_obj_set_size(ryska_preview,194,34);
+    lv_obj_t *ryska_caption=make_label(ryska_preview,"Показать на Рыське",188);
+    lv_obj_center(ryska_caption);
+    lv_obj_add_event_cb(ryska_preview,lab_preview_ryska_cb,LV_EVENT_CLICKED,NULL);
+#if CONFIG_MEDVE_NATIVE_PIP_AUDIO
+    lv_obj_t *sound_preview=lv_button_create(lab_panel);
+    lv_obj_set_size(sound_preview,194,34);
+    lv_obj_set_style_bg_color(sound_preview,lv_color_hex(0x9a3412),0);
+    lv_obj_t *sound_caption=make_label(sound_preview,"Пип со звуком (разово)",188);
+    lv_obj_center(sound_caption);
+    lv_obj_add_event_cb(sound_preview,lab_preview_sound_cb,LV_EVENT_CLICKED,NULL);
+#endif
 #else
     lv_obj_align(label_diag, LV_ALIGN_CENTER, 0, -10);
 #endif

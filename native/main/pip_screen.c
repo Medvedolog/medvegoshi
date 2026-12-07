@@ -60,6 +60,8 @@ static lv_obj_t *save_label;
 static bool initialized;
 static int reaction = -1;
 static int64_t reaction_until_us;
+static int preview_mood = PIP_NEUTRAL;
+static int64_t preview_until_us;
 
 static const char *mood_ru(int mood)
 {
@@ -246,7 +248,14 @@ static void timer_cb(lv_timer_t *timer)
     int mood = pet_mood(&pet, 0);
     if (reaction >= 0 && now < reaction_until_us) mood = reaction;
     else reaction = -1;
-    if (mood != displayed_mood) {
+    if (preview_until_us && now >= preview_until_us) {
+        preview_until_us = 0;
+        displayed_mood = -1; /* restore source pet HUD label next frame */
+    }
+    if (preview_until_us > now) {
+        mood = preview_mood;
+        displayed_mood = mood; /* manual preview label set in UI callback */
+    } else if (mood != displayed_mood) {
         lv_label_set_text(mood_label, mood_ru(mood));
         displayed_mood = mood;
     }
@@ -258,6 +267,8 @@ static void on_pet(lv_event_t *event)
     (void)event;
     (void)pet_event(&pet, PET_STROKE);
     mark_changed();
+    preview_until_us = 0; /* physical user interaction takes priority */
+    displayed_mood = -1;
     (void)medve_snn_lab_event(MEDVE_EVENT_CARINHO,esp_timer_get_time()/1000);
     (void)medve_audio_pip_enqueue(VOICE_LOVE);
     reaction = PIP_LOVE;
@@ -269,6 +280,8 @@ static void on_feed(lv_event_t *event)
     (void)event;
     (void)pet_event(&pet, PET_FEED);
     mark_changed();
+    preview_until_us = 0; /* physical user interaction takes priority */
+    displayed_mood = -1;
     (void)medve_snn_lab_event(MEDVE_EVENT_COMIDA,esp_timer_get_time()/1000);
     (void)medve_audio_pip_enqueue(VOICE_NOM);
     reaction = PIP_HAPPY;
@@ -280,6 +293,8 @@ static void on_play(lv_event_t *event)
     (void)event;
     (void)pet_event(&pet, PET_PLAY);
     mark_changed();
+    preview_until_us = 0; /* physical user interaction takes priority */
+    displayed_mood = -1;
     (void)medve_snn_lab_event(MEDVE_EVENT_JOGO_FIM,esp_timer_get_time()/1000);
     (void)medve_audio_pip_enqueue(VOICE_HAPPY);
     reaction = PIP_HAPPY;
@@ -291,6 +306,8 @@ static void on_face_tap(lv_event_t *event)
     (void)event;
     (void)pet_event(&pet, PET_POKE);
     mark_changed();
+    preview_until_us = 0; /* physical user interaction takes priority */
+    displayed_mood = -1;
     (void)medve_snn_lab_event(MEDVE_EVENT_TOQUE,esp_timer_get_time()/1000);
     (void)medve_audio_pip_enqueue(VOICE_POKE);
     reaction = PIP_SURPRISED;
@@ -425,4 +442,46 @@ void medve_pip_screen_open_with_back(lv_obj_t *back_screen)
 void medve_pip_screen_open(void)
 {
     medve_pip_screen_open_with_back(NULL);
+}
+
+
+/* Only the LVGL thread can call this manually authorized visual route.
+ * The 46 real upstream Pip emotions are rendered without changing pet_t.
+ * Original Vida movements (e.g. walking / jumping) are represented by
+ * the closest existing Pip eye expression, NOT claimed as exact motion.
+ */
+bool medve_pip_screen_preview(const medve_snn_route_t *cue)
+{
+    if (!initialized || !cue || !mood_label) return false;
+    switch (cue->pose) {
+    case MEDVE_SNN_POSE_LOVE: preview_mood = PIP_LOVE; break;
+    case MEDVE_SNN_POSE_AFRAID: preview_mood = PIP_AFRAID; break;
+    case MEDVE_SNN_POSE_SLEEPY: preview_mood = PIP_SLEEPY; break;
+    case MEDVE_SNN_POSE_SURPRISED: preview_mood = PIP_SURPRISED; break;
+    case MEDVE_SNN_POSE_HAPPY:
+    case MEDVE_SNN_POSE_DANCE:
+    case MEDVE_SNN_POSE_JUMP: preview_mood = PIP_HAPPY; break;
+    case MEDVE_SNN_POSE_DIZZY: preview_mood = PIP_DIZZY; break;
+    case MEDVE_SNN_POSE_SHY: preview_mood = PIP_SHY; break;
+    case MEDVE_SNN_POSE_SAD: preview_mood = PIP_SAD; break;
+    case MEDVE_SNN_POSE_WALK:
+    case MEDVE_SNN_POSE_CURIOUS: preview_mood = PIP_CURIOUS; break;
+    default: preview_mood = PIP_NEUTRAL; break;
+    }
+    /* The source sometimes separates bubble lines with '|'. On 240px
+       display HUD only the FIRST line is shown, without relocating bars. */
+    const char *phrase=cue->source_speech?cue->source_speech:cue->name;
+    if (!phrase) phrase="...";
+    char text[65];
+    const char prefix[]="Нейро: ";
+    size_t i=0;
+    for (;i<sizeof(prefix)-1;++i)text[i]=prefix[i];
+    while (*phrase && *phrase!='|' && i<sizeof(text)-1)
+        text[i++]=*phrase++;
+    text[i]='\0';
+    lv_label_set_text(mood_label,text);
+    preview_until_us=esp_timer_get_time()+
+                     (int64_t)cue->duration_ms*1000;
+    displayed_mood=preview_mood;
+    return true;
 }

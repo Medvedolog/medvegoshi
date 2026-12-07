@@ -150,6 +150,10 @@ jobs:
         run: |
           python3 native/tools/test_snn_expression_parity.py
           python3 native/tools/test_snn_lab_sensor.py
+      - name: Verify source-based manual action routing and neural performance metrics
+        shell: bash
+        run: |
+          python3 native/tools/test_snn_action_route.py
       - name: Exercise Pip snapshot CRC and corruption recovery
         shell: bash
         run: |
@@ -287,8 +291,133 @@ jobs:
           sed -i 's/^# CONFIG_MEDVE_NATIVE_SNN_LAB is not set$/CONFIG_MEDVE_NATIVE_SNN_LAB=y/' sdkconfig
           idf.py reconfigure
           idf.py build
-          grep -q '^CONFIG_MEDVE_NATIVE_SNN_LAB=y$' sdkconfig
+          grep -q '^CONFIG_MEDVE_NATIVE_SNN_LAB=y
+      - name: Compile fresh dual OTA + NVS + explicit blank LittleFS UI (NEVER ARCHIVED)
+        shell: bash
+        run: |
+          cd native
+          . /opt/esp/idf/export.sh
+          cp partition-proposals/native-16mb-fresh-ota-littlefs.csv partitions.csv
+          sed -i 's/^CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL=y$/# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set/' sdkconfig
+          sed -i 's/^CONFIG_MEDVE_NATIVE_PIP_AUDIO=y$/# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set/' sdkconfig
+          grep -q '^# CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM is not set$' sdkconfig
+          sed -i 's/^# CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM is not set$/CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM=y/' sdkconfig
+          idf.py reconfigure
+          grep -q '^# CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING is not set$' sdkconfig
+          sed -i 's/^# CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING is not set$/CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING=y/' sdkconfig
+          idf.py reconfigure
+          idf.py build
+          grep -q '^CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM=y$' sdkconfig
+          grep -q '^CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING=y$' sdkconfig
+          grep -q '^# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set$' sdkconfig
+          python3 tools/verify_partition_binary.py build/partition_table/partition-table.bin --profile fresh
+          test "$(stat -c%s build/medvegoshi_native.bin)" -lt $((0x300000))
+      - name: Make a verified LAB-ONLY first-install image set
+        shell: bash
+        run: |
+          python3 native/tools/package_fresh_lab.py package \
+            --bootloader native/build/bootloader/bootloader.bin \
+            --partitions native/build/partition_table/partition-table.bin \
+            --app native/build/medvegoshi_native.bin \
+            --output native/build/fresh-lab-kit \
+            --source-sha "$GITHUB_SHA"
+          python3 native/tools/package_fresh_lab.py verify native/build/fresh-lab-kit
+          (cd native/build/fresh-lab-kit && sha256sum --check SHA256SUMS)
+      - name: Archive fresh layout for hardware bench only (not MedveGosher factory)
+        uses: actions/upload-artifact@v4
+        with:
+          name: medvegoshi-es3c28p-FRESH-LAB-ONLY-UNTESTED
+          path: native/build/fresh-lab-kit/
+          if-no-files-found: error
+          retention-days: 14
+ sdkconfig
           test -s build/medvegoshi_native.bin
+          # Also build a LAB without optional audio or native_store.
+          # Soundless manual Pip/Ryska previews must compile cleanly.
+          sed -i 's/^CONFIG_MEDVE_NATIVE_PIP_AUDIO=y$/# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set/' sdkconfig
+          sed -i 's/^CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL=y$/# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set/' sdkconfig
+          idf.py reconfigure
+          idf.py build
+          grep -q '^# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set
+      - name: Compile fresh dual OTA + NVS + explicit blank LittleFS UI (NEVER ARCHIVED)
+        shell: bash
+        run: |
+          cd native
+          . /opt/esp/idf/export.sh
+          cp partition-proposals/native-16mb-fresh-ota-littlefs.csv partitions.csv
+          sed -i 's/^CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL=y$/# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set/' sdkconfig
+          sed -i 's/^CONFIG_MEDVE_NATIVE_PIP_AUDIO=y$/# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set/' sdkconfig
+          grep -q '^# CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM is not set$' sdkconfig
+          sed -i 's/^# CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM is not set$/CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM=y/' sdkconfig
+          idf.py reconfigure
+          grep -q '^# CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING is not set$' sdkconfig
+          sed -i 's/^# CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING is not set$/CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING=y/' sdkconfig
+          idf.py reconfigure
+          idf.py build
+          grep -q '^CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM=y$' sdkconfig
+          grep -q '^CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING=y$' sdkconfig
+          grep -q '^# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set$' sdkconfig
+          python3 tools/verify_partition_binary.py build/partition_table/partition-table.bin --profile fresh
+          test "$(stat -c%s build/medvegoshi_native.bin)" -lt $((0x300000))
+      - name: Make a verified LAB-ONLY first-install image set
+        shell: bash
+        run: |
+          python3 native/tools/package_fresh_lab.py package \
+            --bootloader native/build/bootloader/bootloader.bin \
+            --partitions native/build/partition_table/partition-table.bin \
+            --app native/build/medvegoshi_native.bin \
+            --output native/build/fresh-lab-kit \
+            --source-sha "$GITHUB_SHA"
+          python3 native/tools/package_fresh_lab.py verify native/build/fresh-lab-kit
+          (cd native/build/fresh-lab-kit && sha256sum --check SHA256SUMS)
+      - name: Archive fresh layout for hardware bench only (not MedveGosher factory)
+        uses: actions/upload-artifact@v4
+        with:
+          name: medvegoshi-es3c28p-FRESH-LAB-ONLY-UNTESTED
+          path: native/build/fresh-lab-kit/
+          if-no-files-found: error
+          retention-days: 14
+ sdkconfig
+          grep -q '^CONFIG_MEDVE_NATIVE_SNN_LAB=y
+      - name: Compile fresh dual OTA + NVS + explicit blank LittleFS UI (NEVER ARCHIVED)
+        shell: bash
+        run: |
+          cd native
+          . /opt/esp/idf/export.sh
+          cp partition-proposals/native-16mb-fresh-ota-littlefs.csv partitions.csv
+          sed -i 's/^CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL=y$/# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set/' sdkconfig
+          sed -i 's/^CONFIG_MEDVE_NATIVE_PIP_AUDIO=y$/# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set/' sdkconfig
+          grep -q '^# CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM is not set$' sdkconfig
+          sed -i 's/^# CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM is not set$/CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM=y/' sdkconfig
+          idf.py reconfigure
+          grep -q '^# CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING is not set$' sdkconfig
+          sed -i 's/^# CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING is not set$/CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING=y/' sdkconfig
+          idf.py reconfigure
+          idf.py build
+          grep -q '^CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM=y$' sdkconfig
+          grep -q '^CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING=y$' sdkconfig
+          grep -q '^# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set$' sdkconfig
+          python3 tools/verify_partition_binary.py build/partition_table/partition-table.bin --profile fresh
+          test "$(stat -c%s build/medvegoshi_native.bin)" -lt $((0x300000))
+      - name: Make a verified LAB-ONLY first-install image set
+        shell: bash
+        run: |
+          python3 native/tools/package_fresh_lab.py package \
+            --bootloader native/build/bootloader/bootloader.bin \
+            --partitions native/build/partition_table/partition-table.bin \
+            --app native/build/medvegoshi_native.bin \
+            --output native/build/fresh-lab-kit \
+            --source-sha "$GITHUB_SHA"
+          python3 native/tools/package_fresh_lab.py verify native/build/fresh-lab-kit
+          (cd native/build/fresh-lab-kit && sha256sum --check SHA256SUMS)
+      - name: Archive fresh layout for hardware bench only (not MedveGosher factory)
+        uses: actions/upload-artifact@v4
+        with:
+          name: medvegoshi-es3c28p-FRESH-LAB-ONLY-UNTESTED
+          path: native/build/fresh-lab-kit/
+          if-no-files-found: error
+          retention-days: 14
+ sdkconfig
           sed -i 's/^CONFIG_MEDVE_NATIVE_SNN_LAB=y$/# CONFIG_MEDVE_NATIVE_SNN_LAB is not set/' sdkconfig
           idf.py reconfigure
       - name: Compile fresh dual OTA + NVS + explicit blank LittleFS UI (NEVER ARCHIVED)
