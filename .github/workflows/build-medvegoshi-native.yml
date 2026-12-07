@@ -104,6 +104,7 @@ jobs:
             zoo/upstream/pip/ui/maze.c \
             -lm -o build/pip-host/pip-maze-test
           build/pip-host/pip-maze-test
+          python3 native/tools/check_pip_maze_wiring.py
       - name: Verify native Zoo IDs and run C catalogue tests
         shell: bash
         run: |
