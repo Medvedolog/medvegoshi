@@ -434,6 +434,7 @@ void medve_pip_screen_open_with_back(lv_obj_t *back_screen)
 {
     if (!initialized) return;
     return_screen = back_screen;
+    medve_snn_lab_select_pet(MEDVE_SNN_PET_PIP);
     medve_game_drawer_reset(&game_drawer);
     preview_until_us=0;
     cached_phase = -1;

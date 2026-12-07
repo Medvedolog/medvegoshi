@@ -15,6 +15,20 @@ menu "MedveGoshi Native diagnostics"
             before considering any autonomous mode.
 
 
+    config MEDVE_NATIVE_SNN_DUAL_PET_LAB
+        bool "Two separate Pip and Ryska source-born SNN brains in PSRAM (LAB)"
+        depends on MEDVE_NATIVE_SNN_LAB
+        default n
+        help
+            Experimental opt-in, NEVER production auto-enable.
+            Pip has original seed=1 and Ryska seed=1337 birth topology
+            from source Python, each allocated in separate SPIRAM slabs.
+            Only the selected screen's brain advances per neural second;
+            physical owner events route to the matching brain. No brain
+            snapshot, storage write, NVS change, or autonomous game
+            control. Both brains are disposable until explicit future
+            per-animal checkpoint/migration support passes hardware tests.
+
     config MEDVE_NATIVE_BATTERY_ADC_LAB
         bool "Measure REAL ES3C28P GPIO9 calibrated battery voltage in LAB"
         depends on MEDVE_NATIVE_SNN_LAB

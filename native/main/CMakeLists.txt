@@ -13,6 +13,23 @@ if(CONFIG_MEDVE_NATIVE_SNN_LAB)
     if(NOT LAB_BIRTH_RESULT EQUAL 0)
         message(FATAL_ERROR "SNN lab birth generation: ${LAB_BIRTH_ERROR}")
     endif()
+    # N4F5: two source-exact but DIFFERENT immutable birth topologies.
+    # This file only exists in manually opted-in dual-pet LAB builds.
+    if(CONFIG_MEDVE_NATIVE_SNN_DUAL_PET_LAB)
+        execute_process(
+            COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_LIST_DIR}/../tools/gen_snn_lab_birth.py"
+              "--seed" "1337"
+              "--symbol" "medve_snn_lab_birth_ryska"
+              "--output" "${CMAKE_CURRENT_LIST_DIR}/snn_lab_birth_ryska.inc"
+            WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}/../.."
+            RESULT_VARIABLE RYSKA_BIRTH_RESULT
+            ERROR_VARIABLE RYSKA_BIRTH_ERROR
+        )
+        if(NOT RYSKA_BIRTH_RESULT EQUAL 0)
+            message(FATAL_ERROR "Ryska source brain birth: ${RYSKA_BIRTH_ERROR}")
+        endif()
+    endif()
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_LIST_DIR}/../../companion/snn.py"
         "${CMAKE_CURRENT_LIST_DIR}/../../companion/config.py")
