@@ -28,6 +28,8 @@ typedef struct {
     uint32_t generation; /* rejects pre-pause worker publications */
     uint16_t battery_voltage_mv; /* measured mV, never percent */
     bool battery_voltage_real; /* calibrated ADC reading only */
+    uint8_t microphone_level; /* raw PCM amplitude, not dB SPL */
+    bool microphone_real; /* only true for fresh ES8311 RX PCM */
     bool ok;
 } medve_snn_lab_result_t;
 
@@ -52,6 +54,10 @@ bool medve_snn_lab_pet_event(medve_snn_pet_source_t pet,
 int64_t medve_snn_lab_owner_activity_ms_for(medve_snn_pet_source_t pet);
 /* UI-owner-only setter for a calibrated GPIO9 ADC measurement. */
 void medve_snn_lab_set_voltage(uint16_t battery_mv,int64_t sample_ms);
+/* UI-owner-only setter for a fresh real MEMS PCM16 mean amplitude.
+ * No recording and no guess about spoken words, clap or sound event.
+ */
+void medve_snn_lab_set_sound(uint8_t level,int64_t sample_ms);
 /* Call once per LVGL event-loop iteration, not from a FreeRTOS timer. */
 void medve_snn_lab_ui_tick(int64_t monotonic_ms);
 bool medve_snn_lab_take(medve_snn_lab_result_t *out);
