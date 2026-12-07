@@ -70,6 +70,19 @@ jobs:
             native/components/pip_core/pip_mood_native.c \
             zoo/upstream/pip/ui/face.c -lm -o build/pip-host/pip-moods-test
           build/pip-host/pip-moods-test
+      - name: Freeze original Python Vida motion and event goldens (N0)
+        shell: bash
+        run: |
+          python3 native/tools/freeze_vida_reference.py \
+            --output native/build/vida-baseline/vida_python_reference.json
+          (cd native/build/vida-baseline && sha256sum -c vida_python_reference.sha256)
+      - name: Upload source Python Vida reference (not hardware evidence)
+        uses: actions/upload-artifact@v4
+        with:
+          name: medvegoshi-native-vida-python-golden-reference
+          path: native/build/vida-baseline/
+          if-no-files-found: error
+          retention-days: 30
       - name: Verify native Zoo IDs and run C catalogue tests
         shell: bash
         run: |
