@@ -254,7 +254,8 @@ bool medve_ryska_screen_create(void)
     lv_obj_set_style_bg_color(screen, lv_color_hex(0x111827), 0);
     lv_obj_set_style_text_color(screen, lv_color_hex(0xF8FAFC), 0);
     lv_obj_set_style_border_width(screen, 0, 0);
-    lv_obj_set_style_pad_all(screen, 4, 0);
+    lv_obj_set_style_pad_all(screen, 0, 0);
+    lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *title = lv_label_create(screen);
     lv_obj_set_style_text_font(title, &medve_ru_font, 0);

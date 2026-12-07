@@ -92,7 +92,7 @@ static void open_legacy_gesture(lv_event_t *event)
         d->dragged=false;
     }else if(event_code==LV_EVENT_PRESSING){
         int dy=(int)at.y-d->start_y;
-        if(dy>8){
+        if(dy>8 || dy<-8){
             d->dragged=true;
             lv_obj_remove_flag(d->scrim, LV_OBJ_FLAG_HIDDEN);
             int next=d->start_pos+dy;
@@ -102,9 +102,12 @@ static void open_legacy_gesture(lv_event_t *event)
         }
     }else if(event_code==LV_EVENT_RELEASED){
         int dy=(int)at.y-d->start_y;
-        /* A tap on the visible handle opens; downward drag follows the
-           finger and then snaps to the closest stable position. */
-        slide_to(d,!d->dragged || dy>75 ? 0 : EDGE_Y);
+        /* Closed: tap or pull down opens. Open: pull up to close.
+           The release threshold avoids accidental navigation on noise. */
+        if (d->start_pos == 0)
+            slide_to(d, d->dragged && dy < -75 ? EDGE_Y : 0);
+        else
+            slide_to(d, !d->dragged || dy > 75 ? 0 : EDGE_Y);
     }
 }
 static lv_obj_t *label(lv_obj_t *parent,const char *title,
@@ -235,6 +238,8 @@ bool medve_game_drawer_create(medve_game_drawer_t *d,lv_obj_t *page,
     for(unsigned i=0;i<sizeof(codes)/sizeof(codes[0]);i++){
         lv_obj_add_event_cb(d->edge,open_legacy_gesture,codes[i],d);
         lv_obj_add_event_cb(d->tab,open_legacy_gesture,codes[i],d);
+        /* On an open sheet, drag upwards from the free header area. */
+        lv_obj_add_event_cb(d->panel,open_legacy_gesture,codes[i],d);
     }
     refresh_scene(d);
     return true;

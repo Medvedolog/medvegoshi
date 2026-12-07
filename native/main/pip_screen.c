@@ -342,6 +342,10 @@ bool medve_pip_screen_create(lv_obj_t *screen)
     if (!scene_pixels)
         ESP_LOGW(TAG, "Landscape unavailable: Pip renders on black canvas");
     pip_page = screen;
+    /* Absolute game coordinates must not inherit HOME's 8px padding.
+       Disable page scrolling: the sheet sits at negative Y when closed. */
+    lv_obj_set_style_pad_all(pip_page, 0, 0);
+    lv_obj_remove_flag(pip_page, LV_OBJ_FLAG_SCROLLABLE);
     start_us = esp_timer_get_time();
     pet_init(&pet, INT64_C(1780000000), 0, UINT32_C(0x4D454456));
     const medve_pip_save_status_t load = medve_pip_nvs_load_status(&pet);
