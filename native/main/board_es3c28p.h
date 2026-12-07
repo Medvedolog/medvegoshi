@@ -30,4 +30,5 @@
 #define BOARD_I2S_DOUT GPIO_NUM_8
 #define BOARD_I2S_DIN GPIO_NUM_6
 #define BOARD_AUDIO_SAMPLE_RATE 16000
-#define BOARD_BATTERY_ADC_GPIO GPIO_NUM_9 /* ADC1_CH8; x2 divider */
+/* On-board battery resistor divider 200k/200k; ADC1 channel 8. */
+#define BOARD_BATTERY_ADC_GPIO GPIO_NUM_9
