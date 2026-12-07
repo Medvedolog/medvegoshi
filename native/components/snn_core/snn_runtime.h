@@ -31,7 +31,7 @@ typedef struct {
     int32_t *voltage_o;           /* [outputs] */
     uint8_t *refractory_h;        /* [96] */
     uint8_t *refractory_o;        /* [outputs] */
-    const int32_t *threshold_h;   /* [96] */
+    int32_t *threshold_h;         /* [96], adaptive after homeostasis */
     uint16_t *count_h;            /* [96] */
     uint16_t *count_o;            /* [outputs] */
     int32_t *last_input;          /* [107] */
