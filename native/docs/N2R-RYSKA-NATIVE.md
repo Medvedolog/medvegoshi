@@ -2,7 +2,7 @@
 
 **Board:** ES3C28P (ESP32-S3, ILI9341 240x320, FT6336, 16 MiB Flash).
 **Branch:** feature/medvegoshi-native.
-**Status:** source-level interactive prototype; real hardware not tested.
+**Status:** source-level interactive prototype with isolated NVS persistence on the verified fresh layout; real hardware not tested.
 
 ## Original artwork → native C
 
@@ -36,14 +36,32 @@
 
 ## Safeguards and current limitations
 
-- Ryska is explicitly an **unsaved demo**: its state stays in RAM and is lost
-  on reset. It does NOT share Pip's NVS namespace, and makes NO flash writes.
+- Ryska now saves its C `pet_t` as a CRC-validated `MGP1` snapshot in
+  the dedicated **`medve_ryska/state_v1`** NVS record when the exact
+  fresh-install partition map has been verified. Pip continues to use
+  **`medve_pip/state_v1`**. There is no cross-pet load/write/migration.
+- The default legacy diagnostic partition profile does not mount NVS and
+  Ryska continues in RAM-only mode. On the fresh profile a missing record
+  receives an initial checkpoint after 15 seconds of screen activity
+  (or when leaving), later interactions are batched, and a five-minute
+  active-screen heartbeat advances the persisted virtual clock.
+- A failed write is retried at most once per 10 seconds during active use;
+  exit explicitly attempts a final checkpoint. Failed/unsupported/corrupt
+  records cannot be replaced by a new state: the NVS API independently
+  enforces fail-closed read-before-write. The interface displays save
+  status separately from the character's gameplay messages.
+- **There is no trusted RTC yet**. While unpowered, real-world elapsed time
+  cannot be calculated; Ryska resumes from the timestamp saved at the
+  previous session instead of inventing elapsed hours.
 - Full original Zoo lifecycle, independent persistent slots, day/night
   progression based on a trusted RTC, 14 full gameplay ports and native
   Ryska sound are **not implemented**. Keep the existing MicroPython Zoo
   untouched until complete migration and hardware validation.
 - CI tests reproduce the geometry from source, render all 12 poses with the
   native painter, check valid buffers and reject duplicate/empty frames.
+  A host fake NVS backend directly compiles the real Pip and Ryska storage
+  wrappers and checks missing namespaces, separate records, corrupt CRC,
+  read errors and interrupted commits.
   The existing 14-ID catalogue integrity test now expects two real
   interactive entries: Pip and Ryska.
 - Default CI archives are diagnostic/read-only; they are **not** an approved

@@ -206,9 +206,11 @@ touch-to-stroke, feeding, play, short walking/jump animations and sleep
 frame. The Zoo menu can open and return from Ryska without changing the
 active Pip save or touching any other saved pet data.
 
-**Important limitations:** Ryska's needs are currently RAM-only and do
-not survive a power cycle; original Capigoshi Zoo lifecycle and per-animal
-NVS storage are still pending. Display, touch speed and audio on ES3C28P
+**Important limitations:** Ryska persists a CRC-checked pet_t only when
+the verified fresh-layout NVS profile is enabled. The default legacy
+diagnostic firmware remains RAM-only. A missing trusted RTC means offline
+elapsed time cannot be simulated. The complete Capigoshi Zoo lifecycle
+and save migration are still pending. Display, touch speed and audio on ES3C28P
 are not physically verified. The optional ES8311 Pip voice path is not
 pretended to be Ryska audio. Do not treat this as a release ready to flash
 without a backup and device verification.
@@ -216,3 +218,20 @@ without a backup and device verification.
 See docs/N2R-RYSKA-NATIVE.md. Host CI checks frame generation,
 renders all 12 poses and validates that exactly Pip and Ryska are
 marked playable in the 14-pet catalogue.
+
+
+## N2S — Isolated Ryska NVS persistence
+
+Ryska now uses `medve_ryska/state_v1` with MGP1/CRC32 and the same
+portable pet_t validation as Pip. Pip uses the separate
+`medve_pip/state_v1` record. Neither backend overwrites an invalid
+existing record, automatically erases flash, or writes on the legacy
+diagnostic profile. The GUI has separate dirty/saved/error status, a
+15-second batching checkpoint, five-minute heartbeat and an exit save
+attempt. An unavailable or corrupt NVS profile runs RAM-only, without
+destroying either character's stored record.
+
+The CI host regression compiles both real ESP-IDF NVS wrappers against a
+fake two-namespace driver to test isolation, corrupt CRC, read failures
+and interrupted commits. This does not substitute for physical testing of
+NVS across reboot on an actual ES3C28P.

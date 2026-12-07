@@ -1,0 +1,5 @@
+/* Host-only logging shim; no ESP-IDF symbols linked. */
+#pragma once
+#define ESP_LOGE(tag, ...) do { (void)(tag); } while (0)
+#define ESP_LOGW(tag, ...) do { (void)(tag); } while (0)
+#define ESP_LOGI(tag, ...) do { (void)(tag); } while (0)

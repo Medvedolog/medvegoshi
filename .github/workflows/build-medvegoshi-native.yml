@@ -84,6 +84,19 @@ jobs:
             native/components/pip_core/pip_save.c \
             zoo/upstream/pip/ui/pet.c -lm -o build/pip-host/pip-save-test
           build/pip-host/pip-save-test
+      - name: Test real Pip/Ryska NVS wrappers against isolated host NVS
+        shell: bash
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror \
+            -I native/tests/fake_idf \
+            -I native/main -I native/components/pip_core \
+            -I zoo/upstream/pip/ui \
+            native/tests/test_pet_nvs_isolation.c \
+            native/main/pip_nvs.c native/main/ryska_nvs.c \
+            native/components/pip_core/pip_save.c \
+            zoo/upstream/pip/ui/pet.c -lm \
+            -o build/pip-host/pet-nvs-isolation
+          build/pip-host/pet-nvs-isolation
       - name: Simulate both-slot interrupted writes
         shell: bash
         run: |

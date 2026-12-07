@@ -1,12 +1,11 @@
 /* Ryska: original procedural character geometry rendered by native C.
- * 12 poses compiled from zoo/animals/ryska/face.py; a separate in-RAM
- * pet_t, without sharing or overwriting Pip's saved state.
- *
- * TEMPORARY LIMIT: Ryska's needs are not yet saved across reboot.
- * This is a working interactive game preview, NOT the complete Zoo port.
+ * 12 poses compiled from zoo/animals/ryska/face.py; a separate pet_t
+ * saved only into the isolated medve_ryska NVS namespace on fresh installs.
+ * This is an interactive game preview, NOT the complete Zoo port.
  */
 #include "ryska_screen.h"
 #include "ryska_art.h"
+#include "ryska_nvs.h"
 #include "pet.h"
 #include "lvgl.h"
 #include "esp_timer.h"
@@ -22,6 +21,7 @@ enum { RYSKA_W = 220, RYSKA_H = 176 };
 static lv_obj_t *screen;
 static lv_obj_t *canvas;
 static lv_obj_t *info;
+static lv_obj_t *save_label;
 static uint16_t *pixels;
 static pet_t pet;
 static bool initialized;
@@ -31,6 +31,49 @@ static int action; /* 0 idle, 1 greet, 2 eat, 3 play, 4 walk */
 static int play_count;
 static medve_ryska_frame_t drawn = MEDVE_RYSKA_FRAME_COUNT;
 static char displayed_info[64];
+static char displayed_save[48];
+static bool save_available, save_committed, save_corrupt, save_failed, dirty;
+static int64_t last_save_us, dirty_since_us, next_retry_us;
+
+static void update_save_label(void)
+{
+    const char *status = save_corrupt ? "Рыська: ошибка данных"
+        : !save_available ? "Рыська: без NVS"
+        : save_failed ? "Рыська: сбой записи"
+        : dirty ? "Рыська: не сохранено"
+        : !save_committed ? "Рыська: новая" : "Рыська: сохранено";
+    if (strcmp(displayed_save, status) == 0) return;
+    lv_label_set_text(save_label, status);
+    strncpy(displayed_save, status, sizeof(displayed_save) - 1);
+    displayed_save[sizeof(displayed_save) - 1] = '\0';
+}
+
+static void mark_changed(void)
+{
+    const int64_t now = esp_timer_get_time();
+    if (!dirty) dirty_since_us = now;
+    dirty = true;
+}
+
+/* Debounce flash writes: one checkpoint after 15s of changes, then a
+ * five-minute heartbeat. Leaving the game tries immediately; a periodic
+ * write failure backs off for 10s without clearing the in-memory state. */
+static void save_checkpoint(int64_t now, bool force)
+{
+    if (!save_available || !dirty || (!force && now < next_retry_us))
+        return;
+    if (medve_ryska_nvs_save(&pet)) {
+        dirty = false;
+        save_failed = false;
+        save_committed = true;
+        last_save_us = now;
+        next_retry_us = 0;
+    } else {
+        save_failed = true;
+        next_retry_us = now + INT64_C(10000000);
+    }
+}
+
 
 static void set_info(const char *text)
 {
@@ -52,6 +95,7 @@ static void on_stroke(lv_event_t *event)
 {
     (void)event;
     (void)pet_event(&pet, PET_STROKE);
+    mark_changed();
     animate(1, INT64_C(1500000), "Рыська мурлычет!");
 }
 
@@ -59,6 +103,7 @@ static void on_feed(lv_event_t *event)
 {
     (void)event;
     (void)pet_event(&pet, PET_FEED);
+    mark_changed();
     animate(2, INT64_C(2100000), "Рыська кушает");
 }
 
@@ -66,6 +111,7 @@ static void on_play(lv_event_t *event)
 {
     (void)event;
     (void)pet_event(&pet, PET_PLAY);
+    mark_changed();
     ++play_count;
     if (play_count % 3 == 0)
         animate(4, INT64_C(2100000), "Рыська гуляет");
@@ -75,6 +121,8 @@ static void on_play(lv_event_t *event)
 static void on_back(lv_event_t *event)
 {
     (void)event;
+    save_checkpoint(esp_timer_get_time(), true);
+    update_save_label();
     medve_zoo_ui_open();
 }
 
@@ -121,6 +169,11 @@ static void timer_cb(lv_timer_t *timer)
     const int64_t now = esp_timer_get_time();
     const int64_t clock_s = epoch + (now - origin_us) / INT64_C(1000000);
     if (clock_s > pet.last) pet_update(&pet, clock_s, 0);
+    if (save_available && save_committed && !dirty &&
+        now - last_save_us >= INT64_C(300000000)) mark_changed();
+    if (dirty && now - dirty_since_us >= INT64_C(15000000))
+        save_checkpoint(now, false);
+    update_save_label();
     if (action && action_end_us <= now) {
         action = 0;
         set_info(pet.asleep ? "Рыська спит" :
@@ -144,6 +197,26 @@ bool medve_ryska_screen_create(void)
         ESP_LOGE("medve_ryska", "Ryska canvas unavailable: insufficient PSRAM");
         return false;
     }
+    origin_us = esp_timer_get_time();
+    pet_init(&pet, INT64_C(1780000000), 0, UINT32_C(0x5259534B));
+    const medve_ryska_save_status_t loaded =
+        medve_ryska_nvs_load_status(&pet);
+    save_available = loaded == MEDVE_RYSKA_SAVE_VALID ||
+                     loaded == MEDVE_RYSKA_SAVE_EMPTY;
+    save_corrupt = loaded == MEDVE_RYSKA_SAVE_INVALID;
+    if (loaded == MEDVE_RYSKA_SAVE_VALID) {
+        save_committed = true;
+        ESP_LOGI("medve_ryska", "Restored CRC-validated independent Ryska NVS");
+    } else if (loaded == MEDVE_RYSKA_SAVE_EMPTY) {
+        mark_changed(); /* first checkpoint after 15s, or on first exit */
+    } else if (save_corrupt) {
+        ESP_LOGE("medve_ryska", "Corrupt Ryska state; refusing NVS writes");
+    } else {
+        ESP_LOGW("medve_ryska", "Ryska running without persistent saves");
+    }
+    epoch = pet.last;
+    last_save_us = origin_us;
+
     screen = lv_obj_create(NULL);
     lv_obj_set_style_bg_color(screen, lv_color_hex(0x111827), 0);
     lv_obj_set_style_text_color(screen, lv_color_hex(0xF8FAFC), 0);
@@ -152,7 +225,8 @@ bool medve_ryska_screen_create(void)
 
     lv_obj_t *title = lv_label_create(screen);
     lv_obj_set_style_text_font(title, &medve_ru_font, 0);
-    lv_label_set_text(title, "Рыська C (демо)");
+    save_label = title;
+    update_save_label();
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 0);
 
     canvas = lv_canvas_create(screen);
@@ -173,14 +247,13 @@ bool medve_ryska_screen_create(void)
     button(screen, "Играть", 161, 227, 74, 38, on_play);
     button(screen, "К зверятам", 20, 270, 200, 39, on_back);
 
-    origin_us = esp_timer_get_time();
-    pet_init(&pet, INT64_C(1780000000), 0, UINT32_C(0x5259534B));
-    epoch = pet.last;
     lv_label_set_text(info, "Рыська рядом");
     strncpy(displayed_info, "Рыська рядом", sizeof(displayed_info) - 1);
     lv_timer_create(timer_cb, 220, NULL);
     initialized = true;
-    ESP_LOGI("medve_ryska", "Ryska original-art C preview created; saves disabled");
+    ESP_LOGI("medve_ryska",
+             "Ryska original-art C preview created; independent NVS: %s",
+             save_available ? "enabled" : "read-only/disabled");
     return true;
 }
 
