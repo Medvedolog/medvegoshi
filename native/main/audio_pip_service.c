@@ -302,21 +302,36 @@ static void pip_audio_task(void *ctx)
         s->failed = true;
         ESP_LOGE(TAG, "Failed to initialize persistent ES8311 session; audio disabled");
         vTaskDelete(NULL);
+        return;
     }
 
     s->ready = true;
-    ESP_LOGI(TAG, "Pip voice session ready; codec/I2S allocated once; PA off");
+    ESP_LOGI(TAG, "ES8311 audio owner ready; shared I2S0, PA remains off");
     for (;;) {
-        int sound = -1;
-        if (xQueueReceive(s->events, &sound, portMAX_DELAY) != pdTRUE) continue;
-        if (!play_voice(s, sound)) {
-            s->ready = false;
-            s->failed = true;
-            gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF);
-            ESP_LOGE(TAG, "Voice playback failed; fail-closed, no auto retry");
-            vTaskDelete(NULL);
+        int sound=-1;
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+        const TickType_t delay=pdMS_TO_TICKS(40);
+#else
+        const TickType_t delay=portMAX_DELAY;
+#endif
+        if(xQueueReceive(s->events,&sound,delay)==pdTRUE){
+#if CONFIG_MEDVE_NATIVE_PIP_AUDIO
+            if(!play_voice(s,sound)){
+                s->ready=false;
+                s->failed=true;
+                gpio_set_level(BOARD_AUDIO_PA,BOARD_AUDIO_PA_OFF);
+                ESP_LOGE(TAG,"Pip audio owner stopped after write failure");
+                vTaskDelete(NULL);
+                return;
+            }
+            ++s->played;
+#else
+            (void)sound;
+#endif
         }
-        ++s->played;
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+        mic_poll(s);
+#endif
     }
 }
 
@@ -334,6 +349,7 @@ bool medve_audio_pip_start(i2c_master_bus_handle_t bus)
     return true;
 }
 
+#if CONFIG_MEDVE_NATIVE_PIP_AUDIO
 bool medve_audio_pip_enqueue(int sound)
 {
     if (sound < 0 || sound >= VOICE_COUNT || !session.ready || session.failed) {
@@ -346,6 +362,44 @@ bool medve_audio_pip_enqueue(int sound)
     return true;
 }
 #else
+bool medve_audio_pip_enqueue(int sound){(void)sound;return false;}
+#endif
+
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+bool medve_audio_mic_request(bool enabled)
+{
+    if(!session.events||session.failed)return false;
+    portENTER_CRITICAL(&mic_lock);
+    mic_requested=enabled;
+    mic_valid=false; /* do not reuse pre-consent or pre-resume samples */
+    portEXIT_CRITICAL(&mic_lock);
+    return true;
+}
+bool medve_audio_mic_latest(int64_t now_ms,
+                            medve_audio_mic_snapshot_t *out)
+{
+    if(!out||now_ms<0||session.failed)return false;
+    bool valid;
+    medve_audio_mic_snapshot_t snapshot;
+    portENTER_CRITICAL(&mic_lock);
+    valid=mic_requested&&mic_valid;
+    snapshot=mic_latest;
+    portEXIT_CRITICAL(&mic_lock);
+    if(!valid||snapshot.sample_ms<0||now_ms<snapshot.sample_ms||
+       now_ms-snapshot.sample_ms>400)return false;
+    *out=snapshot;
+    return true;
+}
+#else
+bool medve_audio_mic_request(bool enabled){(void)enabled;return false;}
+bool medve_audio_mic_latest(int64_t now_ms,
+                            medve_audio_mic_snapshot_t *out)
+{
+    (void)now_ms;(void)out;return false;
+}
+#endif
+
+#else
 bool medve_audio_pip_start(i2c_master_bus_handle_t bus)
 {
     (void)bus;
@@ -355,5 +409,11 @@ bool medve_audio_pip_enqueue(int sound)
 {
     (void)sound;
     return false;
+}
+bool medve_audio_mic_request(bool enabled){(void)enabled;return false;}
+bool medve_audio_mic_latest(int64_t now_ms,
+                            medve_audio_mic_snapshot_t *out)
+{
+    (void)now_ms;(void)out;return false;
 }
 #endif
