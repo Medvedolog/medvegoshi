@@ -271,3 +271,28 @@ python3 native/tools/package_fresh_lab.py verify path/to/extracted/kit
 See `native/docs/N2T-FRESH-LAB-KIT.md`. A full-flash backup, user-approved
 fresh installation and verified device testing remain prerequisites for
 an actual one-click installation workflow.
+
+
+## N2U — Original game landscape and ES3C28P top drawer
+
+Pip and Ryska now share a native `game_scene.c` landscape renderer based
+on the **original six `desenho.py` color palettes and `ceu/chao` geometry**.
+The 240px source scene is adapted to the game's 220x176 canvas;
+background pixels are composed only where the native character art is
+transparent. Each app caches a background image in PSRAM, refreshed at
+most every 400ms. No extra redraw of animal sprites occurs on an
+unchanged Ryska frame.
+
+Each game now has the 272px top drawer with manual pull-down, a
+non-overlapping `...` handle, `В игру`, `Мои зверята`, `Домой`
+and manual `Раньше/Дальше` buttons for the six visual phases.
+The game renderer pauses while the drawer is visible or moving; native
+LVGL animates only the overlay. Leaving from the drawer invokes the
+same pet-specific save checkpoint as the existing Back button.
+Unported Wi-Fi/sound/clock/reset actions are visibly disabled; there
+is NO trusted RTC and no automatic weather retrieval. Scene selection
+is not yet persisted.
+
+This is source-based scenery and a working LVGL drawer, **not a full
+MicroPython UI port**; physical touch/swipe/FPS/color tests on the
+ES3C28P are still required. See `docs/N2U-NATIVE-SCENE-DRAWER.md`.

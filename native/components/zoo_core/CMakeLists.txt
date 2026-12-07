@@ -12,4 +12,4 @@ if(NOT RYSKA_GENERATE_RESULT EQUAL 0)
 endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_LIST_DIR}/../../../zoo/animals/ryska/face.py")
-idf_component_register(SRCS "zoo_catalog.c" "ryska_art.c" INCLUDE_DIRS ".")
+idf_component_register(SRCS "zoo_catalog.c" "ryska_art.c" "game_scene.c" INCLUDE_DIRS ".")

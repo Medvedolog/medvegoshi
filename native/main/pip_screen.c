@@ -23,6 +23,8 @@
 #include "audio_es8311.h"
 #include "pip_nvs.h"
 #include "pip_mood_native.h"
+#include "game_scene.h"
+#include "game_drawer.h"
 
 extern const lv_font_t medve_ru_font;
 static const char *TAG = "medve_pip_ui";
@@ -37,6 +39,10 @@ static char displayed_status[48];
 static face_t face;
 static pet_t pet;
 static uint16_t *pixels;
+static uint16_t *scene_pixels;
+static medve_game_drawer_t game_drawer;
+static int cached_phase = -1;
+static int64_t last_scene_us;
 static int64_t start_us;
 static int64_t start_epoch;
 static int64_t last_save_us;
@@ -158,6 +164,22 @@ static void paint_face(int mood, float t)
     memset(pixels, 0, FACE_W * FACE_H * sizeof(*pixels));
     for (int i = 0; i < 4; i++) face.drawn[i].x2 = -1;
     (void)face_draw(&face, pixels, FACE_W, FACE_H);
+    /* Compose original-source day/night scenery only into unused canvas
+       pixels. The C face remains untouched. Sky redraws at most 2.5 Hz. */
+    if (scene_pixels) {
+        const int64_t now = esp_timer_get_time();
+        medve_scene_phase_t phase = medve_scene_current();
+        if (cached_phase != (int)phase ||
+            now - last_scene_us >= INT64_C(400000)) {
+            if (medve_scene_render(scene_pixels, FACE_W, FACE_H, phase,
+                                   (uint32_t)(now / 1000))) {
+                cached_phase = (int)phase;
+                last_scene_us = now;
+            }
+        }
+        if (cached_phase == (int)phase)
+            (void)medve_scene_compose(pixels, scene_pixels, FACE_W, FACE_H);
+    }
     lv_obj_invalidate(canvas);
 }
 
@@ -202,7 +224,8 @@ static void update_save_label(void)
 static void timer_cb(lv_timer_t *timer)
 {
     (void)timer;
-    if (!initialized || lv_screen_active() != pip_page) return;
+    if (!initialized || lv_screen_active() != pip_page ||
+        medve_game_drawer_busy(&game_drawer)) return;
 
     int64_t now = esp_timer_get_time();
     int64_t sim_now = start_epoch +
@@ -281,6 +304,13 @@ static lv_obj_t *button(lv_obj_t *parent, const char *text, int x, int y,
     return b;
 }
 
+static void save_before_leave(void *context)
+{
+    (void)context;
+    save_checkpoint(esp_timer_get_time(), true);
+    update_save_label();
+}
+
 static void back_cb(lv_event_t *event)
 {
     /* app router explicitly returns HOME in native_ui.c */
@@ -288,8 +318,8 @@ static void back_cb(lv_event_t *event)
     extern void medve_ui_home(void);
     /* Exit should not be blocked by the periodic retry throttle.
      * A failed commit leaves the in-memory state dirty for a later retry. */
-    save_checkpoint(esp_timer_get_time(), true);
-    update_save_label();
+    save_before_leave(NULL);
+    medve_game_drawer_reset(&game_drawer);
     if (return_screen) lv_screen_load(return_screen);
     else medve_ui_home();
 }
@@ -307,6 +337,10 @@ bool medve_pip_screen_create(lv_obj_t *screen)
         return false;
     }
 
+    scene_pixels = heap_caps_calloc(FACE_W * FACE_H, sizeof(*scene_pixels),
+                                    MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!scene_pixels)
+        ESP_LOGW(TAG, "Landscape unavailable: Pip renders on black canvas");
     pip_page = screen;
     start_us = esp_timer_get_time();
     pet_init(&pet, INT64_C(1780000000), 0, UINT32_C(0x4D454456));
@@ -335,7 +369,8 @@ bool medve_pip_screen_create(lv_obj_t *screen)
     save_label = title;
     update_save_label();
     lv_obj_set_style_text_font(title, &medve_ru_font, 0);
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_set_width(title, 194);
+    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 3, 0);
 
     canvas = lv_canvas_create(screen);
     lv_canvas_set_buffer(canvas, pixels, FACE_W, FACE_H,
@@ -354,6 +389,8 @@ bool medve_pip_screen_create(lv_obj_t *screen)
     button(screen, "Играть", 161, 226, 72, 37, on_play);
     button(screen, "Назад", 20, 269, 200, 39, back_cb);
 
+    if (!medve_game_drawer_create(&game_drawer, screen, save_before_leave, NULL))
+        ESP_LOGW(TAG, "Top game sheet could not be created");
     lv_timer_create(timer_cb, 160, NULL);
     initialized = true;
     ESP_LOGI(TAG, "Original Pip face.c + pet.c LVGL preview ready, %u bytes PSRAM",
@@ -365,6 +402,8 @@ void medve_pip_screen_open_with_back(lv_obj_t *back_screen)
 {
     if (!initialized) return;
     return_screen = back_screen;
+    medve_game_drawer_reset(&game_drawer);
+    cached_phase = -1;
     lv_screen_load(pip_page);
 }
 

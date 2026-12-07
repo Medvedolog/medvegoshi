@@ -6,6 +6,8 @@
 #include "ryska_screen.h"
 #include "ryska_art.h"
 #include "ryska_nvs.h"
+#include "game_scene.h"
+#include "game_drawer.h"
 #include "pet.h"
 #include "lvgl.h"
 #include "esp_timer.h"
@@ -23,6 +25,10 @@ static lv_obj_t *canvas;
 static lv_obj_t *info;
 static lv_obj_t *save_label;
 static uint16_t *pixels;
+static uint16_t *scene_pixels;
+static medve_game_drawer_t game_drawer;
+static int cached_phase = -1;
+static int64_t last_scene_us;
 static pet_t pet;
 static bool initialized;
 static int64_t origin_us, epoch;
@@ -118,11 +124,18 @@ static void on_play(lv_event_t *event)
     else animate(3, INT64_C(2100000), "Рыська прыгает!");
 }
 
+static void save_before_leave(void *context)
+{
+    (void)context;
+    save_checkpoint(esp_timer_get_time(), true);
+    update_save_label();
+}
+
 static void on_back(lv_event_t *event)
 {
     (void)event;
-    save_checkpoint(esp_timer_get_time(), true);
-    update_save_label();
+    save_before_leave(NULL);
+    medve_game_drawer_reset(&game_drawer);
     medve_zoo_ui_open();
 }
 
@@ -165,7 +178,8 @@ static medve_ryska_frame_t choose_frame(int64_t now)
 static void timer_cb(lv_timer_t *timer)
 {
     (void)timer;
-    if (!initialized || lv_screen_active() != screen) return;
+    if (!initialized || lv_screen_active() != screen ||
+        medve_game_drawer_busy(&game_drawer)) return;
     const int64_t now = esp_timer_get_time();
     const int64_t clock_s = epoch + (now - origin_us) / INT64_C(1000000);
     if (clock_s > pet.last) pet_update(&pet, clock_s, 0);
@@ -181,8 +195,23 @@ static void timer_cb(lv_timer_t *timer)
                  pet.fun < 0.15f ? "Рыська скучает" : "Рыська рядом");
     }
     const medve_ryska_frame_t frame = choose_frame(now);
-    if (drawn == frame) return;
+    const medve_scene_phase_t phase = medve_scene_current();
+    const bool bg_stale = scene_pixels &&
+        (cached_phase != (int)phase ||
+         now - last_scene_us >= INT64_C(400000));
+    if (drawn == frame && !bg_stale) return;
     if (medve_ryska_render(pixels, RYSKA_W, RYSKA_H, frame)) {
+        if (scene_pixels) {
+            if (bg_stale && medve_scene_render(scene_pixels, RYSKA_W,
+                                               RYSKA_H, phase,
+                                               (uint32_t)(now / 1000))) {
+                cached_phase = (int)phase;
+                last_scene_us = now;
+            }
+            if (cached_phase == (int)phase)
+                (void)medve_scene_compose(pixels, scene_pixels,
+                                          RYSKA_W, RYSKA_H);
+        }
         drawn = frame;
         lv_obj_invalidate(canvas);
     }
@@ -217,6 +246,10 @@ bool medve_ryska_screen_create(void)
     epoch = pet.last;
     last_save_us = origin_us;
 
+    scene_pixels = heap_caps_calloc(RYSKA_W * RYSKA_H, sizeof(*scene_pixels),
+                                    MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!scene_pixels)
+        ESP_LOGW("medve_ryska", "Landscape unavailable: black canvas");
     screen = lv_obj_create(NULL);
     lv_obj_set_style_bg_color(screen, lv_color_hex(0x111827), 0);
     lv_obj_set_style_text_color(screen, lv_color_hex(0xF8FAFC), 0);
@@ -227,7 +260,8 @@ bool medve_ryska_screen_create(void)
     lv_obj_set_style_text_font(title, &medve_ru_font, 0);
     save_label = title;
     update_save_label();
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_set_width(title, 194);
+    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 3, 0);
 
     canvas = lv_canvas_create(screen);
     lv_canvas_set_buffer(canvas, pixels, RYSKA_W, RYSKA_H,
@@ -247,6 +281,8 @@ bool medve_ryska_screen_create(void)
     button(screen, "Играть", 161, 227, 74, 38, on_play);
     button(screen, "К зверятам", 20, 270, 200, 39, on_back);
 
+    if (!medve_game_drawer_create(&game_drawer, screen, save_before_leave, NULL))
+        ESP_LOGW("medve_ryska", "Top game sheet could not be created");
     lv_label_set_text(info, "Рыська рядом");
     strncpy(displayed_info, "Рыська рядом", sizeof(displayed_info) - 1);
     lv_timer_create(timer_cb, 220, NULL);
@@ -261,6 +297,8 @@ void medve_ryska_screen_open(void)
 {
     if (!initialized) return;
     drawn = MEDVE_RYSKA_FRAME_COUNT;
+    cached_phase = -1;
+    medve_game_drawer_reset(&game_drawer);
     animate(1, INT64_C(1200000), "Рыська приветствует");
     lv_screen_load(screen);
 }

@@ -75,6 +75,15 @@ jobs:
             native/components/zoo_core/ryska_art.c \
             -lm -o build/pip-host/ryska-art-test
           build/pip-host/ryska-art-test
+      - name: Verify native game backgrounds and six original scene palettes
+        shell: bash
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror \
+            -I native/components/zoo_core \
+            native/tests/test_game_scene.c \
+            native/components/zoo_core/game_scene.c \
+            -lm -o build/pip-host/game-scene-test
+          build/pip-host/game-scene-test
       - name: Exercise Pip snapshot CRC and corruption recovery
         shell: bash
         run: |
