@@ -296,3 +296,26 @@ is not yet persisted.
 This is source-based scenery and a working LVGL drawer, **not a full
 MicroPython UI port**; physical touch/swipe/FPS/color tests on the
 ES3C28P are still required. See `docs/N2U-NATIVE-SCENE-DRAWER.md`.
+
+## N2V — Native needs HUD
+
+Pip and Ryska now share four compact LVGL needs gauges with the
+original MicroPython tray color palette. Values are read **directly**
+from the C pet model and update only on change. The original source
+had hunger, fun, energy and health. Current native `pet_t` does not
+have health, so its fourth gauge accurately shows **love (Ласка)**
+rather than fabricating a health meter. The action buttons have been
+moved below the tray without overlapping it. A pure C host regression
+tests clamping, invalid input and read-only state. See
+`docs/N2V-GAME-HUD.md`.
+
+## N2W — Original neural brain is a separate migration
+
+The full original Companion SNN is **not running in Native yet**.
+Source modules `companion/snn.py`, `nucleo.py`, `learn.py` and
+`cerebro.py` describe the original integer LIF/ STDP/R-STDP engine
+and learned behavioral decisions. Its learning state lives in separate
+`brain.bin` and backup `brain.bak`, not in the native MGP1 pet
+snapshot. A numerical C port, deterministic Python/C equivalence
+tests, dedicated persistent brain state and recovery validation are
+required before activation. See `docs/N2W-SNN-PORT-PLAN.md`.

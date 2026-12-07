@@ -25,6 +25,7 @@
 #include "pip_mood_native.h"
 #include "game_scene.h"
 #include "game_drawer.h"
+#include "game_hud.h"
 
 extern const lv_font_t medve_ru_font;
 static const char *TAG = "medve_pip_ui";
@@ -41,6 +42,7 @@ static pet_t pet;
 static uint16_t *pixels;
 static uint16_t *scene_pixels;
 static medve_game_drawer_t game_drawer;
+static medve_game_hud_t game_hud;
 static int cached_phase = -1;
 static int64_t last_scene_us;
 static int64_t start_us;
@@ -239,6 +241,7 @@ static void timer_cb(lv_timer_t *timer)
     if (dirty && now - dirty_since_us >= INT64_C(15000000))
         save_checkpoint(now, false);
     update_save_label();
+    medve_game_hud_update(&game_hud, &pet);
     int mood = pet_mood(&pet, 0);
     if (reaction >= 0 && now < reaction_until_us) mood = reaction;
     else reaction = -1;
@@ -388,10 +391,13 @@ bool medve_pip_screen_create(lv_obj_t *screen)
     lv_label_set_text(mood_label, "Пип наблюдает");
     lv_obj_align(mood_label, LV_ALIGN_TOP_MID, 0, 204);
 
-    button(screen, "Ласка", 7, 226, 72, 37, on_pet);
-    button(screen, "Кормить", 84, 226, 72, 37, on_feed);
-    button(screen, "Играть", 161, 226, 72, 37, on_play);
-    button(screen, "Назад", 20, 269, 200, 39, back_cb);
+    /* Four real C needs. "Health" is absent from pet_t and not faked. */
+    (void)medve_game_hud_create(&game_hud, screen);
+    medve_game_hud_update(&game_hud, &pet);
+    button(screen, "Ласка", 7, 256, 72, 32, on_pet);
+    button(screen, "Кормить", 84, 256, 72, 32, on_feed);
+    button(screen, "Играть", 161, 256, 72, 32, on_play);
+    button(screen, "Назад", 20, 290, 200, 28, back_cb);
 
     if (!medve_game_drawer_create(&game_drawer, screen, save_before_leave, NULL))
         ESP_LOGW(TAG, "Top game sheet could not be created");

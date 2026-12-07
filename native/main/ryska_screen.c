@@ -8,6 +8,7 @@
 #include "ryska_nvs.h"
 #include "game_scene.h"
 #include "game_drawer.h"
+#include "game_hud.h"
 #include "pet.h"
 #include "lvgl.h"
 #include "esp_timer.h"
@@ -27,6 +28,7 @@ static lv_obj_t *save_label;
 static uint16_t *pixels;
 static uint16_t *scene_pixels;
 static medve_game_drawer_t game_drawer;
+static medve_game_hud_t game_hud;
 static int cached_phase = -1;
 static int64_t last_scene_us;
 static pet_t pet;
@@ -188,6 +190,7 @@ static void timer_cb(lv_timer_t *timer)
     if (dirty && now - dirty_since_us >= INT64_C(15000000))
         save_checkpoint(now, false);
     update_save_label();
+    medve_game_hud_update(&game_hud, &pet);
     if (action && action_end_us <= now) {
         action = 0;
         set_info(pet.asleep ? "Рыська спит" :
@@ -277,10 +280,12 @@ bool medve_ryska_screen_create(void)
     lv_obj_set_style_text_align(info, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(info, LV_ALIGN_TOP_MID, 0, 205);
 
-    button(screen, "Гладить", 5, 227, 75, 38, on_stroke);
-    button(screen, "Кормить", 83, 227, 75, 38, on_feed);
-    button(screen, "Играть", 161, 227, 74, 38, on_play);
-    button(screen, "К зверятам", 20, 270, 200, 39, on_back);
+    (void)medve_game_hud_create(&game_hud, screen);
+    medve_game_hud_update(&game_hud, &pet);
+    button(screen, "Гладить", 5, 256, 75, 32, on_stroke);
+    button(screen, "Кормить", 83, 256, 75, 32, on_feed);
+    button(screen, "Играть", 161, 256, 74, 32, on_play);
+    button(screen, "К зверятам", 20, 290, 200, 28, on_back);
 
     if (!medve_game_drawer_create(&game_drawer, screen, save_before_leave, NULL))
         ESP_LOGW("medve_ryska", "Top game sheet could not be created");

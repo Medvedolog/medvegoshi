@@ -84,6 +84,15 @@ jobs:
             native/components/zoo_core/game_scene.c \
             -lm -o build/pip-host/game-scene-test
           build/pip-host/game-scene-test
+      - name: Check native HUD values against real C pet model
+        shell: bash
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror \
+            -I zoo/upstream/pip/ui -I native/components/zoo_core \
+            native/tests/test_pet_hud.c \
+            native/components/zoo_core/pet_hud.c \
+            -lm -o build/pip-host/pet-hud-test
+          build/pip-host/pet-hud-test
       - name: Exercise Pip snapshot CRC and corruption recovery
         shell: bash
         run: |
