@@ -1,0 +1,93 @@
+/* Source-faithful Pip UI action regression, including MGP1 sleep save.
+ * Link the actual MIT Pip-KeyPet pet.c, not a mock.
+ */
+#include "pip_care_native.h"
+#include "pip_save.h"
+#include "moods.h"
+#include "voice.h"
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+static void rejected_inputs(void)
+{
+    pet_t pet={0};
+    pet_init(&pet,INT64_C(1780000000),0,1234);
+    medve_pip_care_result_t result={.mood=777,.voice=888,
+                                     .changed=false,.asleep=false};
+    const pet_t before=pet;
+    const medve_pip_care_result_t original=result;
+    assert(!medve_pip_care_apply(NULL,MEDVE_PIP_CARE_FEED,&result));
+    assert(!medve_pip_care_apply(&pet,MEDVE_PIP_CARE_FEED,NULL));
+    assert(!medve_pip_care_apply(&pet,(medve_pip_care_action_t)-1,&result));
+    assert(!medve_pip_care_apply(&pet,(medve_pip_care_action_t)999,&result));
+    assert(memcmp(&pet,&before,sizeof pet)==0);
+    assert(memcmp(&result,&original,sizeof result)==0);
+}
+
+static void feeding_and_exhaustion(void)
+{
+    pet_t p={0};
+    pet_init(&p,INT64_C(1780000000),0,0xC0FFEE);
+    medve_pip_care_result_t r;
+    /* 90% food: the original Pip reports he is already stuffed. */
+    assert(medve_pip_care_apply(&p,MEDVE_PIP_CARE_FEED,&r));
+    assert(r.mood==PIP_NAUSEOUS && r.voice==VOICE_BURP && r.changed);
+    assert(p.food==1.0f);
+    assert(medve_pip_care_apply(&p,MEDVE_PIP_CARE_FEED,&r));
+    assert(r.mood==PIP_DISGUSTED && r.voice==VOICE_BURP);
+    p.energy=0.05f;
+    const float fun=p.fun, love=p.love, energy=p.energy;
+    assert(medve_pip_care_apply(&p,MEDVE_PIP_CARE_PLAY,&r));
+    assert(r.mood==PIP_NO && r.voice==VOICE_HMPH && !r.changed);
+    assert(p.fun==fun && p.love==love && p.energy==energy);
+    p.energy=0.8f;
+    assert(medve_pip_care_apply(&p,MEDVE_PIP_CARE_PLAY,&r));
+    assert(r.changed && r.mood==PIP_HAPPY && r.voice==VOICE_HAPPY);
+    assert(p.fun>=fun && p.energy<0.8f);
+    assert(medve_pip_care_apply(&p,MEDVE_PIP_CARE_STROKE,&r));
+    assert(r.mood==PIP_LOVE && r.voice==VOICE_LOVE && r.changed);
+    const float before_annoy=p.annoy;
+    assert(medve_pip_care_apply(&p,MEDVE_PIP_CARE_POKE,&r));
+    assert(r.mood==PIP_SURPRISED && r.voice==VOICE_POKE);
+    assert(p.annoy>before_annoy);
+}
+
+static void bed_and_recovery(void)
+{
+    pet_t p={0};
+    pet_init(&p,INT64_C(1780000000),0,0xA1B2C3);
+    medve_pip_care_result_t r;
+    assert(medve_pip_care_apply(&p,MEDVE_PIP_CARE_BED_TOGGLE,&r));
+    assert(r.changed && r.asleep && p.bedded && r.mood==PIP_ASLEEP);
+    assert(r.voice==VOICE_YAWN && pet_mood(&p,0)==PIP_ASLEEP);
+    uint8_t bytes[PIP_SAVE_MAX_BYTES];
+    size_t n=pip_save_encode(&p,bytes,sizeof bytes);
+    assert(n>0 && n<=sizeof bytes);
+    pet_t restored={0};
+    assert(pip_save_decode(bytes,n,&restored));
+    assert(restored.asleep && restored.bedded);
+    pet_update(&restored,restored.last+3600,0);
+    assert(restored.asleep && restored.bedded);
+    assert(restored.energy>=p.energy);
+    assert(medve_pip_care_apply(&restored,MEDVE_PIP_CARE_BED_TOGGLE,&r));
+    assert(r.changed && !r.asleep && !restored.bedded);
+    assert(restored.up_until==restored.last+600);
+    assert(r.mood==PIP_SURPRISED && r.voice==VOICE_OH);
+    n=pip_save_encode(&restored,bytes,sizeof bytes);
+    assert(n>0);
+    pet_t after={0};
+    assert(pip_save_decode(bytes,n,&after));
+    assert(!after.asleep && !after.bedded && after.up_until==restored.up_until);
+    puts("Pip N2: sleep/wake survives versioned CRC save and source time update");
+}
+
+int main(void)
+{
+    rejected_inputs();
+    feeding_and_exhaustion();
+    bed_and_recovery();
+    puts("Pip N2 source care: overfed, refused play, stroke, poke and bedtime OK");
+    return 0;
+}

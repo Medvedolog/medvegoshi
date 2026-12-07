@@ -23,6 +23,7 @@
 #include "audio_es8311.h"
 #include "pip_nvs.h"
 #include "pip_mood_native.h"
+#include "pip_care_native.h"
 #include "game_scene.h"
 #include "game_drawer.h"
 #include "game_hud.h"
@@ -35,6 +36,8 @@ enum { FACE_W = 220, FACE_H = 176 };
 static lv_obj_t *pip_page;
 static lv_obj_t *canvas;
 static lv_obj_t *mood_label;
+static lv_obj_t *bed_label;
+static int displayed_bed=-1;
 static lv_obj_t *return_screen;
 static int displayed_mood = -1;
 static char displayed_status[48];
@@ -226,6 +229,33 @@ static void update_save_label(void)
     }
 }
 
+static void update_bed_label(void)
+{
+    if(!bed_label)return;
+    const int sleeping=pet.asleep?1:0;
+    if(displayed_bed!=sleeping){
+        lv_label_set_text(bed_label,sleeping?"Будить":"Спать");
+        displayed_bed=sleeping;
+    }
+}
+
+/* True only when the genuine upstream pet.c state changed. Refused
+ * play still shows the source's "No" reaction, but adds no reward or
+ * unnecessary NVS write. */
+static bool care_action(medve_pip_care_action_t action,int64_t hold_us)
+{
+    medve_pip_care_result_t effect;
+    if(!medve_pip_care_apply(&pet,action,&effect))return false;
+    if(effect.changed)mark_changed();
+    preview_until_us=0; /* physical interaction overrides neural preview */
+    displayed_mood=-1;
+    reaction=effect.mood;
+    reaction_until_us=esp_timer_get_time()+hold_us;
+    if(effect.voice>=0)(void)medve_audio_pip_enqueue(effect.voice);
+    update_bed_label();
+    return effect.changed;
+}
+
 static void timer_cb(lv_timer_t *timer)
 {
     (void)timer;
@@ -245,6 +275,7 @@ static void timer_cb(lv_timer_t *timer)
         save_checkpoint(now, false);
     update_save_label();
     medve_game_hud_update(&game_hud, &pet);
+    update_bed_label();
     int mood = pet_mood(&pet, 0);
     if (reaction >= 0 && now < reaction_until_us) mood = reaction;
     else reaction = -1;
@@ -265,53 +296,51 @@ static void timer_cb(lv_timer_t *timer)
 static void on_pet(lv_event_t *event)
 {
     (void)event;
-    (void)pet_event(&pet, PET_STROKE);
-    mark_changed();
-    preview_until_us = 0; /* physical user interaction takes priority */
-    displayed_mood = -1;
-    (void)medve_snn_lab_pet_event(MEDVE_SNN_PET_PIP,MEDVE_EVENT_CARINHO,esp_timer_get_time()/1000);
-    (void)medve_audio_pip_enqueue(VOICE_LOVE);
-    reaction = PIP_LOVE;
-    reaction_until_us = esp_timer_get_time() + INT64_C(1800000);
+    if(care_action(MEDVE_PIP_CARE_STROKE,INT64_C(1800000)))
+        (void)medve_snn_lab_pet_event(
+            MEDVE_SNN_PET_PIP,MEDVE_EVENT_CARINHO,
+            esp_timer_get_time()/1000);
 }
 
 static void on_feed(lv_event_t *event)
 {
     (void)event;
-    (void)pet_event(&pet, PET_FEED);
-    mark_changed();
-    preview_until_us = 0; /* physical user interaction takes priority */
-    displayed_mood = -1;
-    (void)medve_snn_lab_pet_event(MEDVE_SNN_PET_PIP,MEDVE_EVENT_COMIDA,esp_timer_get_time()/1000);
-    (void)medve_audio_pip_enqueue(VOICE_NOM);
-    reaction = PIP_HAPPY;
-    reaction_until_us = esp_timer_get_time() + INT64_C(1800000);
+    if(care_action(MEDVE_PIP_CARE_FEED,INT64_C(1800000)))
+        (void)medve_snn_lab_pet_event(
+            MEDVE_SNN_PET_PIP,MEDVE_EVENT_COMIDA,
+            esp_timer_get_time()/1000);
 }
 
 static void on_play(lv_event_t *event)
 {
     (void)event;
-    (void)pet_event(&pet, PET_PLAY);
-    mark_changed();
-    preview_until_us = 0; /* physical user interaction takes priority */
-    displayed_mood = -1;
-    (void)medve_snn_lab_pet_event(MEDVE_SNN_PET_PIP,MEDVE_EVENT_JOGO_FIM,esp_timer_get_time()/1000);
-    (void)medve_audio_pip_enqueue(VOICE_HAPPY);
-    reaction = PIP_HAPPY;
-    reaction_until_us = esp_timer_get_time() + INT64_C(1800000);
+    /* If the real Pip is too tired, show/voice PIP_NO but do not
+     * award the neural "game finished" event or persist fake progress. */
+    if(care_action(MEDVE_PIP_CARE_PLAY,INT64_C(1800000)))
+        (void)medve_snn_lab_pet_event(
+            MEDVE_SNN_PET_PIP,MEDVE_EVENT_JOGO_FIM,
+            esp_timer_get_time()/1000);
 }
 
 static void on_face_tap(lv_event_t *event)
 {
     (void)event;
-    (void)pet_event(&pet, PET_POKE);
-    mark_changed();
-    preview_until_us = 0; /* physical user interaction takes priority */
-    displayed_mood = -1;
-    (void)medve_snn_lab_pet_event(MEDVE_SNN_PET_PIP,MEDVE_EVENT_TOQUE,esp_timer_get_time()/1000);
-    (void)medve_audio_pip_enqueue(VOICE_POKE);
-    reaction = PIP_SURPRISED;
-    reaction_until_us = esp_timer_get_time() + INT64_C(900000);
+    if(care_action(MEDVE_PIP_CARE_POKE,INT64_C(900000)))
+        (void)medve_snn_lab_pet_event(
+            MEDVE_SNN_PET_PIP,MEDVE_EVENT_TOQUE,
+            esp_timer_get_time()/1000);
+}
+
+static void on_bed(lv_event_t *event)
+{
+    (void)event;
+    if(care_action(MEDVE_PIP_CARE_BED_TOGGLE,INT64_C(1800000))){
+        /* This is a genuine life-cycle transition (not a visual cue).
+         * Match Python's save-on-sleep intent, but only on the already
+         * verified fresh NVS layout. Invalid saves remain read-only. */
+        save_checkpoint(esp_timer_get_time(),true);
+        update_save_label();
+    }
 }
 
 static lv_obj_t *button(lv_obj_t *parent, const char *text, int x, int y,
@@ -419,7 +448,11 @@ bool medve_pip_screen_create(lv_obj_t *screen)
     button(screen, "Ласка", 7, 256, 72, 32, on_pet);
     button(screen, "Кормить", 84, 256, 72, 32, on_feed);
     button(screen, "Играть", 161, 256, 72, 32, on_play);
-    button(screen, "Назад", 20, 290, 200, 28, back_cb);
+    lv_obj_t *bed=button(screen, "Спать", 5, 290, 110, 28, on_bed);
+    bed_label=lv_obj_get_child(bed,0);
+    displayed_bed=-1;
+    update_bed_label();
+    button(screen, "Назад", 122, 290, 113, 28, back_cb);
 
     if (!medve_game_drawer_create(&game_drawer, screen, save_before_leave, NULL))
         ESP_LOGW(TAG, "Top game sheet could not be created");

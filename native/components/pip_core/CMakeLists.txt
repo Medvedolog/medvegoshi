@@ -7,6 +7,7 @@ idf_component_register(
          "${PIP_SRC}/face.c"
          "${PIP_SRC}/voice.c"
          "pip_mood_native.c"
+         "pip_care_native.c"
          "pip_save.c"
          "pip_slots.c"
          "pip_store.c"

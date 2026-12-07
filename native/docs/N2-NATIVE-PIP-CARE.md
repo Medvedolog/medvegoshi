@@ -1,0 +1,36 @@
+# N2 — source-faithful Pip care and bedtime
+
+Status: ESP-IDF compilation and host regression pending CI, hardware
+not yet tested. This is part of phase N2 in
+[`docs/MEDVEGOSHI-NATIVE-MIGRATION-TZ.md`](../../docs/MEDVEGOSHI-NATIVE-MIGRATION-TZ.md).
+**No changes to CatWalk, SNN architecture, partition table or original
+upstream Pip sources.**
+
+The new `pip_care_native.c` adapts genuine `pet_event()` return
+values from `zoo/upstream/pip/ui/pet.c` into screen reactions and
+the existing `voice.c` sound catalog:
+
+- Feeding when already full returns `PIP_NAUSEOUS`, repeatedly overfed
+  `PIP_DISGUSTED`, both with original `VOICE_BURP`, not fake happiness.
+- Exhausted Pip responds `PIP_NO` to play; there is no reward event
+  or needless dirty-state save.
+- Touch, stroke and accepted play use the unmodified model, actual
+  needs and original audio cues.
+- New on-screen `Спать/Будить` toggles `PET_SLEEP/PET_WAKE`, changing
+  `pet_t.asleep` and `pet_t.bedded`. Sleep remains true while bedded,
+  even as energy recovers. A wake adds the source's ten-minute
+  `up_until` guard. The control is not a painted-only expression.
+- Sleep/wake triggers a checkpoint using **existing** MGP1/CRC NVS
+  path, only on the already approved fresh profile; corrupt or
+  unreadable records continue to refuse writes. The portable
+  `pip_save` codec and NVS namespace are unchanged.
+
+`native/tests/test_pip_care_native.c` compiles against the actual MIT
+Pip-KeyPet `pet.c` and tests exhausted play refusal, overfeeding,
+sound choice, malformed requests, sleep and wake, one-hour sleeping
+update and MGP1 save/decode/restore. Host tests are not physical proof
+of button hitboxes or ES8311 audio quality.
+
+Remaining N2 gate: the complete upstream Pip GUI, physical LCD/FT6336
+touch and audio acceptance, actual timezone/RTC integration and
+end-to-end full-source behavioral parity.
