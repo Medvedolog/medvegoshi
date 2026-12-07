@@ -1,0 +1,55 @@
+# N4 — three playable hardware-test modes (ES3C28P)
+
+Status: **implemented in source, hardware not yet tested**. The first
+experiment remains a visual-only neural response, not full autonomy.
+
+## One LAB-capable firmware, three manually selected states
+
+1. **Обычная игра (normal):** LAB paused/off; Pip and Ryska use their
+   own native C gameplay, sprites, HUD, curtain and independent NVS.
+2. **Теневой LAB (shadow):** enable the LAB in Diagnostics. The original
+   Companion Cerebro runs in a low-priority worker with PSRAM and copied
+   FT6336/game events; results appear in Diagnostics, never control pets.
+3. **Авто-мимика по касанию (experimental):** only when both separate
+   compile flags `CONFIG_MEDVE_NATIVE_SNN_LAB=y` and
+   `CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO=y` are set AND the operator has
+   started LAB AND pressed the separate `Авто-мимика: выкл` button.
+   After a *new real* pet touch/feed/play/stroke event, a fresh neural
+   decision may show one of a small visual-only repertoire on the
+   currently visible Pip or Ryska screen. The default firmware lacks
+   both experimental features.
+
+## Rules and limitations
+
+- An owner event must be newer than auto consent and 2.5–8 seconds old.
+  The source decision must follow that event and be <=1.75 s old.
+- At most one visual cue per owner event, at most one every 15 seconds.
+  The cue expires after 1.2 seconds. Unsupported or absent pose: silence
+  and no animation.
+- Real owner reaction, pending game animation, active curtain or another
+  neural preview blocks auto. Disabling auto/pausing LAB cancels cue.
+- There is **no** automatic `pet_event`, changes to `pet_t`, sound
+  playback, NVS/LittleFS write, brain export or persistent mode setting.
+- Original Companion action expressions are mapped to approximate
+  **native** Pip emotions/Ryska poses; original `Vida` animation logic
+  has not been ported in full.
+- The LAB's battery, time-of-day, audio and IMU are surrogate/unknown.
+  This demo is NOT permitted to drive autonomous needs or hardware
+  decisions. Even visually eligible actions are exploratory and may be
+  influenced by such untrusted context. Full autonomous mode requires
+  explicit sensor-availability masks, physical tests and learning-state
+  persistence design.
+- All UI calls remain in the one LVGL owner; worker never touches LCD,
+  I2C, I2S, GPIO, Flash or pet state.
+
+## Hardware gate
+
+Before first flash, save full flash/partition/NVS backup and verify
+device layout against the firmware bundle. Never provision existing
+LittleFS. Confirm default firmware still has SNN_LAB=n, VISUAL_AUTO=n,
+PIP_AUDIO=n. For a disposable lab board, compile LAB+VISUAL_AUTO
+manually and do not distribute the binary as a factory update. Verify
+menu scrolling, 240x320 Russian labels, both pet screens, curtain/HUD
+priority, 20 pause/resume iterations, stale decisions, sound OFF, and
+the metrics in `N3F4-ES3C28P-HARDWARE-ACCEPTANCE.md`. Actual hardware
+success must not be inferred from GitHub Actions alone.

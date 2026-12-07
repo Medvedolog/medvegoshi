@@ -378,7 +378,7 @@ static void lab_poll(void)
                  "Всего: %lu; бюджет пропущен: %lu\n"
                  "Сенсоры: FT6336; часы uptime\n"
                  "Батарея/звук/IMU условные\n"
-                 "Никаких автоанимаций/звуков",
+                 "Автозвук и автозапись выключены",
                  (unsigned)result.action,
                  mapped?expr.name:"неизвестно",
                  mapped&&expr.speech?expr.speech:

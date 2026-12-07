@@ -154,6 +154,7 @@ jobs:
         shell: bash
         run: |
           python3 native/tools/test_snn_action_route.py
+          python3 native/tools/check_snn_visual_auto_wiring.py
       - name: Check real LAB epoch gates against pause/resume and stale decisions
         shell: bash
         run: |
@@ -246,6 +247,7 @@ jobs:
           grep -q '^# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set$' sdkconfig
           grep -q '^# CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM is not set$' sdkconfig
           grep -q '^# CONFIG_MEDVE_NATIVE_SNN_LAB is not set$' sdkconfig
+          grep -q '^# CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO is not set$' sdkconfig
           grep -q '^# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set$' sdkconfig
           grep -q '^# CONFIG_MEDVE_NATIVE_AUDIO_SMOKE is not set$' sdkconfig
           test "$(stat -c%s build/medvegoshi_native.bin)" -lt $((0x1F0000))
@@ -309,6 +311,15 @@ jobs:
           idf.py build
           grep -q '^# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set$' sdkconfig
           grep -q '^CONFIG_MEDVE_NATIVE_SNN_LAB=y$' sdkconfig
+          # N4 auto visual is separately compiled and NEVER archived:
+          # explicit consent still required from Diagnostics at runtime.
+          grep -q '^# CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO is not set$' sdkconfig
+          sed -i 's/^# CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO is not set$/CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO=y/' sdkconfig
+          idf.py reconfigure
+          idf.py build
+          grep -q '^CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO=y$' sdkconfig
+          sed -i 's/^CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO=y$/# CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO is not set/' sdkconfig
+          idf.py reconfigure
           sed -i 's/^CONFIG_MEDVE_NATIVE_SNN_LAB=y$/# CONFIG_MEDVE_NATIVE_SNN_LAB is not set/' sdkconfig
           idf.py reconfigure
       - name: Compile fresh dual OTA + NVS + explicit blank LittleFS UI (NEVER ARCHIVED)
