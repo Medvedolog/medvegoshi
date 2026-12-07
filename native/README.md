@@ -336,3 +336,20 @@ autonomous pet or a migrated learned `brain.bin`. It performs no
 flash writes, runs no neural worker and does not change original
 MicroPython pets. Full behavior and persistent learnable state remain
 separate milestones; see `docs/N2W-SNN-PORT-PLAN.md`.
+
+## N2Y — Original recurrent SNN tick in C
+
+The native `snn_core` now contains both `snn_kernel.c` and
+`snn_runtime.c`. The latter implements the original
+`companion/snn.py::Rede.passo` ordering: 107→96 input currents,
+one-tick delayed hidden CSR recurrence, excitatory hidden→output
+current, lateral inhibition from previous outputs, 1024-slot
+noise indexing, and LIF spike/refractory updates.
+
+A new differential test invokes the **original** Python
+`Rede.passo()` and C on identical seeded 360-tick streams and
+compares neuron state, synaptic spike ordering, output masks and
+current buffers. This is only the numerical network runtime; neural
+initialisation, the original 107-channel encoder, STDP/R-STDP
+orchestration, action selection and safely migrated brain saves
+remain to be implemented and enabled.

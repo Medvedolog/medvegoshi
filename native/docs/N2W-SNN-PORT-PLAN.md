@@ -110,3 +110,43 @@ fired-event history, R-STDP policy, habit scheduler, original
 `brain.bin` import/export, and storage with verified rollback.
 Until these are proven, no gameplay screen runs the SNN. This stage
 does not modify the existing learned weights or pet saves.
+
+## N2Y — Original network tick, recurrent CSR and output decisions
+
+`native/components/snn_core/snn_runtime.c/.h` now ports the **exact
+execution order** from `companion/snn.py::Rede.passo()` on top of
+the ten existing `snn_kernel.c` functions. This includes:
+
+- Recording current input spikes and updating their last tick.
+- Feeding the 107×96 dense input matrix, plus previous-tick
+  hidden→hidden **CSR** connections, including inhibitory negative
+  weights scaled by `W_FRAC=4`.
+- Hidden LIF integration/spiking, and excitatory (80 of 96)
+  hidden→output current.
+- Lateral output inhibition determined by **previous-tick output
+  spikes**, masking unavailable output actions, LIF output spikes.
+- Advance the exact 1024-entry pre-generated noise-table offset
+  with one caller-supplied four-bit jitter (equivalent to Python
+  `random.getrandbits(4)`), and preserve 50ms tick numbering.
+
+The runtime uses caller-owned, statically sized typed buffers.
+A separate initialiser/loaded brain must provide the network matrices,
+CSR rows and columns, 1024-entry noise table and state. No dynamic
+allocation, timer, Python interpreter or ESP-IDF dependency is needed
+for each native C tick. Structural checks reject malformed input
+indices and CSR topology **before touching the state**.
+
+`native/tools/test_snn_runtime_parity.py` imports the **real**
+`companion.snn.Rede`, supplies matching input spike streams, output
+masks and random jitter, and compares 360 sequential 50ms ticks
+against the **real** C runtime compiled as a Linux shared library.
+Tests compare all persistent and scratch neuron arrays, hidden and
+output spikes, tick counters, refractory values, prior-output marks,
+and exact noise-ring positions. They also confirm invalid CSR/input
+does not advance time or modify the network.
+
+This is not yet a complete Companion brain. The encoder,
+seed-compatible initialiser, reward eligibility learning loop,
+clock/habits, action policies and persistent learned `brain.bin`
+state are outstanding. Until these are ported/tested, the SNN
+is compiled but **not scheduled or used by native Pip/Ryska**.

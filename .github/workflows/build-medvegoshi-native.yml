@@ -99,6 +99,10 @@ jobs:
         shell: bash
         run: |
           python3 native/tools/test_snn_kernel_parity.py
+      - name: Compare original Rede.passo with native recurrent C runtime
+        shell: bash
+        run: |
+          python3 native/tools/test_snn_runtime_parity.py
       - name: Exercise Pip snapshot CRC and corruption recovery
         shell: bash
         run: |
