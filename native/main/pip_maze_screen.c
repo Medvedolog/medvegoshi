@@ -21,7 +21,7 @@ static const touch_dir_t controls[4]={
 static medve_pip_maze_t game;
 static lv_obj_t *maze_page,*maze_canvas,*maze_status,*back_page;
 static uint16_t *surface;
-static void (*on_victory)(void);
+static medve_pip_maze_reward_t (*on_victory)(void);
 static float direction_x,direction_y;
 static uint32_t current_seed;
 static int64_t last_us;
@@ -85,8 +85,16 @@ static void timer_cb(lv_timer_t *t)
                                             direction_y,elapsed/1000000.0f);
     if(victory){
         direction_x=direction_y=0;
-        lv_label_set_text(maze_status,"Готово! Пип доволен.");
-        if(on_victory)on_victory();
+        const medve_pip_maze_reward_t reward=on_victory
+            ? on_victory() : MEDVE_PIP_MAZE_REWARD_NONE;
+        const char *status="Готово!";
+        switch(reward){
+        case MEDVE_PIP_MAZE_REWARD_ACCEPTED: status="Готово! Пип доволен."; break;
+        case MEDVE_PIP_MAZE_REWARD_ASLEEP: status="Готово! Пип спит."; break;
+        case MEDVE_PIP_MAZE_REWARD_TIRED: status="Готово! Пип устал."; break;
+        case MEDVE_PIP_MAZE_REWARD_NONE: break;
+        }
+        lv_label_set_text(maze_status,status);
     }
     if(victory||fabsf(game.maze.x-old_x)>0.25f||
        fabsf(game.maze.y-old_y)>0.25f)draw();
@@ -141,7 +149,7 @@ static lv_obj_t *button(lv_obj_t *page,const char *label,int x,int y,
 }
 bool medve_pip_maze_screen_create(uint16_t *shared_canvas,
                                   lv_obj_t *return_screen,
-                                  void (*won_once)(void))
+                                  medve_pip_maze_reward_t (*won_once)(void))
 {
     if(ready||!shared_canvas||!return_screen)return false;
     surface=shared_canvas;

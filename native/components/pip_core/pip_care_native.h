@@ -17,7 +17,7 @@ typedef enum {
 typedef struct {
     int mood;       /* actual upstream pet_event result or visual fallback */
     int voice;      /* genuine Pip voice enum, -1 if muted */
-    bool changed;   /* false if upstream refused action (too tired) */
+    bool changed;   /* false if play was refused (asleep or too tired) */
     bool asleep;    /* actual pet_t.asleep after event */
 } medve_pip_care_result_t;
 

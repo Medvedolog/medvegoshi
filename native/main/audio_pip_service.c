@@ -27,10 +27,11 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "voice.h"
+#include "audio_playback_tail.h"
 
 #if CONFIG_MEDVE_NATIVE_PIP_AUDIO || CONFIG_MEDVE_NATIVE_MIC_LAB
 static const char *TAG = "medve_pip_audio";
-enum { FRAMES = 256, MAX_BLOCKS = (BOARD_AUDIO_SAMPLE_RATE * 3 / FRAMES) + 1 };
+enum { FRAMES = MEDVE_SPEAKER_RENDER_FRAMES, MAX_BLOCKS = (BOARD_AUDIO_SAMPLE_RATE * 3 / FRAMES) + 1 };
 
 typedef struct {
     i2s_chan_handle_t tx;
@@ -64,8 +65,13 @@ static medve_audio_mic_snapshot_t mic_latest;
 /* Called only by the audio task. Construction occurs once per boot. */
 static bool session_open(pip_audio_session_t *s)
 {
-    const i2s_chan_config_t cfg =
+    i2s_chan_config_t cfg =
         I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+#if !CONFIG_MEDVE_NATIVE_MIC_LAB
+    cfg.dma_desc_num = MEDVE_SPEAKER_DMA_DESCRIPTORS;
+    cfg.dma_frame_num = MEDVE_SPEAKER_DMA_FRAMES;
+    if (gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF) != ESP_OK) return false;
+#endif
 #if CONFIG_MEDVE_NATIVE_MIC_LAB
     /* Source: Xiaozhi LCDWIKI. Allocate RX+TX *together* on I2S0,
      * sharing BCLK, WS, MCLK. No second competing I2S controller. */
@@ -122,8 +128,13 @@ static bool session_open(pip_audio_session_t *s)
 #else
         .codec_mode = ESP_CODEC_DEV_WORK_MODE_DAC,
 #endif
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
         .pa_pin = BOARD_AUDIO_PA,
         .pa_reverted = true,
+#else
+        /* The playback task owns the physical amp; codec-open stays silent. */
+        .pa_pin = -1,
+#endif
         .master_mode = false,
         .use_mclk = true,
         .mclk_div = 256,
@@ -253,9 +264,16 @@ static bool play_voice(pip_audio_session_t *s, int sound)
         if (!send_pcm(s, mono)) { ok = false; break; }
         if (!voice_busy()) break;
     }
-    /* Ensure no residual nonzero samples when PA is disabled. */
+    /* Successful writes enqueue samples. In speaker-only mode, send at
+     * least a full I2S ring of silence to drain voice before PA/TX off.
+     * Keep the unvalidated duplex bench's timing unchanged. */
     memset(mono, 0, sizeof(mono));
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
     if (ok) ok = send_pcm(s, mono);
+#else
+    for (unsigned n = 0; ok && n < MEDVE_SPEAKER_DRAIN_BLOCKS; ++n)
+        ok = send_pcm(s, mono);
+#endif
     if (ok) vTaskDelay(pdMS_TO_TICKS(20));
 
 finish:

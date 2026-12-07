@@ -7,6 +7,8 @@ on:
     paths:
       - "native/**"
       - "zoo/animals/ryska/face.py"
+      - "vida.py"
+      - "zoo/registry.py"
       - "companion/nucleo.py"
       - "companion/encoder.py"
       - "companion/snn.py"
@@ -94,6 +96,16 @@ jobs:
           path: native/build/vida-baseline/
           if-no-files-found: error
           retention-days: 30
+      - name: Replay C Zoo walk and sleep against original Vida (N3)
+        shell: bash
+        run: |
+          python3 native/tools/test_vida_walk_sleep_parity.py
+      - name: Verify the speaker-only DMA drain bound
+        shell: bash
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I native/main \
+            native/tests/test_audio_playback_tail.c -o build/pip-host/audio-tail
+          build/pip-host/audio-tail
       - name: Test original Pip-KeyPet maze gameplay physics (N2)
         shell: bash
         run: |
@@ -473,7 +485,7 @@ jobs:
           path: native/build/n4-visual-auto-bench/
           if-no-files-found: error
           retention-days: 14
-      - name: Compile fresh dual OTA + NVS + explicit blank LittleFS UI (NEVER ARCHIVED)
+      - name: Compile silent fresh dual OTA + NVS + explicit blank LittleFS UI
         shell: bash
         run: |
           cd native
@@ -491,6 +503,10 @@ jobs:
           grep -q '^CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM=y$' sdkconfig
           grep -q '^CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING=y$' sdkconfig
           grep -q '^# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set$' sdkconfig
+          if grep -Eq '^CONFIG_MEDVE_NATIVE_(PIP_AUDIO|MIC_LAB|SNN_LAB|SNN_VISUAL_AUTO|SNN_DUAL_PET_LAB|AUDIO_SMOKE)=y$' sdkconfig; then
+            echo 'The clean UI/storage build must be silent and non-neural' >&2
+            exit 1
+          fi
           python3 tools/verify_partition_binary.py build/partition_table/partition-table.bin --profile fresh
           test "$(stat -c%s build/medvegoshi_native.bin)" -lt $((0x300000))
       - name: Make a verified LAB-ONLY first-install image set
@@ -509,5 +525,45 @@ jobs:
         with:
           name: medvegoshi-es3c28p-FRESH-LAB-ONLY-UNTESTED
           path: native/build/fresh-lab-kit/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Build fresh-layout speaker-only bench app (N1)
+        shell: bash
+        run: |
+          cd native
+          . /opt/esp/idf/export.sh
+          grep -q '^# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set$' sdkconfig
+          grep -q '^CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING=y$' sdkconfig
+          sed -i -e 's/^# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set$/CONFIG_MEDVE_NATIVE_PIP_AUDIO=y/' \
+                 -e 's/^CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING=y$/# CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING is not set/' sdkconfig
+          idf.py reconfigure
+          idf.py build
+          grep -q '^CONFIG_MEDVE_NATIVE_PIP_AUDIO=y$' sdkconfig
+          grep -q '^CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM=y$' sdkconfig
+          if grep -Eq '^CONFIG_MEDVE_NATIVE_(MIC_LAB|SNN_LAB|SNN_VISUAL_AUTO|SNN_DUAL_PET_LAB|AUDIO_SMOKE|STORE_EXPERIMENTAL|FRESH_PROVISIONING)=y$' sdkconfig; then
+            echo 'Unexpected feature enabled in speaker-only bench' >&2
+            exit 1
+          fi
+          python3 tools/verify_partition_binary.py build/partition_table/partition-table.bin --profile fresh
+          cmp build/partition_table/partition-table.bin build/fresh-lab-kit/partition-table.bin
+          test -s build/medvegoshi_native.bin
+          test "$(stat -c%s build/medvegoshi_native.bin)" -lt $((0x300000))
+          if cmp -s build/medvegoshi_native.bin build/fresh-lab-kit/medvegoshi_native.bin; then
+            echo 'Speaker app unexpectedly identical to silent app' >&2
+            exit 1
+          fi
+          kit=build/fresh-speaker-bench
+          mkdir "$kit"
+          cp build/medvegoshi_native.bin "$kit/"
+          cp build/partition_table/partition-table.bin "$kit/partition-table.reference.bin"
+          cp sdkconfig "$kit/"
+          printf '%s\n' "firmware_commit=$GITHUB_SHA" 'board=lcdwiki-es3c28p' 'profile=fresh-dual-ota-littlefs-16m' 'status=LAB_ONLY_UNTESTED' 'automatic_flash_allowed=false' > "$kit/BUILD-PROFILE.txt"
+          printf '%s\n' 'LAB ONLY: speaker playback on an already verified fresh-layout LCDWIKI ES3C28P (16 MiB flash).' 'This is an app-only diagnostic: no bootloader, installer, flashing commands or partition changes.' 'The partition table is a REFERENCE ONLY. Do not write it.' 'Pip voice on. Microphone, SNN, startup sine and LittleFS provisioning off.' 'Never apply on MicroPython/legacy layout; validate the board, layout, active OTA slot and backup first.' > "$kit/READ-ME-FIRST.txt"
+          (cd "$kit" && sha256sum medvegoshi_native.bin partition-table.reference.bin sdkconfig BUILD-PROFILE.txt READ-ME-FIRST.txt > SHA256SUMS && sha256sum --check SHA256SUMS)
+      - name: Archive fresh-layout speaker-only APP bench (not factory)
+        uses: actions/upload-artifact@v4
+        with:
+          name: medvegoshi-es3c28p-FRESH-SPEAKER-APP-BENCH-UNTESTED
+          path: native/build/fresh-speaker-bench/
           if-no-files-found: error
           retention-days: 14

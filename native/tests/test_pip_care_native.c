@@ -83,11 +83,42 @@ static void bed_and_recovery(void)
     puts("Pip N2: sleep/wake survives versioned CRC save and source time update");
 }
 
+static void maze_finish_after_clock_catchup(void)
+{
+    const int64_t day=INT64_C(86400);
+    pet_t p={0};
+    pet_init(&p,day+22*3600+59*60+55,0,1234);
+    p.energy=0.4f;
+    assert(!p.asleep && p.energy>=pet_tune.play_tired);
+
+    /* A maze can outlast the first 60-second step spanning 23:00.
+     * Snapshot AFTER catch-up: natural time drift is not a reward. */
+    pet_update(&p,p.last+70,0);
+    assert(p.asleep && p.energy>=pet_tune.play_tired);
+    unsigned char before[sizeof p];
+    memcpy(before,&p,sizeof p);
+    medve_pip_care_result_t r;
+    assert(medve_pip_care_apply(&p,MEDVE_PIP_CARE_PLAY,&r));
+    assert(!r.changed && r.asleep && r.mood==PIP_ASLEEP && r.voice==-1);
+    assert(memcmp(before,&p,sizeof p)==0);
+
+    /* A second valid launch can run out of energy while staying awake. */
+    pet_init(&p,day+12*3600,0,1234);
+    p.energy=pet_tune.play_tired+0.001f;
+    pet_update(&p,p.last+70,0);
+    assert(!p.asleep && p.energy<pet_tune.play_tired);
+    memcpy(before,&p,sizeof p);
+    assert(medve_pip_care_apply(&p,MEDVE_PIP_CARE_PLAY,&r));
+    assert(!r.changed && !r.asleep && r.mood==PIP_NO);
+    assert(memcmp(before,&p,sizeof p)==0);
+}
+
 int main(void)
 {
     rejected_inputs();
     feeding_and_exhaustion();
     bed_and_recovery();
+    maze_finish_after_clock_catchup();
     puts("Pip N2 source care: overfed, refused play, stroke, poke and bedtime OK");
     return 0;
 }

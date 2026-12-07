@@ -26,6 +26,52 @@ static void bfs_connected(const maze_t *m)
     assert(tail==m->n*m->n);
 }
 
+/* BFS supplies cell centres only: the source physics moves the ball,
+ * with the same five inputs as touch (four arrows and no input). */
+static void drive_to_exit(uint32_t seed)
+{
+    medve_pip_maze_t game = {0};
+    assert(medve_pip_maze_begin(&game, 5, 168.0f, seed));
+    const int n = game.maze.n, end = n*n-1;
+    const int dx[] = {1,0,-1,0}, dy[] = {0,1,0,-1};
+    int queue[MAZE_MAX*MAZE_MAX], previous[MAZE_MAX*MAZE_MAX];
+    int path[MAZE_MAX*MAZE_MAX], head=0, tail=0, length=0;
+    for (int i=0; i<n*n; ++i) previous[i]=-1;
+    queue[tail++]=0; previous[0]=0;
+    while (head<tail) {
+        const int node=queue[head++], x=node%n, y=node/n;
+        for (int dir=0; dir<4; ++dir) {
+            const int nx=x+dx[dir], ny=y+dy[dir], next=ny*n+nx;
+            if (nx<0 || nx>=n || ny<0 || ny>=n || previous[next]!=-1 ||
+                maze_wall(&game.maze,x,y,dir)) continue;
+            previous[next]=node; queue[tail++]=next;
+        }
+    }
+    assert(previous[end]>=0);
+    for (int p=end; p; p=previous[p]) path[length++]=p;
+    while (length && !game.completed) {
+        const int node=path[--length];
+        const float tx=(node%n+0.5f)*game.maze.c, ty=(node/n+0.5f)*game.maze.c;
+        int frame;
+        for (frame=0; frame<1200; ++frame) {
+            const float ex=tx-game.maze.x, ey=ty-game.maze.y;
+            if (hypotf(ex,ey)<6.0f && hypotf(game.maze.vx,game.maze.vy)<19.0f) break;
+            const float sx=8*ex-4*game.maze.vx, sy=8*ey-4*game.maze.vy;
+            float ax=0, ay=0;
+            if (fabsf(sx)>fabsf(sy)) {
+                if (fabsf(sx)>20) ax=copysignf(1,sx);
+            } else if (fabsf(sy)>20) {
+                ay=copysignf(1,sy);
+            }
+            if (medve_pip_maze_tick(&game,ax,ay,0.016f)) break;
+        }
+        assert(frame<1200);
+    }
+    assert(game.completed);
+    const uint32_t ticks=game.ticks;
+    assert(!medve_pip_maze_tick(&game,0,0,0.016f) && game.ticks==ticks);
+}
+
 int main(void)
 {
     medve_pip_maze_t a={0},b={0};
@@ -49,6 +95,7 @@ int main(void)
     for(uint32_t seed=1;seed<=60;seed++){
         assert(medve_pip_maze_begin(&b,5,168,seed));
         bfs_connected(&b.maze);
+        drive_to_exit(seed);
         assert(!medve_pip_maze_tick(&b,0.0f,0.0f,0.04f));
         assert(b.ticks==1);
         assert(isfinite(b.maze.x)&&isfinite(b.maze.y));

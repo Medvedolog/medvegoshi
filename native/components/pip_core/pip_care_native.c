@@ -26,6 +26,13 @@ bool medve_pip_care_apply(pet_t *pet, medve_pip_care_action_t action,
                     next.mood==PIP_DISGUSTED)?VOICE_BURP:VOICE_NOM;
         break;
     case MEDVE_PIP_CARE_PLAY:
+        /* Upstream PET_PLAY guards energy but not sleep. Native play is
+         * a user action for an awake pet; never alter a sleeping pet. */
+        if(pet->asleep){
+            next.mood=PIP_ASLEEP;
+            next.changed=false;
+            break;
+        }
         next.mood=pet_event(pet,PET_PLAY);
         next.changed=next.mood!=PIP_NO;
         next.voice=next.changed?VOICE_HAPPY:VOICE_HMPH;

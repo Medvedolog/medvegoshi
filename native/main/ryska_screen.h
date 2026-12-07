@@ -5,6 +5,7 @@
 #include <stdbool.h>
 bool medve_ryska_screen_create(void);
 void medve_ryska_screen_open(void);
+bool medve_ryska_screen_is_active(void);
 
 #include "lvgl.h"
 #include "snn_action_route.h"

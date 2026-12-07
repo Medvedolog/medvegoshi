@@ -10,7 +10,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="medve-lab-sensor-") as raw:
         exe=Path(raw)/"sensor-test"
         subprocess.run(["cc","-std=c11","-O2","-Wall","-Wextra","-Werror",
-                        "-I",str(src),
+                        "-I",str(src),"-I",str(ROOT/"native/main"),
                         str(ROOT/"native/tests/test_snn_lab_sensor.c"),
                         str(src/"snn_lab_sensor.c"),"-o",str(exe)],
                        check=True)

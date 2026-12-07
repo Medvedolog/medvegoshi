@@ -20,6 +20,9 @@
 #include <string.h>
 #include "snn_psram.h"
 #include "snn_lab_sensor.h"
+#if CONFIG_MEDVE_NATIVE_SNN_DUAL_PET_LAB
+#include "snn_dual_touch.h"
+#endif
 #include "snn_perf.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -62,7 +65,11 @@ typedef struct {
     medve_snn_owner_t *ryska_owner; /* independent SPIRAM learn/clock/net */
 #endif
     medve_snn_pet_source_t selected_pet; /* LVGL only */
+#if CONFIG_MEDVE_NATIVE_SNN_DUAL_PET_LAB
+    medve_snn_dual_touch_t dual_touch; /* LVGL owner only */
+#else
     medve_snn_lab_sensor_t sensor; /* LVGL-owned, never deref on worker */
+#endif
     medve_snn_perf_t performance; /* worker-owned */
     int64_t last_sample_second;
     int64_t battery_sample_ms; /* UI owner only; never read by worker */
@@ -199,6 +206,14 @@ static void worker(void *arg)
         }
     }
 }
+static void reset_touch_sensors(void)
+{
+#if CONFIG_MEDVE_NATIVE_SNN_DUAL_PET_LAB
+    medve_snn_dual_touch_reset(&lab.dual_touch);
+#else
+    medve_snn_lab_sensor_init(&lab.sensor);
+#endif
+}
 bool medve_snn_lab_start(void)
 {
     if(atomic_load(&lab.failed))return false;
@@ -208,7 +223,7 @@ bool medve_snn_lab_start(void)
         atomic_fetch_add(&lab.generation,1u);
         if(lab.commands)(void)xQueueReset(lab.commands);
         if(lab.results)(void)xQueueReset(lab.results);
-        medve_snn_lab_sensor_init(&lab.sensor);
+        reset_touch_sensors();
         lab.battery_sample_ms=-1;
         lab.battery_mv=0;
         lab.sound_sample_ms=-1;
@@ -259,7 +274,7 @@ bool medve_snn_lab_start(void)
     lab.sound_sample_ms=-1;
     lab.sound_level=0;
     medve_snn_pet_scope_reset(&lab.pet_scope);
-    medve_snn_lab_sensor_init(&lab.sensor);
+    reset_touch_sensors();
     medve_snn_perf_init(&lab.performance);
     atomic_store(&lab.generation,1u);
     atomic_store(&lab.active,true);
@@ -295,7 +310,7 @@ void medve_snn_lab_pause(void)
     atomic_fetch_add(&lab.generation,1u);
     if(lab.commands)(void)xQueueReset(lab.commands);
     if(lab.results)(void)xQueueReset(lab.results);
-    medve_snn_lab_sensor_init(&lab.sensor);
+    reset_touch_sensors();
     lab.battery_sample_ms=-1;
     lab.battery_mv=0;
     lab.sound_sample_ms=-1;
@@ -323,11 +338,18 @@ static bool submit(const lab_command_t *message)
     ESP_LOGE(TAG,"Neural input queue full; disabling lab");
     return false;
 }
-void medve_snn_lab_touch(bool pressed,int32_t x,int32_t y,
-                         int64_t ms)
+void medve_snn_lab_touch(medve_snn_pet_source_t visible_pet,bool pressed,
+                         int32_t x,int32_t y,int64_t ms)
 {
+#if CONFIG_MEDVE_NATIVE_SNN_DUAL_PET_LAB
+    const medve_snn_pet_source_t owner=medve_snn_lab_active()
+        ? visible_pet : MEDVE_SNN_PET_NONE;
+    medve_snn_dual_touch_read(&lab.dual_touch,owner,pressed,x,y,ms);
+#else
+    (void)visible_pet;
     if(medve_snn_lab_active())
         medve_snn_lab_sensor_touch(&lab.sensor,pressed,x,y,ms);
+#endif
 }
 void medve_snn_lab_select_pet(medve_snn_pet_source_t pet)
 {
@@ -396,8 +418,13 @@ void medve_snn_lab_ui_tick(int64_t ms)
         message.voltage_real=true;
         message.voltage_mv=lab.battery_mv;
     }
+#if CONFIG_MEDVE_NATIVE_SNN_DUAL_PET_LAB
+    if(!medve_snn_dual_touch_sample(&lab.dual_touch,message.pet,second*1000,
+                                    &message.sample))return;
+#else
     if(!medve_snn_lab_sensor_sample(&lab.sensor,second*1000,
                                     &message.sample))return;
+#endif
     if(lab.sound_sample_ms>=0&&ms>=lab.sound_sample_ms&&
        ms-lab.sound_sample_ms<=400){
         message.sample.senses.sound_level=lab.sound_level;
@@ -429,9 +456,10 @@ bool medve_snn_lab_start(void){return false;}
 void medve_snn_lab_pause(void){}
 bool medve_snn_lab_active(void){return false;}
 bool medve_snn_lab_failed(void){return false;}
-void medve_snn_lab_touch(bool down,int32_t x,int32_t y,int64_t now)
+void medve_snn_lab_touch(medve_snn_pet_source_t visible_pet,bool down,
+                         int32_t x,int32_t y,int64_t now)
 {
-    (void)down;(void)x;(void)y;(void)now;
+    (void)visible_pet;(void)down;(void)x;(void)y;(void)now;
 }
 void medve_snn_lab_select_pet(medve_snn_pet_source_t pet){(void)pet;}
 bool medve_snn_lab_event(medve_reward_event_t event,int64_t ms)

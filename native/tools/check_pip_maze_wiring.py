@@ -30,23 +30,33 @@ assert 'if(pet.energy<pet_tune.play_tired)' in screen
 assert 'if(pet.asleep)' in screen
 
 open_pos=screen.index("static void on_play(")
-before=screen.rfind("static void maze_won(",0,open_pos)
+before=screen.rfind("static medve_pip_maze_reward_t maze_won(",0,open_pos)
 after=screen.index("static void on_face_tap(",open_pos)
 assert before>=0 and after>open_pos
 win=screen[before:open_pos]
 launch=screen[open_pos:after]
-assert 'care_action(MEDVE_PIP_CARE_PLAY,' in win
-assert 'MEDVE_EVENT_JOGO_FIM' in win
+win_tokens = (
+    "pet_update(&pet,sim_now,0)",
+    "if(pet.asleep)return MEDVE_PIP_MAZE_REWARD_ASLEEP;",
+    "if(!care_action(MEDVE_PIP_CARE_PLAY,",
+    "return MEDVE_PIP_MAZE_REWARD_TIRED;",
+    "MEDVE_EVENT_JOGO_FIM",
+    "return MEDVE_PIP_MAZE_REWARD_ACCEPTED;",
+)
+win_positions = [win.index(token) for token in win_tokens]
+assert win_positions == sorted(win_positions)
 assert 'care_action(MEDVE_PIP_CARE_PLAY,' in launch # exhausted refusal only
 assert 'medve_snn_lab_pet_event(' not in launch
 assert 'medve_pip_maze_screen_open(' in launch
-assert 'if(care_action(MEDVE_PIP_CARE_PLAY,' in win
 assert 'if(pet.energy<pet_tune.play_tired)' in launch
 
 for token in (
     "medve_pip_maze_tick(&game,",
     "if(victory)",
-    "if(on_victory)on_victory()",
+    "? on_victory() : MEDVE_PIP_MAZE_REWARD_NONE",
+    'case MEDVE_PIP_MAZE_REWARD_ACCEPTED: status="Готово! Пип доволен."',
+    'case MEDVE_PIP_MAZE_REWARD_ASLEEP: status="Готово! Пип спит."',
+    'case MEDVE_PIP_MAZE_REWARD_TIRED: status="Готово! Пип устал."',
     "medve_pip_maze_cancel(&game)",
     "lv_screen_load(back_page)",
     "LV_EVENT_PRESSED",
@@ -57,8 +67,8 @@ for token in (
     assert token in maze_ui,token
 assert 'if(victory)' in maze_ui
 assert "if(!ready||lv_screen_active()!=maze_page" in maze_ui
-assert "if(on_victory)on_victory()" in maze_ui
-assert maze_ui.index("if(victory)")<maze_ui.index("if(on_victory)on_victory()")
+assert maze_ui.index("if(victory)") < maze_ui.index("? on_victory()")
+assert maze_ui.index("? on_victory()") < maze_ui.index("lv_label_set_text(maze_status,status)")
 assert 'lv_canvas_set_buffer(maze_canvas,surface,WIDTH,HEIGHT,' in maze_ui
 assert 'surface=shared_canvas;' in maze_ui
 assert "nvs_set" not in maze_ui and "esp_partition_write" not in maze_ui

@@ -312,16 +312,19 @@ static void on_feed(lv_event_t *event)
             esp_timer_get_time()/1000);
 }
 
-/* A real original Pip-KeyPet maze completion, not a free tap reward.
- * Keep the original PET_PLAY refusal for an exhausted Pip. */
-static void maze_won(void)
+/* A completed maze stays a win even if Pip fell asleep or ran out of
+ * energy while the player was solving it. Catch up before giving care. */
+static medve_pip_maze_reward_t maze_won(void)
 {
     const int64_t now=esp_timer_get_time();
     const int64_t sim_now=start_epoch+(now-start_us)/INT64_C(1000000);
     if(sim_now>pet.last)pet_update(&pet,sim_now,0);
-    if(care_action(MEDVE_PIP_CARE_PLAY,INT64_C(1800000)))
-        (void)medve_snn_lab_pet_event(
-            MEDVE_SNN_PET_PIP,MEDVE_EVENT_JOGO_FIM,now/1000);
+    if(pet.asleep)return MEDVE_PIP_MAZE_REWARD_ASLEEP;
+    if(!care_action(MEDVE_PIP_CARE_PLAY,INT64_C(1800000)))
+        return MEDVE_PIP_MAZE_REWARD_TIRED;
+    (void)medve_snn_lab_pet_event(
+        MEDVE_SNN_PET_PIP,MEDVE_EVENT_JOGO_FIM,now/1000);
+    return MEDVE_PIP_MAZE_REWARD_ACCEPTED;
 }
 static void on_play(lv_event_t *event)
 {

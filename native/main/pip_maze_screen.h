@@ -7,7 +7,15 @@
 #include <stdint.h>
 #include "lvgl.h"
 
+/* A real win and the optional pet care effect are separate results. */
+typedef enum {
+    MEDVE_PIP_MAZE_REWARD_NONE=0,
+    MEDVE_PIP_MAZE_REWARD_ACCEPTED,
+    MEDVE_PIP_MAZE_REWARD_ASLEEP,
+    MEDVE_PIP_MAZE_REWARD_TIRED,
+} medve_pip_maze_reward_t;
+
 bool medve_pip_maze_screen_create(uint16_t *shared_canvas,
                                   lv_obj_t *return_screen,
-                                  void (*won_once)(void));
+                                  medve_pip_maze_reward_t (*won_once)(void));
 bool medve_pip_maze_screen_open(uint32_t seed);

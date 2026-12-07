@@ -251,7 +251,7 @@ static void __attribute__((unused)) touch_loop(i2c_master_dev_handle_t touch)
 void app_main(void)
 {
     ESP_LOGI(TAG, "MedveGoshi Native N0 / ES3C28P / ESP-IDF; no Python runtime");
-    ESP_LOGW(TAG, "EXPERIMENTAL: NO AUDIO PLAYBACK, NO PET GAMES, NO SAVE MIGRATION");
+    ESP_LOGW(TAG, "EXPERIMENTAL: LAB BUILD: HARDWARE ACCEPTANCE PENDING, NO SAVE MIGRATION");
     ESP_LOGI(TAG, "Internal heap=%u, PSRAM free=%u",
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));

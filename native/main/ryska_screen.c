@@ -332,6 +332,11 @@ bool medve_ryska_screen_create(void)
     return true;
 }
 
+bool medve_ryska_screen_is_active(void)
+{
+    return initialized&&lv_screen_active()==screen;
+}
+
 void medve_ryska_screen_open_with_back(lv_obj_t *back_screen)
 {
     if (!initialized) return;

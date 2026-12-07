@@ -42,8 +42,10 @@ bool medve_snn_lab_start(void);
 void medve_snn_lab_pause(void);
 bool medve_snn_lab_active(void);
 bool medve_snn_lab_failed(void);
-void medve_snn_lab_touch(bool pressed,int32_t x,int32_t y,
-                         int64_t monotonic_ms);
+/* Visible pet is required for dual-LAB contact ownership. NONE
+ * denotes a non-pet screen. It is ignored in the legacy single LAB. */
+void medve_snn_lab_touch(medve_snn_pet_source_t visible_pet,bool pressed,
+                         int32_t x,int32_t y,int64_t monotonic_ms);
 bool medve_snn_lab_event(medve_reward_event_t event,
                           int64_t monotonic_ms);
 /* LVGL owner selects which disposable brain advances each second.

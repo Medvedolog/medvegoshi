@@ -182,11 +182,19 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     data->state = LV_INDEV_STATE_PRESSED;
     data->point.x = x;
     data->point.y = y;
-report:
+report: {
     /* Same LVGL task reads FT6336 and records contacts; no concurrent
        I2C bus reads. The neural worker gets a COPY through its queue. */
-    medve_snn_lab_touch(data->state == LV_INDEV_STATE_PRESSED,
-                        x, y, esp_timer_get_time() / 1000);
+    medve_snn_pet_source_t visible_pet=MEDVE_SNN_PET_NONE;
+#if CONFIG_MEDVE_NATIVE_SNN_DUAL_PET_LAB
+    if(screen_pip&&lv_screen_active()==screen_pip)
+        visible_pet=MEDVE_SNN_PET_PIP;
+    else if(medve_ryska_screen_is_active())
+        visible_pet=MEDVE_SNN_PET_RYSKA;
+#endif
+    medve_snn_lab_touch(visible_pet,data->state==LV_INDEV_STATE_PRESSED,
+                         x,y,esp_timer_get_time()/1000);
+}
 }
 
 static lv_obj_t *make_label(lv_obj_t *parent, const char *text, int width)

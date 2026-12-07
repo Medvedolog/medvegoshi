@@ -36,6 +36,12 @@ assert "medve_snn_lab_select_pet(MEDVE_SNN_PET_PIP)" in pip
 assert "medve_snn_lab_select_pet(MEDVE_SNN_PET_RYSKA)" in ryska
 assert "result.pet==MEDVE_SNN_PET_PIP" in ui
 assert "result.pet==MEDVE_SNN_PET_RYSKA" in ui
+assert "medve_snn_dual_touch_read(&lab.dual_touch,owner," in lab
+assert "medve_snn_dual_touch_sample(&lab.dual_touch,message.pet," in lab
+assert "reset_touch_sensors();" in lab
+assert "lv_screen_active()==screen_pip" in ui
+assert "medve_ryska_screen_is_active()" in ui
+assert "medve_snn_lab_touch(visible_pet," in ui
 assert "N4F5-DUAL-PET-MIC-LAB-UNTESTED" in flow
 assert all(token not in lab for token in ("nvs_set", "esp_partition_write", "esp_littlefs_format", "fopen("))
 print("OK: dual isolated source-born Pip/Ryska Cerebro, per-pet results, no fallback or flash writes")
