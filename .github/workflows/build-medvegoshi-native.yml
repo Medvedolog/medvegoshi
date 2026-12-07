@@ -325,8 +325,9 @@ jobs:
           cp build/medvegoshi_native.map build/n4-visual-auto-bench/
           cp build/partition_table/partition-table.bin build/n4-visual-auto-bench/
           cp sdkconfig build/n4-visual-auto-bench/
-          printf '%s\\n' 'N4 LAB BENCH ONLY: ESP32-S3 ES3C28P; untested on board.' 'Backup full flash/NVS and verify exact partition map BEFORE flash.' 'Contains SNN_LAB=y, SNN_VISUAL_AUTO=y, PIP_AUDIO=n.' 'Press LAB start and then auto-mimic explicitly; no autostart.' 'Not a factory image; never provision or erase existing data.' > build/n4-visual-auto-bench/READ-ME-FIRST.txt
+          printf '%s\n' 'N4 LAB BENCH ONLY: ESP32-S3 ES3C28P; untested on board.' 'Backup full flash/NVS and verify exact partition map BEFORE flash.' 'Contains SNN_LAB=y, SNN_VISUAL_AUTO=y, PIP_AUDIO=n.' 'Press LAB start and then auto-mimic explicitly; no autostart.' 'Not a factory image; never provision or erase existing data.' > build/n4-visual-auto-bench/READ-ME-FIRST.txt
           (cd build/n4-visual-auto-bench && sha256sum medvegoshi_native.bin partition-table.bin sdkconfig > SHA256SUMS)
+          (cd build/n4-visual-auto-bench && sha256sum -c SHA256SUMS)
           sed -i 's/^CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO=y$/# CONFIG_MEDVE_NATIVE_SNN_VISUAL_AUTO is not set/' sdkconfig
           idf.py reconfigure
           sed -i 's/^CONFIG_MEDVE_NATIVE_SNN_LAB=y$/# CONFIG_MEDVE_NATIVE_SNN_LAB is not set/' sdkconfig
