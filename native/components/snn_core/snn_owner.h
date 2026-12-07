@@ -37,9 +37,16 @@ medve_snn_cerebro_t *medve_snn_owner_cerebro(medve_snn_owner_t *owner);
 /* Initial CAPB restore, matching companion/placa.py::_ler(): rebuild
  * Rede(seed) first, then overlay the 8 learned fields. Refuses the
  * wrong seed, invalid CRC/length, or restoration of a running network.
+ * IMPORTANT: Python CPython and MicroPython may have DIFFERENT RNG
+ * algorithms. A matching seed and a valid CAPB CRC do NOT prove that
+ * a source-generated birth topology matches the original saved brain.
+ * Caller must explicitly attest that this exact MBI1 topology was
+ * generated using the SAME source/runtime as the original saved brain.
+ * This gate is always FALSE by default at the future UI/integration.
  * Failure leaves the full state unchanged. */
 bool medve_snn_owner_restore(medve_snn_owner_t *owner,
-                             const uint8_t *brain_bin,size_t brain_bytes);
+                             const uint8_t *brain_bin,size_t brain_bytes,
+                             bool same_birth_topology_verified);
 
 /* Encode current learned state in exactly the original CAPB v1 format.
  * This only returns bytes to caller; NO direct filesystem writes.

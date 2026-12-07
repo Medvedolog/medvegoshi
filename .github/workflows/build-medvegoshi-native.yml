@@ -12,6 +12,7 @@ on:
       - "companion/snn.py"
       - "companion/learn.py"
       - "companion/placa.py"
+      - "companion/export_birth.py"
       - "companion/cerebro.py"
       - "companion/actions.py"
       - "companion/relogio.py"

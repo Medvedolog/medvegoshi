@@ -479,3 +479,18 @@ initialization nor I/O is called automatically on board startup.
 user-approved file import, a nonblocking neural task,
 physical sensors and mapping chosen actions to original animations.
 See `docs/N2W-SNN-PORT-PLAN.md`.
+
+
+### Existing trained MicroPython pets: important compatibility guard
+
+CPython and MicroPython may have different seed-to-random-state
+algorithms. A matching numeric seed and CRC-valid CAPB
+`brain.bin` are NOT sufficient to prove the recurrent neural
+network is identical. The new `medve_snn_owner_restore` API
+therefore requires explicit provenance confirmation before
+importing any learned weights. The optional helper
+`companion/export_birth.py` exports the ORIGINAL live
+MicroPython neural birth weights and hidden CSR topology into
+a non-overwriting MBI1 file, without altering pet saves.
+Nothing is imported or activated automatically. See
+`native/docs/N2W-SNN-PORT-PLAN.md`.

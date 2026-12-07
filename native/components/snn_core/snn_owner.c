@@ -202,10 +202,12 @@ medve_snn_cerebro_t *medve_snn_owner_cerebro(medve_snn_owner_t *o)
     return o?&o->cerebro:NULL;
 }
 bool medve_snn_owner_restore(medve_snn_owner_t *o,
-                             const uint8_t *saved,size_t length)
+                             const uint8_t *saved,size_t length,
+                             bool same_birth_topology_verified)
 {
     medve_brain_view_t v;
-    if(!o||o->restored||o->net.tick!=0||
+    if(!same_birth_topology_verified||
+       !o||o->restored||o->net.tick!=0||
        o->cerebro.age_seconds!=0 ||
        o->cerebro.executed_neural_ticks!=0 ||
        !medve_brain_decode(saved,length,&v) ||

@@ -136,10 +136,10 @@ int main(int argc,char **argv)
                                      MEDVE_BRAIN_WIRE_BYTES-1));
 
     /* Wrong seed and truncated/CRC-bad CAPB may NOT touch the owner. */
-    assert(!medve_snn_owner_restore(one,other_brain,other_brain_sz));
-    assert(!medve_snn_owner_restore(one,learned,learned_sz-1));
+    assert(!medve_snn_owner_restore(one,other_brain,other_brain_sz,true));
+    assert(!medve_snn_owner_restore(one,learned,learned_sz-1,true));
     learned[learned_sz-5]^=0x40;
-    assert(!medve_snn_owner_restore(one,learned,learned_sz));
+    assert(!medve_snn_owner_restore(one,learned,learned_sz,true));
     learned[learned_sz-5]^=0x40;
     assert(medve_snn_owner_snapshot(one,1784000123,output,
                                     MEDVE_BRAIN_WIRE_BYTES)==
@@ -147,8 +147,9 @@ int main(int argc,char **argv)
     assert(memcmp(initial,output,MEDVE_BRAIN_WIRE_BYTES)==0);
 
     /* Real original brain.bin imports into the correct birth topology. */
-    assert(medve_snn_owner_restore(one,learned,learned_sz));
-    assert(!medve_snn_owner_restore(one,learned,learned_sz));
+    assert(!medve_snn_owner_restore(one,learned,learned_sz,false));
+    assert(medve_snn_owner_restore(one,learned,learned_sz,true));
+    assert(!medve_snn_owner_restore(one,learned,learned_sz,true));
     assert(c->age_seconds==43210);
     assert(c->executed_neural_ticks==2500);
     assert(c->drives.sleeping);

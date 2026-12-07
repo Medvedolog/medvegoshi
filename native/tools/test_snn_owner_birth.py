@@ -13,6 +13,7 @@ import tempfile
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
 from companion import placa  # noqa: E402
+from companion.export_birth import export_live  # noqa: E402
 from companion.cerebro import Cerebro  # noqa: E402
 
 def main():
@@ -31,6 +32,37 @@ def main():
                 [sys.executable,str(gen),"--seed",str(seed),
                  "--output",str(dest),"--check"],check=True
             )
+        # A manually exported profile FROM THE LIVE SOURCE RUNTIME
+        # must match the generator when the network is just born.
+        # This is the safe route when CPython and MicroPython RNG differ.
+        original_network=Cerebro(1)
+        manual=temp/"manual-birth-1.mbi"
+        assert export_live(original_network,str(manual))==len(
+            (temp/"birth-1.mbi").read_bytes())
+        assert manual.read_bytes()==(temp/"birth-1.mbi").read_bytes()
+        # Even after learning starts, export reads the ORIGINAL birth
+        # weights and fixed recurrent CSR, never mutated live synapses.
+        original_network.rede.w_ih[0]+=16
+        original_network.rede.w_ho[0]+=1
+        learned_export=temp/"learned-manual-birth-1.mbi"
+        assert export_live(original_network,str(learned_export))==len(
+            manual.read_bytes())
+        assert learned_export.read_bytes()==manual.read_bytes()
+        # Existing destination and stage cannot be overwritten.
+        try:
+            export_live(original_network,str(manual))
+            raise AssertionError("manual exporter overwrote a profile")
+        except OSError:
+            pass
+        stranded=temp/"stranded.mbi"
+        (temp/"stranded.mbi.tmp").write_bytes(b"partial")
+        try:
+            export_live(original_network,str(stranded))
+            raise AssertionError("manual exporter overwrote a staged file")
+        except OSError:
+            pass
+        assert (temp/"stranded.mbi.tmp").read_bytes()==b"partial"
+
         # Original MicroPython-compatible writer is the sole source
         # of expected CAPB bytes and its exact original offsets.
         original=temp/"original"
