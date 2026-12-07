@@ -269,7 +269,7 @@ static void on_pet(lv_event_t *event)
     mark_changed();
     preview_until_us = 0; /* physical user interaction takes priority */
     displayed_mood = -1;
-    (void)medve_snn_lab_event(MEDVE_EVENT_CARINHO,esp_timer_get_time()/1000);
+    (void)medve_snn_lab_pet_event(MEDVE_SNN_PET_PIP,MEDVE_EVENT_CARINHO,esp_timer_get_time()/1000);
     (void)medve_audio_pip_enqueue(VOICE_LOVE);
     reaction = PIP_LOVE;
     reaction_until_us = esp_timer_get_time() + INT64_C(1800000);
@@ -282,7 +282,7 @@ static void on_feed(lv_event_t *event)
     mark_changed();
     preview_until_us = 0; /* physical user interaction takes priority */
     displayed_mood = -1;
-    (void)medve_snn_lab_event(MEDVE_EVENT_COMIDA,esp_timer_get_time()/1000);
+    (void)medve_snn_lab_pet_event(MEDVE_SNN_PET_PIP,MEDVE_EVENT_COMIDA,esp_timer_get_time()/1000);
     (void)medve_audio_pip_enqueue(VOICE_NOM);
     reaction = PIP_HAPPY;
     reaction_until_us = esp_timer_get_time() + INT64_C(1800000);
@@ -295,7 +295,7 @@ static void on_play(lv_event_t *event)
     mark_changed();
     preview_until_us = 0; /* physical user interaction takes priority */
     displayed_mood = -1;
-    (void)medve_snn_lab_event(MEDVE_EVENT_JOGO_FIM,esp_timer_get_time()/1000);
+    (void)medve_snn_lab_pet_event(MEDVE_SNN_PET_PIP,MEDVE_EVENT_JOGO_FIM,esp_timer_get_time()/1000);
     (void)medve_audio_pip_enqueue(VOICE_HAPPY);
     reaction = PIP_HAPPY;
     reaction_until_us = esp_timer_get_time() + INT64_C(1800000);
@@ -308,7 +308,7 @@ static void on_face_tap(lv_event_t *event)
     mark_changed();
     preview_until_us = 0; /* physical user interaction takes priority */
     displayed_mood = -1;
-    (void)medve_snn_lab_event(MEDVE_EVENT_TOQUE,esp_timer_get_time()/1000);
+    (void)medve_snn_lab_pet_event(MEDVE_SNN_PET_PIP,MEDVE_EVENT_TOQUE,esp_timer_get_time()/1000);
     (void)medve_audio_pip_enqueue(VOICE_POKE);
     reaction = PIP_SURPRISED;
     reaction_until_us = esp_timer_get_time() + INT64_C(900000);

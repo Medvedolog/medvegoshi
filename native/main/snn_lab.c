@@ -10,6 +10,7 @@
  */
 #include "snn_lab.h"
 #include "snn_lab_epoch.h"
+#include "snn_pet_scope.h"
 #include "sdkconfig.h"
 #if CONFIG_MEDVE_NATIVE_SNN_LAB
 
@@ -50,7 +51,7 @@ typedef struct {
     medve_snn_lab_sensor_t sensor; /* LVGL-owned, never deref on worker */
     medve_snn_perf_t performance; /* worker-owned */
     int64_t last_sample_second;
-    int64_t last_owner_event_ms; /* UI owner only; never read by worker */
+    medve_snn_pet_scope_t pet_scope; /* UI owner only, never worker */
     atomic_bool active;
     atomic_bool failed;
     atomic_uint generation;
@@ -158,7 +159,7 @@ bool medve_snn_lab_start(void)
         if(lab.commands)(void)xQueueReset(lab.commands);
         if(lab.results)(void)xQueueReset(lab.results);
         medve_snn_lab_sensor_init(&lab.sensor);
-        lab.last_owner_event_ms=-1;
+        medve_snn_pet_scope_reset(&lab.pet_scope);
         /* Keep last_sample_second: resetting it could resubmit an already
          * processed Cerebro second during a same-second resume. */
         atomic_store(&lab.active,true);
@@ -183,7 +184,7 @@ bool medve_snn_lab_start(void)
     lab.commands=commands;
     lab.results=results;
     lab.last_sample_second=-1;
-    lab.last_owner_event_ms=-1;
+    medve_snn_pet_scope_reset(&lab.pet_scope);
     medve_snn_lab_sensor_init(&lab.sensor);
     medve_snn_perf_init(&lab.performance);
     atomic_store(&lab.generation,1u);
@@ -217,7 +218,7 @@ void medve_snn_lab_pause(void)
     if(lab.commands)(void)xQueueReset(lab.commands);
     if(lab.results)(void)xQueueReset(lab.results);
     medve_snn_lab_sensor_init(&lab.sensor);
-    lab.last_owner_event_ms=-1;
+    medve_snn_pet_scope_reset(&lab.pet_scope);
 }
 bool medve_snn_lab_active(void)
 {
@@ -246,23 +247,33 @@ void medve_snn_lab_touch(bool pressed,int32_t x,int32_t y,
     if(medve_snn_lab_active())
         medve_snn_lab_sensor_touch(&lab.sensor,pressed,x,y,ms);
 }
-bool medve_snn_lab_event(medve_reward_event_t event,int64_t ms)
+bool medve_snn_lab_pet_event(medve_snn_pet_source_t pet,
+                               medve_reward_event_t event,int64_t ms)
 {
     if(!medve_snn_reward_event_name(event)||ms<0)return false;
+    /* Validate before submitting so a rejected timestamp cannot authorize
+     * an automatic reaction. Only accepted owner events get provenance. */
+    medve_snn_pet_scope_t candidate=lab.pet_scope;
+    if(pet!=MEDVE_SNN_PET_NONE &&
+       !medve_snn_pet_scope_record(&candidate,pet,ms))return false;
     const lab_command_t message={
         .kind=CMD_EVENT,.monotonic_ms=ms,.event=event
     };
-    const bool accepted=submit(&message);
-    if(accepted &&
-       (event==MEDVE_EVENT_CARINHO || event==MEDVE_EVENT_COMIDA ||
-        event==MEDVE_EVENT_JOGO_FIM || event==MEDVE_EVENT_TOQUE))
-        lab.last_owner_event_ms=ms;
-    return accepted;
+    if(!submit(&message))return false;
+    if(pet!=MEDVE_SNN_PET_NONE)
+        lab.pet_scope=candidate;
+    return true;
 }
-int64_t medve_snn_lab_owner_activity_ms(void)
+bool medve_snn_lab_event(medve_reward_event_t event,int64_t ms)
+{
+    /* Legacy anonymous event: valid for shadow learning only. It never
+     * authorizes an auto cue on Pip or Ryska. */
+    return medve_snn_lab_pet_event(MEDVE_SNN_PET_NONE,event,ms);
+}
+int64_t medve_snn_lab_owner_activity_ms_for(medve_snn_pet_source_t pet)
 {
     if(!medve_snn_lab_active()||medve_snn_lab_failed())return -1;
-    return lab.last_owner_event_ms;
+    return medve_snn_pet_scope_event_for(&lab.pet_scope,pet);
 }
 void medve_snn_lab_ui_tick(int64_t ms)
 {
@@ -307,7 +318,15 @@ bool medve_snn_lab_event(medve_reward_event_t event,int64_t ms)
 {
     (void)event;(void)ms;return false;
 }
-int64_t medve_snn_lab_owner_activity_ms(void){return -1;}
+bool medve_snn_lab_pet_event(medve_snn_pet_source_t pet,
+                               medve_reward_event_t event,int64_t ms)
+{
+    (void)pet;(void)event;(void)ms;return false;
+}
+int64_t medve_snn_lab_owner_activity_ms_for(medve_snn_pet_source_t pet)
+{
+    (void)pet;return -1;
+}
 void medve_snn_lab_ui_tick(int64_t ms){(void)ms;}
 bool medve_snn_lab_take(medve_snn_lab_result_t *out)
 {

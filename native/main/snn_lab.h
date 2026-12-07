@@ -8,6 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "snn_reward.h"
+#include "snn_pet_scope.h"
 
 typedef struct {
     uint16_t action;
@@ -40,10 +41,13 @@ void medve_snn_lab_touch(bool pressed,int32_t x,int32_t y,
                          int64_t monotonic_ms);
 bool medve_snn_lab_event(medve_reward_event_t event,
                           int64_t monotonic_ms);
-/* Timestamp from an accepted *physical owner pet interaction*;
- * diagnostics, simulated sensors and boot do not authorize auto cues.
- * LVGL owner only; -1 if unavailable/paused. */
-int64_t medve_snn_lab_owner_activity_ms(void);
+/* Source-tagged owner events: the shared LAB brain still collects them
+ * together, but a decision must NEVER be shown on a different pet.
+ * The anonymous API remains shadow-only, without auto permission.
+ * All calls are restricted to the LVGL owner task. */
+bool medve_snn_lab_pet_event(medve_snn_pet_source_t pet,
+                               medve_reward_event_t event,int64_t ms);
+int64_t medve_snn_lab_owner_activity_ms_for(medve_snn_pet_source_t pet);
 /* Call once per LVGL event-loop iteration, not from a FreeRTOS timer. */
 void medve_snn_lab_ui_tick(int64_t monotonic_ms);
 bool medve_snn_lab_take(medve_snn_lab_result_t *out);

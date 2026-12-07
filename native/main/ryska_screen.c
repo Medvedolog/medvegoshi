@@ -110,7 +110,7 @@ static void on_stroke(lv_event_t *event)
     (void)pet_event(&pet, PET_STROKE);
     mark_changed();
     preview_until_us = 0; /* physical user input overrides visual preview */
-    (void)medve_snn_lab_event(MEDVE_EVENT_CARINHO,esp_timer_get_time()/1000);
+    (void)medve_snn_lab_pet_event(MEDVE_SNN_PET_RYSKA,MEDVE_EVENT_CARINHO,esp_timer_get_time()/1000);
     animate(1, INT64_C(1500000), "Рыська мурлычет!");
 }
 
@@ -120,7 +120,7 @@ static void on_feed(lv_event_t *event)
     (void)pet_event(&pet, PET_FEED);
     mark_changed();
     preview_until_us = 0; /* physical user input overrides visual preview */
-    (void)medve_snn_lab_event(MEDVE_EVENT_COMIDA,esp_timer_get_time()/1000);
+    (void)medve_snn_lab_pet_event(MEDVE_SNN_PET_RYSKA,MEDVE_EVENT_COMIDA,esp_timer_get_time()/1000);
     animate(2, INT64_C(2100000), "Рыська кушает");
 }
 
@@ -130,7 +130,7 @@ static void on_play(lv_event_t *event)
     (void)pet_event(&pet, PET_PLAY);
     mark_changed();
     preview_until_us = 0; /* physical user input overrides visual preview */
-    (void)medve_snn_lab_event(MEDVE_EVENT_JOGO_FIM,esp_timer_get_time()/1000);
+    (void)medve_snn_lab_pet_event(MEDVE_SNN_PET_RYSKA,MEDVE_EVENT_JOGO_FIM,esp_timer_get_time()/1000);
     ++play_count;
     if (play_count % 3 == 0)
         animate(4, INT64_C(2100000), "Рыська гуляет");
