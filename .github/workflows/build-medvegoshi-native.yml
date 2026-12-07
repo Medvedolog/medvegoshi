@@ -94,6 +94,16 @@ jobs:
           path: native/build/vida-baseline/
           if-no-files-found: error
           retention-days: 30
+      - name: Test original Pip-KeyPet maze gameplay physics (N2)
+        shell: bash
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror \
+            -I zoo/upstream/pip/ui -I native/components/pip_core \
+            native/tests/test_pip_maze_native.c \
+            native/components/pip_core/pip_maze_native.c \
+            zoo/upstream/pip/ui/maze.c \
+            -lm -o build/pip-host/pip-maze-test
+          build/pip-host/pip-maze-test
       - name: Verify native Zoo IDs and run C catalogue tests
         shell: bash
         run: |
