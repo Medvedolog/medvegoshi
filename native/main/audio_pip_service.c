@@ -169,15 +169,24 @@ static bool session_open(pip_audio_session_t *s)
     return true;
 }
 
+#if CONFIG_MEDVE_NATIVE_PIP_AUDIO
 /* Return false on write failure; the service will fail closed. */
 static bool send_pcm(pip_audio_session_t *s, const int16_t *mono)
 {
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+    /* Xiaozhi duplex codec opens mono PCM: send 256 mono samples. */
+    const void *pcm=mono;
+    const int bytes=FRAMES*sizeof(int16_t);
+#else
     int16_t stereo[FRAMES * 2];
     for (int i = 0; i < FRAMES; ++i) {
         stereo[2 * i] = mono[i];
         stereo[2 * i + 1] = mono[i];
     }
-    if (esp_codec_dev_write(s->codec, stereo, sizeof(stereo)) != ESP_CODEC_DEV_OK) {
+    const void *pcm=stereo;
+    const int bytes=sizeof(stereo);
+#endif
+    if (esp_codec_dev_write(s->codec, pcm, bytes) != ESP_CODEC_DEV_OK) {
         ++s->write_errors;
         return false;
     }
@@ -189,7 +198,14 @@ static bool play_voice(pip_audio_session_t *s, int sound)
     int16_t mono[FRAMES] = {0};
     gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF);
 
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+    /* Clock remains up; invalidate measurements during loudspeaker use. */
+    portENTER_CRITICAL(&mic_lock);
+    mic_valid=false;
+    portEXIT_CRITICAL(&mic_lock);
+#else
     if (i2s_channel_enable(s->tx) != ESP_OK) return false;
+#endif
     bool ok = send_pcm(s, mono); /* 16 ms silence preroll */
     if (ok) ok = send_pcm(s, mono);
     if (!ok) goto finish;
@@ -212,9 +228,71 @@ static bool play_voice(pip_audio_session_t *s, int sound)
 
 finish:
     gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF);
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+    /* Discard echo and any buffered stale RX data after speaker output. */
+    s->suppress_until_ms=esp_timer_get_time()/1000+1000;
+#else
     if (i2s_channel_disable(s->tx) != ESP_OK) ok = false;
+#endif
     return ok;
 }
+#endif /* CONFIG_MEDVE_NATIVE_PIP_AUDIO */
+
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+/* Only this audio owner touches RX and raw PCM. No raw samples ever cross
+ * a task boundary or reach NVS, VFS, flash, network or speech recognition.
+ * Invalid data are never converted into fake "silence" readings. */
+static void mic_poll(pip_audio_session_t *s)
+{
+    bool want;
+    portENTER_CRITICAL(&mic_lock);
+    want=mic_requested;
+    if(!want)mic_valid=false;
+    portEXIT_CRITICAL(&mic_lock);
+    if(!want || s->mic_failed){
+        if(s->mic_running){
+            (void)i2s_channel_disable(s->rx);
+            s->mic_running=false;
+        }
+        return;
+    }
+    if(!s->mic_running){
+        if(i2s_channel_enable(s->rx)!=ESP_OK){
+            s->mic_failed=true;
+            ESP_LOGE(TAG,"ES8311 microphone RX enable failed");
+            return;
+        }
+        s->mic_running=true;
+    }
+    int16_t mono[FRAMES];
+    const int result=esp_codec_dev_read(s->codec,mono,(int)sizeof(mono));
+    if(result!=ESP_CODEC_DEV_OK){
+        if(++s->mic_errors>=8){
+            s->mic_failed=true;
+            portENTER_CRITICAL(&mic_lock);
+            mic_valid=false;
+            portEXIT_CRITICAL(&mic_lock);
+            ESP_LOGE(TAG,"ES8311 PCM read failed eight times: mic disabled");
+        }
+        return;
+    }
+    s->mic_errors=0;
+    medve_mic_amplitude_t amplitude;
+    if(!medve_mic_amplitude_pcm16(mono,FRAMES,&amplitude))return;
+    const int64_t now_ms=esp_timer_get_time()/1000;
+    if(now_ms<s->suppress_until_ms)return;
+    const medve_audio_mic_snapshot_t reading={
+        .sample_ms=now_ms,.level=amplitude.level,
+        .peak_pcm=amplitude.peak,.mean_pcm=amplitude.mean_abs
+    };
+    portENTER_CRITICAL(&mic_lock);
+    if(mic_requested){
+        mic_latest=reading;
+        mic_valid=true;
+    }
+    portEXIT_CRITICAL(&mic_lock);
+}
+#endif
 
 static void pip_audio_task(void *ctx)
 {
