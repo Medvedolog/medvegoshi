@@ -52,7 +52,7 @@ assert "ms-lab.sound_sample_ms<=400" in lab
 assert "medve_audio_pip_start(bus)" in main
 assert "CONFIG_MEDVE_NATIVE_MIC_LAB" in main
 assert "N4F3-MIC-DUPLEX-LAB-UNTESTED" in workflow
-assert "int16_t mono[FRAMES];" in audio
+assert "int16_t mono[FRAMES]={0};" in audio
 mic_helper=ui[ui.index("static void mic_lab_poll"):ui.index("#endif",ui.index("static void mic_lab_poll"))]
 assert "int16_t " not in mic_helper
 assert all(token not in audio for token in ("esp_http_client", "fopen(", "esp_vfs_", "nvs_set", "esp_partition_write"))
