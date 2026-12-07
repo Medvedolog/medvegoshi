@@ -31,6 +31,7 @@ enum { FACE_W = 220, FACE_H = 176 };
 static lv_obj_t *pip_page;
 static lv_obj_t *canvas;
 static lv_obj_t *mood_label;
+static lv_obj_t *return_screen;
 static int displayed_mood = -1;
 static char displayed_status[48];
 static face_t face;
@@ -289,7 +290,8 @@ static void back_cb(lv_event_t *event)
      * A failed commit leaves the in-memory state dirty for a later retry. */
     save_checkpoint(esp_timer_get_time(), true);
     update_save_label();
-    medve_ui_home();
+    if (return_screen) lv_screen_load(return_screen);
+    else medve_ui_home();
 }
 
 bool medve_pip_screen_create(lv_obj_t *screen)
@@ -359,7 +361,14 @@ bool medve_pip_screen_create(lv_obj_t *screen)
     return true;
 }
 
+void medve_pip_screen_open_with_back(lv_obj_t *back_screen)
+{
+    if (!initialized) return;
+    return_screen = back_screen;
+    lv_screen_load(pip_page);
+}
+
 void medve_pip_screen_open(void)
 {
-    if (initialized) lv_screen_load(pip_page);
+    medve_pip_screen_open_with_back(NULL);
 }

@@ -54,6 +54,15 @@ jobs:
             native/components/pip_core/pip_mood_native.c \
             zoo/upstream/pip/ui/face.c -lm -o build/pip-host/pip-moods-test
           build/pip-host/pip-moods-test
+      - name: Verify native Zoo IDs and run C catalogue tests
+        shell: bash
+        run: |
+          python3 native/tools/test_zoo_catalog_sync.py
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I native/components/zoo_core \
+            native/tests/test_zoo_catalog.c \
+            native/components/zoo_core/zoo_catalog.c \
+            -o build/pip-host/zoo-catalog-test
+          build/pip-host/zoo-catalog-test
       - name: Exercise Pip snapshot CRC and corruption recovery
         shell: bash
         run: |

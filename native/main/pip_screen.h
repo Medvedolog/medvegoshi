@@ -12,3 +12,5 @@
  */
 bool medve_pip_screen_create(lv_obj_t *screen);
 void medve_pip_screen_open(void);
+/* Return to this LVGL screen on exit. NULL returns to HOME. */
+void medve_pip_screen_open_with_back(lv_obj_t *back_screen);

@@ -1,0 +1,127 @@
+/* Native 14-pet catalogue, with honest statuses for unported games.
+ * No save writes or character replacement happen in this menu.
+ */
+#include "zoo_ui.h"
+#include "zoo_catalog.h"
+#include "pip_screen.h"
+#include "lvgl.h"
+
+extern const lv_font_t medve_ru_font;
+extern void medve_ui_home(void);
+
+static lv_obj_t *zoo_list_page;
+static lv_obj_t *zoo_detail_page;
+static lv_obj_t *detail_name;
+static lv_obj_t *detail_status;
+static bool pip_ready;
+
+static lv_obj_t *make_page(void)
+{
+    lv_obj_t *screen = lv_obj_create(NULL);
+    lv_obj_set_style_bg_color(screen, lv_color_hex(0x111827), 0);
+    lv_obj_set_style_text_color(screen, lv_color_hex(0xF8FAFC), 0);
+    lv_obj_set_style_border_width(screen, 0, 0);
+    lv_obj_set_style_pad_all(screen, 6, 0);
+    return screen;
+}
+
+static lv_obj_t *make_label(lv_obj_t *parent, const char *text, int width)
+{
+    lv_obj_t *o = lv_label_create(parent);
+    lv_obj_set_style_text_font(o, &medve_ru_font, 0);
+    lv_obj_set_width(o, width);
+    lv_obj_set_style_text_align(o, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(o, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(o, text);
+    return o;
+}
+
+static void back_home(lv_event_t *event)
+{
+    (void)event;
+    medve_ui_home();
+}
+
+static void back_to_list(lv_event_t *event)
+{
+    (void)event;
+    if (zoo_list_page) lv_screen_load(zoo_list_page);
+}
+
+static lv_obj_t *make_button(lv_obj_t *parent, const char *text,
+                              int width, int height, lv_event_cb_t callback,
+                              void *user_data)
+{
+    lv_obj_t *button = lv_button_create(parent);
+    lv_obj_set_size(button, width, height);
+    lv_obj_set_style_radius(button, 7, 0);
+    lv_obj_set_style_bg_color(button, lv_color_hex(0x0F766E), 0);
+    lv_obj_t *caption = make_label(button, text, width - 18);
+    lv_obj_center(caption);
+    lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, user_data);
+    return button;
+}
+
+static void choose_animal(lv_event_t *event)
+{
+    const medve_zoo_pet_t *animal =
+        (const medve_zoo_pet_t *)lv_event_get_user_data(event);
+    if (!animal) return;
+    if (animal->playable && pip_ready) {
+        /* Return to the Zoo after visiting Pip from its catalogue. */
+        medve_pip_screen_open_with_back(zoo_list_page);
+        return;
+    }
+    lv_label_set_text(detail_name, animal->name_ru);
+    lv_label_set_text(detail_status, animal->playable
+        ? "Пип временно недоступен.\nНе хватило памяти для экрана."
+        : "Этот друг уже есть в списке.\nЕго игра пока переносится на C.\nСохранения не меняются.");
+    lv_screen_load(zoo_detail_page);
+}
+
+bool medve_zoo_ui_create(bool pip_available)
+{
+    if (zoo_list_page) return false;
+    pip_ready = pip_available;
+
+    zoo_list_page = make_page();
+    lv_obj_t *heading = make_label(zoo_list_page, "Мои зверята (14)", 220);
+    lv_obj_align(heading, LV_ALIGN_TOP_MID, 0, 5);
+
+    lv_obj_t *list = lv_obj_create(zoo_list_page);
+    lv_obj_set_size(list, 224, 230);
+    lv_obj_align(list, LV_ALIGN_TOP_MID, 0, 37);
+    lv_obj_set_style_bg_color(list, lv_color_hex(0x1F2937), 0);
+    lv_obj_set_style_border_width(list, 0, 0);
+    lv_obj_set_style_pad_all(list, 5, 0);
+    lv_obj_set_style_pad_row(list, 5, 0);
+    lv_obj_set_scroll_dir(list, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_ACTIVE);
+    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+
+    for (size_t i = 0; i < medve_zoo_count(); ++i) {
+        const medve_zoo_pet_t *animal = medve_zoo_at(i);
+        lv_obj_t *item = make_button(list, animal->name_ru, 204, 39,
+                                     choose_animal, (void *)animal);
+        if (!animal->playable || !pip_ready)
+            lv_obj_set_style_bg_color(item, lv_color_hex(0x374151), 0);
+    }
+    lv_obj_t *home = make_button(zoo_list_page, "В меню", 202, 39,
+                                 back_home, NULL);
+    lv_obj_align(home, LV_ALIGN_BOTTOM_MID, 0, -4);
+
+    zoo_detail_page = make_page();
+    detail_name = make_label(zoo_detail_page, "", 220);
+    lv_obj_align(detail_name, LV_ALIGN_TOP_MID, 0, 20);
+    detail_status = make_label(zoo_detail_page, "", 215);
+    lv_obj_align(detail_status, LV_ALIGN_CENTER, 0, -13);
+    lv_obj_t *back = make_button(zoo_detail_page, "К зверятам", 202, 42,
+                                 back_to_list, NULL);
+    lv_obj_align(back, LV_ALIGN_BOTTOM_MID, 0, -10);
+    return true;
+}
+
+void medve_zoo_ui_open(void)
+{
+    if (zoo_list_page) lv_screen_load(zoo_list_page);
+}

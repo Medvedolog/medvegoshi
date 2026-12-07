@@ -21,6 +21,7 @@
 
 #include "board_es3c28p.h"
 #include "pip_screen.h"
+#include "zoo_ui.h"
 #include "native_storage.h"
 #include "sdkconfig.h"
 
@@ -147,6 +148,12 @@ static void pip_cb(lv_event_t *event)
     medve_pip_screen_open();
 }
 
+static void zoo_cb(lv_event_t *event)
+{
+    (void)event;
+    medve_zoo_ui_open();
+}
+
 static void back_cb(lv_event_t *event)
 {
     (void)event;
@@ -226,7 +233,7 @@ static void add_menu_button(lv_obj_t *list, const char *text,
 static void create_pages(void)
 {
     static const char *const labels[] = {
-        "Играть", "Пип Глазастик", "Котик C", "Игры",
+        "Пип Глазастик", "Мои зверята", "Игры",
         "Wi-Fi", "Диагностика", "Настройки",
     };
     screen_home = make_page();
@@ -246,9 +253,11 @@ static void create_pages(void)
     screen_pip = make_page();
     const bool pip_ready = medve_pip_screen_create(screen_pip);
     if (!pip_ready) ESP_LOGW(TAG, "Pip preview disabled (no PSRAM)");
+    const bool zoo_ready = medve_zoo_ui_create(pip_ready);
     for (unsigned i = 0; i < sizeof(labels) / sizeof(labels[0]); ++i) {
-        if (i == 1) add_menu_button(list, labels[i], pip_cb, pip_ready);
-        else add_menu_button(list, labels[i], diag_cb, i == 5);
+        if (i == 0) add_menu_button(list, labels[i], pip_cb, pip_ready);
+        else if (i == 1) add_menu_button(list, labels[i], zoo_cb, zoo_ready);
+        else add_menu_button(list, labels[i], diag_cb, i == 4);
     }
 #if CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING
     add_menu_button(list, "Хранилище (новое)", storage_cb,
@@ -273,7 +282,7 @@ static void create_pages(void)
     lv_obj_center(storage_back_label);
     lv_obj_add_event_cb(storage_back, back_cb, LV_EVENT_CLICKED, NULL);
 #endif
-    lv_obj_t *foot = make_label(screen_home, "Тестовая версия N1", 220);
+    lv_obj_t *foot = make_label(screen_home, "Native Zoo N2P", 220);
     lv_obj_align(foot, LV_ALIGN_BOTTOM_MID, 0, -2);
 
     screen_diag = make_page();
