@@ -64,3 +64,12 @@ verify silence is close to zero; test repeated LAB pause/resume,
 Pip voice playback while LAB runs, no RX samples or feedback reactions
 during playback, stale/failed microphone disconnection, and no
 change to NVS. Check memory/stack and LCD FPS.
+
+## RX driver enable-state audit
+
+The ESP codec device library enables both I2S channels when `esp_codec_dev_open`
+is called for `ESP_CODEC_DEV_TYPE_IN_OUT`. N4F3 explicitly disables RX
+*after* the open, before declaring the audio owner ready. The audio
+owner reenables RX only on manual LAB consent and disables it on pause.
+A failure to establish the initially disabled RX state aborts audio
+service initialization; no silent recording fallback is allowed.

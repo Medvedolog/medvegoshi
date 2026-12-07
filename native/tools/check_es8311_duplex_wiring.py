@@ -28,6 +28,13 @@ for token in (
     "medve_audio_mic_latest(int64_t now_ms,",
     "now_ms-snapshot.sample_ms>400",
 ): assert token in audio, token
+# esp_codec_dev_open(IN_OUT) itself enables RX; disable RX *after*
+# open and before enabling acquisition on user request.
+post_open=audio.index("esp_codec_dev_open(s->codec, &sample)")
+disable_rx=audio.index("i2s_channel_disable(s->rx)",post_open)
+mic_read=audio.index("static void mic_poll(",disable_rx)
+assert post_open<disable_rx<mic_read
+assert "if(i2s_channel_disable(s->rx)!=ESP_OK)" in audio
 assert "medve_audio_mic_request(true)" in ui
 assert "medve_audio_mic_request(false)" in ui
 assert "mic_lab_poll(time_ms)" in ui

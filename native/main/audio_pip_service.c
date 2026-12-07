@@ -157,6 +157,18 @@ static bool session_open(pip_audio_session_t *s)
     if (esp_codec_dev_set_in_gain(s->codec,30.0f)!=ESP_CODEC_DEV_OK) return false;
 #endif
     if (esp_codec_dev_set_out_vol(s->codec, 20.0f) != ESP_CODEC_DEV_OK) return false;
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+    /* esp_codec_dev_open(IN_OUT) enables BOTH channels immediately.
+     * Never leave the microphone I2S RX running before the operator
+     * starts LAB. The existing code's first enable() would otherwise
+     * fail with ESP_ERR_INVALID_STATE (already enabled).
+     * Keep TX enabled for the shared BCLK/MCLK; GPIO1 PA stays OFF. */
+    if(i2s_channel_disable(s->rx)!=ESP_OK){
+        ESP_LOGE(TAG,"Cannot establish consent-gated MIC RX disabled state");
+        return false;
+    }
+    s->mic_running=false;
+#endif
 
     /* Prime the I2S DMA before allowing the amplifier to switch on.
      * Hold PA disabled and stop I2S when no voice is playing. */
@@ -165,7 +177,7 @@ static bool session_open(pip_audio_session_t *s)
     if (i2s_channel_disable(s->tx) != ESP_OK) return false;
 #endif
     /* Shared duplex TX remains clocked but GPIO1 amplifier is OFF.
-     * Hardware PCM RX is not enabled until the user explicitly agrees. */
+     * RX was explicitly DISABLED after codec-open so consent is real. */
     return true;
 }
 
