@@ -111,13 +111,26 @@ menu "MedveGoshi Native diagnostics"
             The API refuses any partition map mismatch. It never
             formats, repartitions or erases flash.
 
-    config MEDVE_NATIVE_ZOO_COMPANION
-        bool "Build the opt-in Karamelka Companion bench"
-        depends on MEDVE_NATIVE_FRESH_FILESYSTEM && !MEDVE_NATIVE_SNN_LAB && !MEDVE_NATIVE_PIP_AUDIO
+    config MEDVE_NATIVE_ZOO_SPEAKER_BENCH
+        bool "Allow the combined speaker and Companion hardware bench"
+        depends on MEDVE_NATIVE_FRESH_FILESYSTEM && MEDVE_NATIVE_PIP_AUDIO
+        depends on !MEDVE_NATIVE_SNN_LAB && !MEDVE_NATIVE_MIC_LAB
+        depends on !MEDVE_NATIVE_FRESH_PROVISIONING
         default n
         help
-            Dedicated silent test app: one real source Cerebro for Karamelka,
-            an explicit game button, and separate CAPB on mounted fresh LittleFS.
+            Explicit lab-only opt-in for one app which can test the existing
+            speaker-only and Companion paths on an already fresh 16 MiB map.
+            Does not add capture, hardware provisioning, or any autonomous audio.
+
+    config MEDVE_NATIVE_ZOO_COMPANION
+        bool "Build the opt-in Karamelka Companion bench"
+        depends on MEDVE_NATIVE_FRESH_FILESYSTEM && !MEDVE_NATIVE_SNN_LAB
+        depends on !MEDVE_NATIVE_PIP_AUDIO || MEDVE_NATIVE_ZOO_SPEAKER_BENCH
+        default n
+        help
+            One real source Cerebro for Karamelka, an explicit game button,
+            and separate CAPB on mounted fresh LittleFS. Silent unless the
+            separate hardware bench is deliberately enabled at build time.
             Never starts the brain or microphone automatically.
 
     config MEDVE_NATIVE_FRESH_PROVISIONING

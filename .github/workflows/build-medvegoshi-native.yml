@@ -1,6 +1,11 @@
 name: MedveGoshi Native ESP-IDF + Fresh LittleFS ES3C28P
 on:
   workflow_dispatch:
+    inputs:
+      zoo_speaker_bench:
+        description: "Also build the app-only ES3C28P speaker + Companion hardware bench"
+        type: boolean
+        default: false
   push:
     branches:
       - feature/medvegoshi-native
@@ -50,6 +55,7 @@ jobs:
           python3 native/tools/test_fresh_layout.py
           python3 native/tools/test_partition_guard.py
           python3 native/tools/test_flash_audit.py
+          python3 native/tools/test_combined_zoo_bench.py
       - name: Validate offline legacy VFS file export and import
         shell: bash
         run: |
@@ -349,7 +355,7 @@ jobs:
 
   native-build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     container:
       image: espressif/idf:v5.5.2@sha256:05cbfc42ed2e987b8026722c15bf1d8523d3e4fd1b4ac04d2e4056f5e0918b99
     steps:
@@ -548,7 +554,7 @@ jobs:
           grep -q '^CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM=y$' sdkconfig
           grep -q '^CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING=y$' sdkconfig
           grep -q '^# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set$' sdkconfig
-          if grep -Eq '^CONFIG_MEDVE_NATIVE_(PIP_AUDIO|MIC_LAB|SNN_LAB|SNN_VISUAL_AUTO|SNN_DUAL_PET_LAB|AUDIO_SMOKE|ZOO_COMPANION)=y$' sdkconfig; then
+          if grep -Eq '^CONFIG_MEDVE_NATIVE_(PIP_AUDIO|MIC_LAB|SNN_LAB|SNN_VISUAL_AUTO|SNN_DUAL_PET_LAB|AUDIO_SMOKE|ZOO_COMPANION|ZOO_SPEAKER_BENCH)=y$' sdkconfig; then
             echo 'The clean UI/storage build must be silent and non-neural' >&2
             exit 1
           fi
@@ -585,7 +591,7 @@ jobs:
           idf.py build
           grep -q '^CONFIG_MEDVE_NATIVE_PIP_AUDIO=y$' sdkconfig
           grep -q '^CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM=y$' sdkconfig
-          if grep -Eq '^CONFIG_MEDVE_NATIVE_(MIC_LAB|SNN_LAB|SNN_VISUAL_AUTO|SNN_DUAL_PET_LAB|AUDIO_SMOKE|STORE_EXPERIMENTAL|FRESH_PROVISIONING|ZOO_COMPANION)=y$' sdkconfig; then
+          if grep -Eq '^CONFIG_MEDVE_NATIVE_(MIC_LAB|SNN_LAB|SNN_VISUAL_AUTO|SNN_DUAL_PET_LAB|AUDIO_SMOKE|STORE_EXPERIMENTAL|FRESH_PROVISIONING|ZOO_COMPANION|ZOO_SPEAKER_BENCH)=y$' sdkconfig; then
             echo 'Unexpected feature enabled in speaker-only bench' >&2
             exit 1
           fi
@@ -624,7 +630,7 @@ jobs:
           idf.py build
           grep -q '^CONFIG_MEDVE_NATIVE_ZOO_COMPANION=y$' sdkconfig
           grep -q '^CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM=y$' sdkconfig
-          if grep -Eq '^CONFIG_MEDVE_NATIVE_(MIC_LAB|SNN_LAB|SNN_VISUAL_AUTO|SNN_DUAL_PET_LAB|AUDIO_SMOKE|PIP_AUDIO|FRESH_PROVISIONING)=y$' sdkconfig; then
+          if grep -Eq '^CONFIG_MEDVE_NATIVE_(MIC_LAB|SNN_LAB|SNN_VISUAL_AUTO|SNN_DUAL_PET_LAB|AUDIO_SMOKE|PIP_AUDIO|FRESH_PROVISIONING|ZOO_SPEAKER_BENCH)=y$' sdkconfig; then
             echo 'Unexpected feature enabled in Zoo Companion bench' >&2
             exit 1
           fi
@@ -644,5 +650,29 @@ jobs:
         with:
           name: medvegoshi-es3c28p-FRESH-ZOO-COMPANION-APP-UNTESTED
           path: native/build/fresh-zoo-companion-bench/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Build opt-in combined speaker and Companion bench (app only)
+        if: ${{ github.ref == 'refs/heads/feature/medvegoshi-native' && ((github.event_name == 'workflow_dispatch' && inputs.zoo_speaker_bench) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[combined-bench]'))) }}
+        shell: bash
+        run: |
+          cd native
+          . /opt/esp/idf/export.sh
+          grep -q '^CONFIG_MEDVE_NATIVE_ZOO_COMPANION=y$' sdkconfig
+          sed -i -e '/^# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set$/d' \
+                 -e '/^# CONFIG_MEDVE_NATIVE_ZOO_SPEAKER_BENCH is not set$/d' sdkconfig
+          printf '%s\n' 'CONFIG_MEDVE_NATIVE_PIP_AUDIO=y' 'CONFIG_MEDVE_NATIVE_ZOO_SPEAKER_BENCH=y' >> sdkconfig
+          idf.py reconfigure
+          idf.py build
+          python3 tools/package_combined_zoo_bench.py --commit "$GITHUB_SHA" --config sdkconfig \
+            --app build/medvegoshi_native.bin --table build/partition_table/partition-table.bin \
+            --reference build/fresh-lab-kit/partition-table.bin --out build/fresh-zoo-speaker-bench
+          (cd build/fresh-zoo-speaker-bench && sha256sum --strict --check SHA256SUMS)
+      - name: Archive combined speaker and Companion bench (app only)
+        if: ${{ github.ref == 'refs/heads/feature/medvegoshi-native' && ((github.event_name == 'workflow_dispatch' && inputs.zoo_speaker_bench) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[combined-bench]'))) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: medvegoshi-es3c28p-FRESH-ZOO-SPEAKER-APP-BENCH-UNTESTED
+          path: native/build/fresh-zoo-speaker-bench/
           if-no-files-found: error
           retention-days: 14
