@@ -741,41 +741,51 @@ static void recover(uint64_t seconds,int64_t now)
     action_changed(now);
     active->action_due=now;
 }
-bool medve_zoo_game_open(const medve_zoo_pet_t *animal,lv_obj_t *back)
+medve_zoo_open_result_t medve_zoo_game_open(const medve_zoo_pet_t *animal,lv_obj_t *back)
 {
     if (!animal || animal->playable || !medve_zoo_art_has(animal->id) || !back)
-        return false;
+        return MEDVE_ZOO_OPEN_UNAVAILABLE;
     size_t i=0;
     while (i<medve_zoo_count() && medve_zoo_at(i)!=animal) ++i;
-    if (i>=MEDVE_ZOO_PET_COUNT || (!page && !create())) return false;
-    active=&residents[i];
-    actor=animal;
-    return_page=back;
-    companion_stop();
-    companion_warning=false;
+    if (i>=MEDVE_ZOO_PET_COUNT) return MEDVE_ZOO_OPEN_UNAVAILABLE;
     const int64_t now=uptime_ms();
     wall_checked=now-1000;
     refresh_clock(now);
+    resident_t *resident=&residents[i];
     uint64_t away=0;
-    if (!active->initialized) {
-        medve_zoo_care_init(&active->care);
+    if (!resident->initialized) {
+        medve_zoo_care_init(&resident->care);
+        resident->rng=UINT32_C(0xA341316C)^(uint32_t)(i+1)^(uint32_t)now;
+        if (!resident->rng) resident->rng=UINT32_C(0xA341316C);
+        (void)medve_zoo_life_init(&resident->life,adult_days(resident));
+        resident->saved_epoch=0;
+        resident->loaded=medve_zoo_nvs_load_status(animal->id,&resident->care,&resident->life,
+                                                  &resident->saved_epoch);
+        const bool anchored=resident->loaded==MEDVE_ZOO_SAVE_VALID &&
+                            medve_zoo_epoch_usable(resident->saved_epoch);
+        /* Keep the cold state and its UTC anchor together. Do not start
+         * gameplay or mark initialized; the next attempt rereads NVS. */
+        if (anchored && !wall.epoch) return MEDVE_ZOO_OPEN_NEEDS_CLOCK;
+        if (!page && !create()) return MEDVE_ZOO_OPEN_UNAVAILABLE;
+        active=resident;
         medve_explore_init(&active->roam,now);
-        active->rng=UINT32_C(0xA341316C)^(uint32_t)(i+1)^(uint32_t)now;
-        if (!active->rng) active->rng=UINT32_C(0xA341316C);
-        (void)medve_zoo_life_init(&active->life,adult_days(active));
-        active->loaded=medve_zoo_nvs_load_status(actor->id,&active->care,&active->life,&active->saved_epoch);
-        active->saved_age=active->life.age_minutes;
         if (active->loaded==MEDVE_ZOO_SAVE_EMPTY) action_changed(now);
         active->manual_sleep=!wall.epoch&&active->care.asleep&&!active->care.nap;
         active->last_saved=now;
         active->saved_age=active->life.age_minutes;
         active->initialized=true;
-        if (medve_zoo_epoch_usable(active->saved_epoch) && wall.epoch>active->saved_epoch &&
+        if (anchored && wall.epoch>active->saved_epoch &&
             wall.epoch-active->saved_epoch<=UINT64_C(366)*86400)
             away=wall.epoch-active->saved_epoch;
-    } else if (active->closed && now>active->closed_at) {
-        away=(uint64_t)(now-active->closed_at)/1000;
+    } else {
+        active=resident;
+        if (active->closed && now>active->closed_at)
+            away=(uint64_t)(now-active->closed_at)/1000;
     }
+    actor=animal;
+    return_page=back;
+    companion_stop();
+    companion_warning=false;
     active->closed=false;
     recover(away,now);
     (void)medve_vida_init(&active->vida,now,DEFAULT_X);
@@ -789,5 +799,5 @@ bool medve_zoo_game_open(const medve_zoo_pet_t *animal,lv_obj_t *back)
     lv_label_set_text(title,animal->name_ru);
     lv_screen_load(page);
     tick(NULL);
-    return true;
+    return MEDVE_ZOO_OPEN_OK;
 }

@@ -163,9 +163,13 @@ static void choose_animal(lv_event_t *event)
         medve_ryska_screen_open_with_back(zoo_list_page);
         return;
     }
-    if (!animal->playable && medve_zoo_game_open(animal,zoo_list_page)) return;
+    const medve_zoo_open_result_t result=animal->playable ? MEDVE_ZOO_OPEN_UNAVAILABLE :
+        medve_zoo_game_open(animal,zoo_list_page);
+    if (result==MEDVE_ZOO_OPEN_OK) return;
     lv_label_set_text(detail_name, animal->name_ru);
-    lv_label_set_text(detail_status, "Экран временно недоступен.\nСохранения не меняются.");
+    lv_label_set_text(detail_status, result==MEDVE_ZOO_OPEN_NEEDS_CLOCK ?
+        "Выставь дату и время.\nВ списке зверят: Часы.\nСохранение не изменилось." :
+        "Экран временно недоступен.\nСохранения не меняются.");
     lv_screen_load(zoo_detail_page);
 }
 

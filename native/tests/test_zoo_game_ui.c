@@ -162,9 +162,9 @@ int main(void)
     unsigned adult=0, dedicated=0;
     for(size_t i=0;i<medve_zoo_count();++i){
         const medve_zoo_pet_t *p=medve_zoo_at(i);
-        if (p->playable) { assert(!medve_zoo_game_open(p,&home));++dedicated;continue; }
+        if (p->playable) { assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_UNAVAILABLE);++dedicated;continue; }
         ++adult;mock_us+=5000000;
-        assert(medve_zoo_game_open(p,&home)&&visible==page&&active==&residents[i]);
+        assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_OK&&visible==page&&active==&residents[i]);
         assert(!strcmp(title->text,p->name_ru)&&active->care.satiety==80);
         assert(old_stage==MEDVE_ZOO_LIFE_EGG && controls[ACT_FEED]->disabled);
         tap(ACT_FEED);
@@ -187,7 +187,7 @@ int main(void)
         assert(old_pose==MEDVE_ZOO_ART_ASLEEP);
         tap(ACT_BACK);assert(visible==&home&&active==NULL&&saved[i]);
         assert(stored[i].asleep&&stored[i].satiety==100&&stored[i].happiness==80);
-        assert(medve_zoo_game_open(p,&home)&&active->care.asleep);
+        assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_OK&&active->care.asleep);
         assert(old_pose==MEDVE_ZOO_ART_ASLEEP&&!active->vida.going_sleep);
         tap(ACT_BED);tap(ACT_AFFECTION);tap(ACT_WALK);
         assert(!active->care.asleep&&active->care.happiness==100&&
@@ -206,7 +206,7 @@ int main(void)
     assert(adult==12&&dedicated==2&&allocations==1&&write_count==36&&invalidations>adult);
     const medve_zoo_pet_t *p=medve_zoo_at(0);
     memset(&residents[0],0,sizeof residents[0]); /* power-on path */
-    assert(medve_zoo_game_open(p,&home)&&old_stage==MEDVE_ZOO_LIFE_JUVENILE);
+    assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_OK&&old_stage==MEDVE_ZOO_LIFE_JUVENILE);
     assert(active->care.happiness==100 && active->life.age_minutes==saved_life[0].age_minutes);
     active->life.age_minutes=5760-0.01;
     mock_us+=1000000;tick(NULL);
@@ -224,7 +224,7 @@ int main(void)
     tap(ACT_BACK);
     memset(&residents[0],0,sizeof residents[0]);
     zoo_clock=MEDVE_ZOO_CLOCK_UNKNOWN;
-    assert(medve_zoo_game_open(p,&home)&&old_stage==MEDVE_ZOO_LIFE_STAR);
+    assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_OK&&old_stage==MEDVE_ZOO_LIFE_STAR);
     const uint32_t rng=active->rng;
     fail_save=true;
     tap(ACT_CLOCK);assert(active->life.departed && active->rng==rng && active->failed && saved_life[0].departed);
@@ -234,7 +234,7 @@ int main(void)
     assert(old_stage==MEDVE_ZOO_LIFE_EGG&&!saved_life[0].departed&&active->care.happiness==80);
     tap(ACT_BACK);
     memset(&residents[0],0,sizeof residents[0]);
-    assert(medve_zoo_game_open(p,&home)&&old_stage==MEDVE_ZOO_LIFE_EGG);
+    assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_OK&&old_stage==MEDVE_ZOO_LIFE_EGG);
     /* Natural 10-minute hatch: no taps and no guessed wall clock. */
     active->life.age_minutes=0;
     for (unsigned j=0;j<10;++j) {
@@ -247,24 +247,24 @@ int main(void)
     zoo_clock=MEDVE_ZOO_CLOCK_UNKNOWN;
     const double pre=stored[0].satiety, a0=saved_life[0].age_minutes;
     mock_us+=UINT64_C(180000000);
-    assert(medve_zoo_game_open(p,&home));
+    assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_OK);
     assert(active->life.age_minutes>=a0+3 && active->care.satiety<pre);
     tap(ACT_BACK);
     const double repeated=saved_life[0].age_minutes;
-    assert(medve_zoo_game_open(p,&home)&&active->life.age_minutes==repeated);
+    assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_OK&&active->life.age_minutes==repeated);
     tap(ACT_BACK);
 
     /* A cold reboot with valid epoch replays once and uses local day/night. */
     mock_wall=(medve_zoo_wall_clock_t){.epoch=UINT64_C(1796716800),.hour=21,.minute=59,.phase=MEDVE_ZOO_CLOCK_DAY};
     mock_us+=1000000;
-    assert(medve_zoo_game_open(p,&home));
+    assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_OK);
     action_changed(uptime_ms());
     tap(ACT_BACK);
     assert(saved_time[0]==mock_wall.epoch);
     memset(&residents[0],0,sizeof residents[0]);
     mock_wall.epoch+=180;mock_wall.hour=22;mock_wall.minute=2;mock_wall.phase=MEDVE_ZOO_CLOCK_NIGHT;
     mock_us+=1000000;
-    assert(medve_zoo_game_open(p,&home)&&active->life.age_minutes>=repeated+3);
+    assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_OK&&active->life.age_minutes>=repeated+3);
     assert(active->care.asleep && !active->care.nap && !strcmp(clock_label->text,"22:02"));
     assert(saved_time[0]==mock_wall.epoch);
     tap(ACT_BACK);
@@ -272,13 +272,13 @@ int main(void)
     memset(&residents[0],0,sizeof residents[0]);
     mock_wall.epoch-=3600;
     mock_us+=1000000;
-    assert(medve_zoo_game_open(p,&home)&&active->life.age_minutes==cold);
+    assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_OK&&active->life.age_minutes==cold);
     tap(ACT_BACK);
     mock_wall=(medve_zoo_wall_clock_t){0};
     mock_us+=1000000;
     companion_ready=true;
     const medve_zoo_pet_t *dog=medve_zoo_at(index_of("cachorro"));
-    assert(medve_zoo_game_open(dog,&home));
+    assert(medve_zoo_game_open(dog,&home)==MEDVE_ZOO_OPEN_OK);
     assert(!controls[ACT_MODE]->hidden && !strcmp(mode_label->text,"Сам"));
     tap(ACT_MODE);
     assert(companion_running && brain_starts==1 && !strcmp(mode_label->text,"Стоп"));
@@ -314,7 +314,7 @@ int main(void)
     assert(!companion_running && companion_motion==MEDVE_VIDA_CUE_COUNT && old_sy==1000);
     tap(ACT_BACK);
     assert(!companion_running);
-    assert(medve_zoo_game_open(p,&home)&&controls[ACT_MODE]->hidden);
+    assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_OK&&controls[ACT_MODE]->hidden);
     tap(ACT_MODE);assert(brain_starts==1&&!companion_running);
     assert(!controls[ACT_EXPLORE]->disabled);
     if (sleeping()) tap(ACT_BED);
@@ -348,7 +348,6 @@ int main(void)
     tap(ACT_BACK);
     assert(!roaming && visible==page && !controls[ACT_FEED]->hidden);
     tap(ACT_BACK);assert(visible==&home);
-    free(pixels);
     assert(medve_zoo_ui_create(true,true));
     medve_zoo_ui_open();
     assert(visible==zoo_list_page);
@@ -372,6 +371,43 @@ int main(void)
     choice.user_data=(void *)medve_zoo_at(index_of("ryska"));
     choose_animal(&choice);
     assert(pip_routes==1 && ryska_routes==1);
+    /* Cold boot without a clock: no mutation even after repeated UI
+     * attempts and elapsed uptime. After setting it, recover once from UTC. */
+    memset(&residents[0],0,sizeof residents[0]);
+    assert(saved[0] && medve_zoo_epoch_usable(UINT64_C(1796716800)));
+    saved_time[0]=UINT64_C(1796716800);
+    const double guard_age=saved_life[0].age_minutes;
+    const size_t guard_writes=write_count;
+    mock_wall=(medve_zoo_wall_clock_t){0};
+    choice.user_data=(void *)p;
+    choose_animal(&choice);
+    assert(visible==zoo_detail_page && strstr(detail_status->text,"Часы") && !active);
+    back_to_list(NULL);
+    mock_us+=UINT64_C(120000000);
+    choose_animal(&choice);
+    assert(visible==zoo_detail_page && !residents[0].initialized && !active);
+    assert(write_count==guard_writes && saved_time[0]==UINT64_C(1796716800) &&
+           saved_life[0].age_minutes==guard_age);
+    back_to_list(NULL);
+    open_clock(NULL);
+    apply_clock(NULL);
+    mock_wall=(medve_zoo_wall_clock_t){.epoch=UINT64_C(1796716980),.hour=18,.minute=3,
+                                    .phase=MEDVE_ZOO_CLOCK_DAY};
+    choose_animal(&choice);
+    assert(visible==page && active->life.age_minutes==guard_age+3 && write_count==guard_writes+1);
+    tap(ACT_BACK);
+    assert(saved_time[0]==mock_wall.epoch);
+    choose_animal(&choice);
+    assert(visible==page && active->life.age_minutes==guard_age+3 && write_count==guard_writes+1);
+    tap(ACT_BACK);
+    /* An untimed older save is still playable after a cold start. */
+    memset(&residents[0],0,sizeof residents[0]);
+    saved_time[0]=0;
+    mock_wall=(medve_zoo_wall_clock_t){0};
+    choose_animal(&choice);
+    assert(visible==page && active->life.age_minutes==guard_age+3 && write_count==guard_writes+1);
+    tap(ACT_BACK);
+    free(pixels);
     puts("Zoo UI host: 12 hatch/care/save routes, all five life stages, cold resume, date setup and failed rebirth; 2 dedicated routes unchanged");
     return 0;
 }
