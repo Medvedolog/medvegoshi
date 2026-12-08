@@ -867,16 +867,16 @@ def main():
             window.update_idletasks()
             assert window.native_panel.winfo_manager() == "pack"
             assert window.bundle_panel.winfo_manager() == ""
-            assert window.profile_combo.cget("state") == "disabled"
-            assert window.factory_button.cget("state") == "disabled"
+            assert str(window.profile_combo.cget("state")) == "disabled", repr(window.profile_combo.cget("state"))
+            assert str(window.factory_button.cget("state")) == "disabled", repr(window.factory_button.cget("state"))
             window.native_zip.set("mock-native.zip")
-            assert window.factory_button.cget("state") == "normal"
-            assert window.update_button.cget("state") == "normal"
-            assert window.wifi_buttons[0].cget("state") == "disabled"
+            assert str(window.factory_button.cget("state")) == "normal", repr(window.factory_button.cget("state"))
+            assert str(window.update_button.cget("state")) == "normal", repr(window.update_button.cget("state"))
+            assert str(window.wifi_buttons[0].cget("state")) == "disabled", repr(window.wifi_buttons[0].cget("state"))
             window.image_mode.set("bundled")
             window._source_changed()
             assert window.native_panel.winfo_manager() == ""
-            assert window.profile_combo.cget("state") == "readonly"
+            assert str(window.profile_combo.cget("state")) == "readonly", repr(window.profile_combo.cget("state"))
             stub_path = core.verify_esptool_stub_data()
             destination.write_text(
                 json.dumps({"ok": True, "tabs": tabs,
