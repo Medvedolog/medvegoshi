@@ -13,7 +13,7 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 
-from tools.medvegosher import core, profiles
+from tools.medvegosher import core, native_fresh, profiles
 
 
 def app_directory():
@@ -41,6 +41,7 @@ class Flasher(tk.Tk):
         self.package = tk.StringVar(value=str(app_directory()))
         self.image_mode = tk.StringVar(value="bundled")
         self.external_bin = tk.StringVar()
+        self.native_zip = tk.StringVar()
         self.external_offset = tk.StringVar(value="0x0")
         self.profile_choice = tk.StringVar(value=profiles.DEFAULT_PROFILE.label)
         self.profile_note = tk.StringVar()
@@ -56,6 +57,13 @@ class Flasher(tk.Tk):
         self._profile_changed()
         self._ports()
         self.after(80, self._drain)
+        self.protocol("WM_DELETE_WINDOW", self._close)
+
+    def _close(self):
+        if self.working:
+            messagebox.showwarning("MedveGosher", "Операция ещё идёт. Дождитесь её завершения.")
+            return
+        self.destroy()
 
     def _layout(self):
         """Keep device selection and status visible; move secondary tools to tabs."""
@@ -145,6 +153,11 @@ class Flasher(tk.Tk):
             variable=self.image_mode, value="external",
             command=self._source_changed).pack(anchor="w", pady=(4, 0))
 
+        ttk.Radiobutton(
+            source, text="ES3C28P Native с нуля (16 МиБ, эксперимент)",
+            variable=self.image_mode, value="native",
+            command=self._source_changed).pack(anchor="w", pady=(4, 0))
+
         self.source_host = ttk.Frame(tab)
         self.source_host.pack(fill="x", pady=(8, 0))
         self.bundle_panel = ttk.Frame(self.source_host)
@@ -154,6 +167,15 @@ class Flasher(tk.Tk):
         ttk.Entry(row, textvariable=self.package).pack(
             side="left", fill="x", expand=True, padx=(7, 7))
         ttk.Button(row, text="Папка…", command=self._browse).pack(side="left")
+
+        self.native_panel = ttk.Frame(self.source_host)
+        ttk.Label(self.native_panel, text="ZIP Native:").pack(side="left")
+        ttk.Entry(self.native_panel, textvariable=self.native_zip,
+                  state="readonly").pack(side="left", fill="x", expand=True, padx=7)
+        self.native_browse_button = ttk.Button(self.native_panel, text="ZIP…",
+                                               command=self._browse_native)
+        self.native_browse_button.pack(side="left")
+        self.native_zip.trace_add("write", lambda *_: self._refresh_controls())
 
         self.external_panel = ttk.Frame(self.source_host)
         ext_row = ttk.Frame(self.external_panel)
@@ -300,7 +322,10 @@ class Flasher(tk.Tk):
     def _update_source_panel(self):
         self.bundle_panel.pack_forget()
         self.external_panel.pack_forget()
-        if self.image_mode.get() == "external":
+        self.native_panel.pack_forget()
+        if self.image_mode.get() == "native":
+            self.native_panel.pack(fill="x")
+        elif self.image_mode.get() == "external":
             self.external_panel.pack(fill="x")
         else:
             self.bundle_panel.pack(fill="x")
@@ -323,6 +348,12 @@ class Flasher(tk.Tk):
 
     def _profile_changed(self, event=None):
         p = self._selected_profile()
+        if self.image_mode.get() == "native":
+            self.profile_note.set("Только LCDWIKI ES3C28P 16 МиБ. Проверьте маркировку платы.")
+            self.flash_note.set("Этап 1: проверенный полный бэкап, затем чистая запись. "
+                                "После подготовки LittleFS на плате выберите её COM и этап 2.")
+            self._refresh_controls()
+            return
         if self.image_mode.get() == "external":
             mode = "Сторонний BIN: ручная запись после проверки чипа и Flash"
         else:
@@ -339,15 +370,29 @@ class Flasher(tk.Tk):
         p = self._selected_profile()
         enabled = not self.working
         external = self.image_mode.get() == "external"
+        native = self.image_mode.get() == "native"
         for button in self.actions:
             button.configure(state="normal" if enabled else "disabled")
+        self.native_browse_button.configure(state="normal" if enabled else "disabled")
+        if native:
+            ready = enabled and bool(self.native_zip.get())
+            self.factory_button.configure(text="1. Бэкап и чистая установка",
+                                          state="normal" if ready else "disabled")
+            self.update_button.configure(text="2. Записать игру после LittleFS",
+                                         state="normal" if ready else "disabled")
+            self.verify_button.configure(state="normal" if ready else "disabled")
+            for button in (self.micropython_button, self.pet_bench_button, *self.wifi_buttons):
+                button.configure(state="disabled")
+            self.profile_combo.configure(state="disabled")
+            self.speed_combo.configure(state="normal" if enabled else "disabled")
+            return
         self.factory_button.configure(
             text="Записать выбранный BIN" if external else "Заводская прошивка",
             state="normal" if enabled and
             ((external and bool(self.external_bin.get().strip()))
              or (not external and p.flash_enabled)) else "disabled")
         self.update_button.configure(
-            state="normal" if enabled and not external and p.update_supported
+            text="Обновить с сохранением", state="normal" if enabled and not external and p.update_supported
             else "disabled")
         self.micropython_button.configure(
             state="normal" if enabled and not external and
@@ -404,6 +449,59 @@ class Flasher(tk.Tk):
             core.local_firmware_bins(app_directory()) +
             core.local_firmware_bins(self.package.get())))
         self.external_combo.configure(values=found)
+
+    def _browse_native(self):
+        path = filedialog.askopenfilename(title="Выберите проверенный ZIP ES3C28P Native",
+                                          filetypes=(("Комплект Native", "*.zip"),))
+        if path:
+            self.native_zip.set(path)
+
+    def _native_stage(self, initial):
+        if self.working or self.image_mode.get() != "native":
+            return
+        port, baud, archive = self.port.get(), self._baud(), self.native_zip.get()
+        if baud is None or not port or not archive:
+            messagebox.showwarning("Native", "Выберите COM-порт, скорость и проверенный ZIP.")
+            return
+        if initial:
+            if not messagebox.askyesno("Маркировка платы",
+                    f"На {port} подключена плата с маркировкой LCDWIKI ES3C28P? "
+                    "ESP32-S3 сам по себе не подтверждает модель. Переведите плату в BOOT."):
+                return
+            folder = filedialog.askdirectory(title="Пустая папка для полного бэкапа Flash")
+            if not folder:
+                return
+        else:
+            if not messagebox.askyesno("LittleFS",
+                    "Эта плата после этапа 1 показала «LittleFS подготовлена» или "
+                    "«LittleFS уже смонтирована»? Затем переведите её в BOOT и "
+                    "выберите её текущий COM-порт. Если COM изменился, нажмите «Нет» "
+                    "и обновите список портов перед повтором."):
+                return
+            receipt = filedialog.askopenfilename(
+                title="Выберите native-stage1.json из папки бэкапа",
+                filetypes=(("Контрольный файл Native", "*.json"),))
+            if not receipt:
+                return
+
+        def operation():
+            images = native_fresh.load_kit(archive)
+            if not initial:
+                mac = native_fresh.load_receipt(receipt)
+            with native_fresh.connect(port, baud, self._report) as device:
+                if initial:
+                    # Modal confirmation asks only for consent; the verified
+                    # serial session remains open and no COM selection occurs here.
+                    native_fresh.initial_install(device, images, folder, lambda: bool(
+                        self._prompt_device("Полный дамп прочитан дважды и проверен. "
+                        "Стереть ВСЮ Flash, включая заводскую прошивку и сохранения?")),
+                        self._report)
+                    self._report("Проверьте экран и тач. В «Хранилище (новое)» нажмите "
+                                 "«Подготовить» дважды; затем выберите этап 2. "
+                                 "Сохраните дамп и контрольный файл вместе.")
+                else:
+                    native_fresh.finish_install(device, images, mac, self._report)
+        self._start("Native: этап 1" if initial else "Native: этап 2", operation)
 
     def _browse_bin(self):
         name = filedialog.askopenfilename(
@@ -524,6 +622,10 @@ class Flasher(tk.Tk):
         return port
 
     def _verify(self):
+        if self.image_mode.get() == "native":
+            archive = self.native_zip.get()
+            self._start("Проверка ZIP Native", lambda: native_fresh.load_kit(archive))
+            return
         profile, directory = self._selected_profile(), self.package.get()
         if self.image_mode.get() == "external":
             filename, offset = self.external_bin.get(), self.external_offset.get()
@@ -547,6 +649,9 @@ class Flasher(tk.Tk):
                     lambda: self._bundle(profile, directory))
 
     def _factory(self):
+        if self.image_mode.get() == "native":
+            self._native_stage(initial=True)
+            return
         profile = self._selected_profile()
         directory = self.package.get()
         if self.image_mode.get() == "external":
@@ -610,6 +715,9 @@ class Flasher(tk.Tk):
         self._start("Заводская прошивка", operation, flashing=True)
 
     def _update(self):
+        if self.image_mode.get() == "native":
+            self._native_stage(initial=False)
+            return
         if self.image_mode.get() == "external":
             messagebox.showwarning(
                 "Обновление", "Для стороннего BIN предусмотрена только "
@@ -754,6 +862,21 @@ def main():
             assert window.profile_combo.winfo_exists()
             assert str(window.speed_combo.cget("state")) == "normal"
             assert core.parse_baud(window.speed.get()) == core.SPEED
+            window.image_mode.set("native")
+            window._source_changed()
+            window.update_idletasks()
+            assert window.native_panel.winfo_manager() == "pack"
+            assert window.bundle_panel.winfo_manager() == ""
+            assert window.profile_combo.cget("state") == "disabled"
+            assert window.factory_button.cget("state") == "disabled"
+            window.native_zip.set("mock-native.zip")
+            assert window.factory_button.cget("state") == "normal"
+            assert window.update_button.cget("state") == "normal"
+            assert window.wifi_buttons[0].cget("state") == "disabled"
+            window.image_mode.set("bundled")
+            window._source_changed()
+            assert window.native_panel.winfo_manager() == ""
+            assert window.profile_combo.cget("state") == "readonly"
             stub_path = core.verify_esptool_stub_data()
             destination.write_text(
                 json.dumps({"ok": True, "tabs": tabs,
