@@ -42,7 +42,7 @@ int main(void)
     refuse=false;
     assert(medve_zoo_wall_clock_set(&cal) && writes==1);
     medve_zoo_wall_clock_t now=medve_zoo_wall_clock_read();
-    assert(now.epoch==epoch && now.hour==21 && now.minute==59 && now.phase==MEDVE_ZOO_CLOCK_DAY);
+    assert(!now.weekend && now.epoch==epoch && now.hour==21 && now.minute==59 && now.phase==MEDVE_ZOO_CLOCK_DAY);
     simulated+=60;
     now=medve_zoo_wall_clock_read();
     assert(now.hour==22 && !now.minute && now.phase==MEDVE_ZOO_CLOCK_NIGHT);
@@ -55,8 +55,11 @@ int main(void)
     assert(!medve_zoo_wall_clock_set(&cal) && writes==1);
     cal.year=2028;
     assert(medve_zoo_wall_clock_set(&cal) && writes==2);
+    cal.month=3;cal.day=4;
+    assert(medve_zoo_wall_clock_set(&cal) && writes==3);
+    assert(medve_zoo_wall_clock_read().weekend);
     cal.utc_offset_min=841;
-    assert(!medve_zoo_wall_clock_set(&cal) && writes==2);
+    assert(!medve_zoo_wall_clock_set(&cal) && writes==3);
     simulated=1;
     assert(!medve_zoo_wall_clock_read().epoch && !medve_zoo_wall_clock_get(&out));
     puts("Zoo calendar: explicit set, invalid dates, UTC offset, true day/night and unknown boot passed");

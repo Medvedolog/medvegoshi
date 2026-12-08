@@ -90,5 +90,6 @@ medve_zoo_wall_clock_t medve_zoo_wall_clock_read(void)
     clock.epoch=(uint64_t)t;
     clock.hour=(unsigned)tm.tm_hour;
     clock.minute=(unsigned)tm.tm_min;
+    clock.weekend=tm.tm_wday==0 || tm.tm_wday==6;
     return clock;
 }

@@ -222,7 +222,9 @@ static const char *companion_plain_speech(const char *line)
 static void companion_update(int64_t now)
 {
     if (!companion_allowed() && medve_zoo_companion_active()) companion_stop();
-    medve_zoo_companion_tick(now,life_clock()==MEDVE_ZOO_CLOCK_NIGHT);
+    const int local_minute=wall.epoch ? (int)(60*wall.hour+wall.minute) : -1;
+    medve_zoo_companion_tick(now,local_minute,wall.epoch && wall.weekend,
+                            life_clock()==MEDVE_ZOO_CLOCK_NIGHT);
     medve_zoo_companion_result_t r;
     if (!medve_zoo_companion_take(&r)) return;
     companion_warning=r.checkpoint_warning;

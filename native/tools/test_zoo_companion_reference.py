@@ -30,7 +30,7 @@ EVENTS={
     58:("toque",10,1,0), 66:("carinho",1,0,0), 102:("comida",9,None,None),
 }
 
-def run_test(driver):
+def run_test(driver, clock_known):
     driver.medve_companion_init.argtypes=[C.POINTER(Session),C.POINTER(NativeCerebro),C.c_int64]
     driver.medve_companion_init.restype=C.c_bool
     driver.medve_companion_event.argtypes=[C.POINTER(Session),C.c_int,C.c_int64]
@@ -57,17 +57,19 @@ def run_test(driver):
                 mask[i]=0
     def encode(senses):
         original_encode(senses)
-        for i in (*range(10),*range(28,61),*range(100,107)):
+        for i in (*(range(10) if not clock_known else ()),*range(28,61),*range(100,107)):
             py.cod.ativ[i]=py.cod.rajada[i]=0
     def execute(action,senses,now):
         answer=original_execute(action,senses,now)
-        py.min_acao[action]=65535
+        if not clock_known:
+            py.min_acao[action]=65535
         return answer
     py.acoes.disponiveis=available
     py.cod.codificar=encode
-    py.relogio.corrente=lambda *_:None
-    py.relogio.recompensa=lambda *_:None
-    py.silencio=lambda _:now_night
+    if not clock_known:
+        py.relogio.corrente=lambda *_:None
+        py.relogio.recompensa=lambda *_:None
+        py.silencio=lambda _:now_night
     py._executar=execute
     rng=Playback()
 
@@ -78,6 +80,8 @@ def run_test(driver):
     for i in range(1,151):
         now=i*1000
         now_night=61<=i<=100
+        minute=(1330 if now_night else 540)+i%20 if clock_known else 0
+        weekend=clock_known and i>111
         if i==60:
             # Explicit hunger/low-energy starting condition, not a forced action.
             for j,value in ((config.D_FOME,900),(config.D_ENERGIA,150)):
@@ -93,7 +97,7 @@ def run_test(driver):
                 food_until=last_touch+60000
             py.evento(event,last_touch)
             assert driver.medve_companion_event(C.byref(s),e,last_touch)
-        observations=dict(minuto=0, fim_semana=False, toques_60s=sum(now-t<60000 for t in touches),
+        observations=dict(minuto=minute, fim_semana=weekend, toques_60s=sum(now-t<60000 for t in touches),
             sem_toque=(now-last_touch)//1000, noite=now_night, bateria=0, carregando=False,
             orient=0,som_nivel=0,outra=0,outra_estado=0,novidade=0,tempo=None,graus=None,
             comida=int(now<food_until), toque_reg=region,toque_tipo=kind)
@@ -102,16 +106,18 @@ def run_test(driver):
              patch.object(global_random,"randint",rng.capture_noise):
             expected=py.segundo(observations,now)
         cue=Cue()
-        assert driver.medve_companion_step(C.byref(s),now,-1,False,now_night,C.byref(rng.native),C.byref(cue))
+        assert driver.medve_companion_step(C.byref(s),now,minute if clock_known else -1,weekend,now_night,C.byref(rng.native),C.byref(cue))
         rng.finish()
         assert cue.action==expected,(i,actions.CATALOGO[expected][0],cue.action)
         if cue.started:
             compared_actions.add(actions.CATALOGO[expected][0])
         compare(py,ctl,net_buf,learn_buf,enc,weights,i,"live adapter")
     assert {"dormir","acordar"}<=compared_actions
-    print(f"Zoo 'Сам' replay: 150 seconds; actions, inputs, needs, rewards and weights match; "
+    print(f"Zoo 'Сам' replay (clock={clock_known}): 150 seconds; actions, inputs, needs, rewards and weights match; "
           f"{len(compared_actions)} distinct started actions")
 
 if __name__=="__main__":
     with tempfile.TemporaryDirectory(prefix="medve-zoo-reference-") as work:
-        run_test(library(Path(work),game=True))
+        driver=library(Path(work),game=True)
+        for clock_known in (False,True):
+            run_test(driver,clock_known)

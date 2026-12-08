@@ -21,7 +21,8 @@ typedef struct {
     unsigned kind;
     uint32_t generation;
     int64_t time;
-    bool night;
+    int16_t local_minute;
+    bool weekend, night;
     medve_reward_event_t event;
 } command_t;
 typedef struct { uint32_t generation; medve_zoo_companion_result_t result; } publication_t;
@@ -132,7 +133,7 @@ static void worker(void *arg)
             /* Don't act out a backlog left after flash or a stalled display. */
             if (ms()-cmd.time>1800 || cmd.time<state.last_touch || cmd.time<state.last_event) continue;
             medve_companion_cue_t cue;
-            if (!medve_companion_step(&state,cmd.time,-1,false,cmd.night,&rng,&cue)) {
+            if (!medve_companion_step(&state,cmd.time,cmd.local_minute,cmd.weekend,cmd.night,&rng,&cue)) {
                 publish(&cmd,false,true,(medve_companion_cue_t){0});
                 release_owner();
                 owned_generation=0;
@@ -165,14 +166,15 @@ static bool ensure_task(void)
     input=NULL; output=NULL;
     return false;
 }
-static bool send(unsigned kind,int64_t time,bool night,medve_reward_event_t event)
+static bool send(unsigned kind,int64_t time,int minute,bool weekend,bool night,medve_reward_event_t event)
 {
-    const command_t cmd={.kind=kind,.generation=generation,.time=time,.night=night,.event=event};
+    const command_t cmd={.kind=kind,.generation=generation,.time=time,.local_minute=(int16_t)minute,
+        .weekend=weekend,.night=night,.event=event};
     return input && xQueueSend(input,&cmd,0)==pdTRUE;
 }
 void medve_zoo_companion_idle(void)
 {
-    if (stop_pending && send(STOP,ms(),false,0)) stop_pending=false;
+    if (stop_pending && send(STOP,ms(),-1,false,false,0)) stop_pending=false;
 }
 bool medve_zoo_companion_start(void)
 {
@@ -180,7 +182,7 @@ bool medve_zoo_companion_start(void)
     if (selected || stop_pending || !medve_zoo_companion_available() || !ensure_task()) return false;
     if (++generation==0) ++generation;
     submitted=ms()/1000;
-    selected=send(START,ms(),false,0);
+    selected=send(START,ms(),-1,false,false,0);
     return selected;
 }
 void medve_zoo_companion_stop(void)
@@ -193,11 +195,12 @@ void medve_zoo_companion_stop(void)
 }
 bool medve_zoo_companion_active(void) { return selected; }
 bool medve_zoo_companion_event(medve_reward_event_t event,int64_t now)
-{ return selected && send(EVENT,now,false,event); }
-void medve_zoo_companion_tick(int64_t now,bool night)
+{ return selected && send(EVENT,now,-1,false,false,event); }
+void medve_zoo_companion_tick(int64_t now,int minute,bool weekend,bool night)
 {
     medve_zoo_companion_idle();
-    if (selected && now/1000>submitted && send(STEP,now/1000*1000,night,0))
+    if (minute < 0 || minute >= 1440) { minute=-1; weekend=false; }
+    if (selected && now/1000>submitted && send(STEP,now/1000*1000,minute,weekend,night,0))
         submitted=now/1000;
 }
 bool medve_zoo_companion_take(medve_zoo_companion_result_t *out)
@@ -217,6 +220,6 @@ void medve_zoo_companion_stop(void) {}
 void medve_zoo_companion_idle(void) {}
 bool medve_zoo_companion_active(void) { return false; }
 bool medve_zoo_companion_event(medve_reward_event_t event,int64_t now) { (void)event;(void)now;return false; }
-void medve_zoo_companion_tick(int64_t now,bool night) { (void)now;(void)night; }
+void medve_zoo_companion_tick(int64_t now,int minute,bool weekend,bool night) { (void)now;(void)minute;(void)weekend;(void)night; }
 bool medve_zoo_companion_take(medve_zoo_companion_result_t *out) { (void)out;return false; }
 #endif

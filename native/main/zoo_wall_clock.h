@@ -4,6 +4,7 @@
 typedef struct {
     uint64_t epoch;
     unsigned hour, minute;
+    bool weekend;
     medve_zoo_life_clock_t phase;
 } medve_zoo_wall_clock_t;
 

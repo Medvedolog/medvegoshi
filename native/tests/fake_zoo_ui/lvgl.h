@@ -45,3 +45,13 @@ uint32_t lv_color_hex(uint32_t);
 
 void lv_obj_add_state(lv_obj_t *,int);
 void lv_obj_remove_state(lv_obj_t *,int);
+enum { LV_LABEL_LONG_WRAP=1, LV_ALIGN_TOP_MID, LV_ALIGN_BOTTOM_LEFT,
+       LV_ALIGN_BOTTOM_RIGHT, LV_ALIGN_BOTTOM_MID, LV_ALIGN_CENTER,
+       LV_DIR_VER, LV_SCROLLBAR_MODE_ACTIVE, LV_FLEX_FLOW_COLUMN };
+void lv_label_set_long_mode(lv_obj_t *,int);
+void lv_obj_set_style_radius(lv_obj_t *,int,int);
+void lv_obj_align(lv_obj_t *,int,int,int);
+void lv_obj_set_style_pad_row(lv_obj_t *,int,int);
+void lv_obj_set_scroll_dir(lv_obj_t *,int);
+void lv_obj_set_scrollbar_mode(lv_obj_t *,int);
+void lv_obj_set_flex_flow(lv_obj_t *,int);

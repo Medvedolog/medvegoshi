@@ -5,11 +5,28 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../main/zoo_game_screen.c"
+#include "../main/zoo_ui.c"
 
 const lv_font_t medve_ru_font={0};
-static lv_obj_t objects[36], *visible;
+static lv_obj_t objects[147], *visible;
 static size_t objects_used, write_count, invalidations, allocations;
 static int64_t mock_us;
+static unsigned time_applied, pip_routes, ryska_routes;
+static medve_zoo_calendar_t applied;
+void medve_ui_home(void) { visible=NULL; }
+void medve_pip_screen_open_with_back(lv_obj_t *back) { assert(back==zoo_list_page);++pip_routes; }
+void medve_ryska_screen_open_with_back(lv_obj_t *back) { assert(back==zoo_list_page);++ryska_routes; }
+bool medve_zoo_wall_clock_set(const medve_zoo_calendar_t *d){++time_applied;applied=*d;return true;}
+bool medve_zoo_wall_clock_get(medve_zoo_calendar_t *d)
+{
+    *d=(medve_zoo_calendar_t){.year=2028,.month=2,.day=29,.hour=23,.minute=59,.utc_offset_min=180};
+    return true;
+}
+unsigned medve_zoo_calendar_month_days(int year,int month)
+{
+    assert(month==2);
+    return year==2028?29:28;
+}
 static bool fail_save;
 static medve_zoo_wall_clock_t mock_wall;
 medve_zoo_wall_clock_t medve_zoo_wall_clock_read(void){return mock_wall;}
@@ -42,11 +59,18 @@ void lv_obj_remove_flag(lv_obj_t *o,int flag)
 void lv_obj_add_flag(lv_obj_t *o,int flag)
 { if (flag==LV_OBJ_FLAG_HIDDEN) o->hidden=true; }
 STUB1(lv_obj_center,lv_obj_t *)
+STUB2(lv_label_set_long_mode,lv_obj_t *,int)
+STUB3(lv_obj_set_style_radius,lv_obj_t *,int,int)
+STUB3(lv_obj_set_style_pad_row,lv_obj_t *,int,int)
+STUB2(lv_obj_set_scroll_dir,lv_obj_t *,int)
+STUB2(lv_obj_set_scrollbar_mode,lv_obj_t *,int)
+STUB2(lv_obj_set_flex_flow,lv_obj_t *,int)
+void lv_obj_align(lv_obj_t *o,int mode,int x,int y){(void)mode;lv_obj_set_pos(o,x,y);}
 void lv_obj_add_state(lv_obj_t *o,int state){assert(state==LV_STATE_DISABLED);o->disabled=true;}
 void lv_obj_remove_state(lv_obj_t *o,int state){assert(state==LV_STATE_DISABLED);o->disabled=false;}
 void lv_obj_set_pos(lv_obj_t *o,int x,int y){o->x=x;o->y=y;}
 void lv_obj_add_event_cb(lv_obj_t *o,lv_event_cb_t cb,int kind,void *arg)
-{ assert(o&&cb&&kind==LV_EVENT_CLICKED&&arg); }
+{ (void)arg; assert(o&&cb&&kind==LV_EVENT_CLICKED); }
 void lv_obj_get_coords(const lv_obj_t *o,lv_area_t *a)
 { *a=(lv_area_t){.x1=o->x,.y1=o->y}; }
 void lv_obj_invalidate(lv_obj_t *o){assert(o->canvas);++invalidations;}
@@ -105,7 +129,13 @@ bool medve_zoo_companion_event(medve_reward_event_t e,int64_t t)
     ++brain_events;
     return true;
 }
-void medve_zoo_companion_tick(int64_t t,bool night){(void)t;(void)night;}
+static int brain_minute=-2;
+static bool brain_weekend, brain_night;
+void medve_zoo_companion_tick(int64_t t,int minute,bool weekend,bool night)
+{
+    (void)t;
+    brain_minute=minute;brain_weekend=weekend;brain_night=night;
+}
 bool medve_zoo_companion_take(medve_zoo_companion_result_t *out)
 {
     if (!has_result) return false;
@@ -243,6 +273,14 @@ int main(void)
     assert(!controls[ACT_MODE]->hidden && !strcmp(mode_label->text,"Сам"));
     tap(ACT_MODE);
     assert(companion_running && brain_starts==1 && !strcmp(mode_label->text,"Стоп"));
+    assert(brain_minute==-1 && !brain_weekend);
+    mock_wall=(medve_zoo_wall_clock_t){.epoch=UINT64_C(1796716800),.hour=6,.minute=15,
+        .phase=MEDVE_ZOO_CLOCK_DAY,.weekend=true};
+    mock_us+=1000000;tick(NULL);
+    assert(brain_minute==375 && brain_weekend && !brain_night);
+    mock_wall=(medve_zoo_wall_clock_t){0};
+    mock_us+=1000000;tick(NULL);
+    assert(brain_minute==-1 && !brain_weekend && !brain_night);
     reaction_until=0;
     brain_result=(medve_zoo_companion_result_t){.timestamp=uptime_ms(),.ok=true,
         .cue={.started=true,.action=54,.motion=MEDVE_COMP_LOOK,.speech="Погладь|меня!"}};
@@ -260,6 +298,29 @@ int main(void)
     assert(medve_zoo_game_open(p,&home)&&controls[ACT_MODE]->hidden);
     tap(ACT_MODE);assert(brain_starts==1&&!companion_running);
     free(pixels);
-    puts("Zoo UI host: 12 hatch/care/save routes, all five life stages, cold resume and failed rebirth; 2 dedicated routes unchanged");
+    assert(medve_zoo_ui_create(true,true));
+    medve_zoo_ui_open();
+    assert(visible==zoo_list_page);
+    open_clock(NULL);
+    assert(visible==clock_page && !time_applied);
+    assert(!strcmp(clock_fields[2]->text,"29") && !strcmp(clock_fields[5]->text,"UTC+03:00"));
+    lv_event_t eclock={.user_data=&clock_adjustments[0][1]};
+    adjust_clock(&eclock);
+    assert(clock_draft.year==2029 && clock_draft.day==28 && !time_applied);
+    back_to_list(NULL);
+    assert(!time_applied && visible==zoo_list_page);
+    open_clock(NULL);
+    assert(clock_draft.year==2028 && clock_draft.day==29);
+    eclock.user_data=&clock_adjustments[4][1];adjust_clock(&eclock);
+    eclock.user_data=&clock_adjustments[5][0];adjust_clock(&eclock);
+    assert(clock_draft.minute==0 && !strcmp(clock_fields[5]->text,"UTC+02:45"));
+    apply_clock(NULL);
+    assert(visible==zoo_list_page && time_applied==1 && applied.utc_offset_min==165);
+    lv_event_t choice={.user_data=(void *)medve_zoo_at(index_of("pip"))};
+    choose_animal(&choice);
+    choice.user_data=(void *)medve_zoo_at(index_of("ryska"));
+    choose_animal(&choice);
+    assert(pip_routes==1 && ryska_routes==1);
+    puts("Zoo UI host: 12 hatch/care/save routes, all five life stages, cold resume, date setup and failed rebirth; 2 dedicated routes unchanged");
     return 0;
 }
