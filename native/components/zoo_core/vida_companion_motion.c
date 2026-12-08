@@ -115,3 +115,30 @@ bool medve_vida_spin_sparkles(uint16_t *pixels,size_t w,size_t h,int cx,int top,
     }
     return true;
 }
+
+static void fx_note(uint16_t *pixels,size_t w,size_t h,int64_t x,int64_t y,uint16_t rgb)
+{
+    /* desenho.py rounds (3, 2.5) to (3, 3) on the Python framebuffer.
+     * These are the seven exact filled scanlines for that radius. */
+    static const int span[]={1,2,3,3,3,2,1};
+    for (int j=0;j<7;++j)
+        fx_rect(pixels,w,h,x-2-span[j],y+1+j,2*span[j]+1,1,rgb);
+    fx_rect(pixels,w,h,x,y-6,2,10,rgb);
+    fx_rect(pixels,w,h,x,y-6,5,2,rgb);
+}
+
+bool medve_vida_dance_notes(uint16_t *pixels,size_t w,size_t h,int cx,int top,
+                           double half,int64_t elapsed)
+{
+    if (!fx_surface(pixels,w,h) || !(half>=0 && half<=INT_MAX) || elapsed<0 ||
+        elapsed>=medve_vida_cue_duration(MEDVE_VIDA_CUE_DANCE)) return false;
+    /* desenho.py _fx_depois('notas'): two cream notes, one-pixel ink shadows. */
+    for (int i=0;i<2;++i) {
+        const double q=fmod((double)elapsed/1400+i*0.5,1);
+        const int64_t x=(int64_t)cx+(int64_t)floor((i?1:-1)*(half+6+q*6)+0.5);
+        const int64_t y=(int64_t)top+(int64_t)floor(12-q*26+0.5);
+        fx_note(pixels,w,h,x+1,y+1,UINT16_C(0x28e5));
+        fx_note(pixels,w,h,x,y,UINT16_C(0xffbd));
+    }
+    return true;
+}

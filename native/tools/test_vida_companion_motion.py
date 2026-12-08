@@ -43,11 +43,11 @@ with tempfile.TemporaryDirectory() as d:
     # Palette and drawing code come from source, not a second hand-written formula.
     source=ast.parse((ROOT/"desenho.py").read_text())
     scope={"math":math}
-    targets={"VERMELHO","AMARELO","STAT","BRANCO"}
+    targets={"VERMELHO","AMARELO","STAT","BRANCO","CREME","INK"}
     items=[n for n in source.body if
            (isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id in targets
                                             for t in n.targets)) or
-           (isinstance(n,ast.FunctionDef) and n.name in ("ri","_fx_depois","_estrela4"))]
+           (isinstance(n,ast.FunctionDef) and n.name in ("ri","_fx_depois","_estrela4","_nota"))]
     exec(compile(ast.Module(body=items,type_ignores=[]),"desenho.py","exec"),scope)
     fx=lib.medve_vida_party_confetti
     fx.argtypes=[C.POINTER(C.c_uint16),C.c_size_t,C.c_size_t,C.c_int,C.c_int,C.c_int64]
@@ -100,3 +100,35 @@ with tempfile.TemporaryDirectory() as d:
                 assert buf[1:-1]==want,(cx,top,half,clock,ms)
                 cases+=1
     print(f"Spin sparkles: {cases} original frames, phase and clipping cases")
+
+    notes=lib.medve_vida_dance_notes
+    notes.argtypes=[C.POINTER(C.c_uint16),C.c_size_t,C.c_size_t,C.c_int,C.c_int,
+                    C.c_double,C.c_int64]
+    notes.restype=C.c_bool
+    duration,dance=vida.MOVES["dancar"]
+    checked=0
+    def ell(x,y,rx,ry,c):
+        assert (rx,ry)==(3,2.5)
+        x,y=scope["ri"](x),scope["ri"](y)
+        # Filled 3x3 radius mask of MicroPython v1.28 framebuf_ellipse.
+        # Fixture is expressed as pixel rows, independently of the C blit.
+        rows=("..###..",".#####.","#######","#######","#######",".#####.","..###..")
+        for j,row in enumerate(rows):
+            for k,ch in enumerate(row):
+                if ch=="#":
+                    rect(x+k-3,y+j-3,1,1,c)
+    scope["ell"]=ell
+    for cx,top,half,step in ((43,19,17.4,1),(3,3,7.5,17),(79,64,7.5,17),(36,-8,2.1,19)):
+        for ms in sorted(set(range(0,duration+2,step)) | {duration-1,duration,duration+1}):
+            want=[0]*(w*h)
+            active=ms<=duration and "notas" in dance(ms/duration,ms).get("fx",())
+            if active:
+                scope["_fx_depois"]("notas",dict(cx=cx,top=top,head=0,half=half),ms,ms,0)
+            buf=(C.c_uint16*(w*h+2))()
+            buf[0]=0x1234; buf[-1]=0x5678
+            ptr=C.cast(C.byref(buf,2),C.POINTER(C.c_uint16))
+            assert notes(ptr,w,h,cx,top,half,ms)==active,(cx,top,half,ms)
+            assert buf[0]==0x1234 and buf[-1]==0x5678
+            assert buf[1:-1]==want,(cx,top,half,ms)
+            checked+=1
+    print(f"Dance notes: {checked} original frames, pixel shapes and clipping cases")

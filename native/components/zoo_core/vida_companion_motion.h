@@ -23,3 +23,6 @@ enum { MEDVE_VIDA_SPARKLE_START_MS=1261, MEDVE_VIDA_CONFETTI_END_MS=2470 };
 bool medve_vida_party_confetti(uint16_t *pixels,size_t w,size_t h,int cx,int top,int64_t elapsed);
 bool medve_vida_spin_sparkles(uint16_t *pixels,size_t w,size_t h,int cx,int top,
                              double half,int64_t clock_ms,int64_t elapsed);
+/* Two source music notes with the original 7-row rounded note heads. */
+bool medve_vida_dance_notes(uint16_t *pixels,size_t w,size_t h,int cx,int top,
+                           double half,int64_t elapsed);
