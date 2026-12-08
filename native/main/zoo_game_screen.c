@@ -6,6 +6,7 @@
 #include "vida_walk_sleep.h"
 #include "zoo_art.h"
 #include "zoo_care.h"
+#include "zoo_explore.h"
 #include "zoo_nvs.h"
 #include "zoo_wall_clock.h"
 #include "zoo_companion_service.h"
@@ -17,12 +18,13 @@
 extern const lv_font_t medve_ru_font;
 enum { W = 240, H = 116, FEET = 104, DEFAULT_X = 120 };
 typedef enum { ACT_FEED, ACT_AFFECTION, ACT_BATH, ACT_MEDICINE,
-               ACT_WALK, ACT_BED, ACT_TOUCH, ACT_BACK, ACT_CLOCK, ACT_MODE, ACT_COUNT } action_t;
+               ACT_WALK, ACT_BED, ACT_TOUCH, ACT_BACK, ACT_CLOCK, ACT_MODE, ACT_EXPLORE, ACT_COUNT } action_t;
 
 typedef struct {
     medve_zoo_care_t care;
     medve_vida_state_t vida;
     medve_zoo_life_t life;
+    medve_explore_t roam;
     double saved_age;
     uint32_t rng;
     int64_t next_minute, last_saved, action_due, retry_after, last_tick, closed_at;
@@ -61,13 +63,16 @@ static int64_t companion_idle_after;
 static char companion_speech[96];
 static int stage_shown;
 static bool mode_shown;
-static lv_obj_t *walk_label;
+static lv_obj_t *walk_label, *roam_label;
+static bool roaming;
+static medve_explore_input_t roam_touch;
+static void leave_roam(int64_t now);
 static int old_x, old_y, old_pose, old_scene, old_stage;
 static bool old_cracked;
 static bool old_flip;
 static action_t action_args[ACT_COUNT] = {
     ACT_FEED, ACT_AFFECTION, ACT_BATH, ACT_MEDICINE,
-    ACT_WALK, ACT_BED, ACT_TOUCH, ACT_BACK, ACT_CLOCK, ACT_MODE,
+    ACT_WALK, ACT_BED, ACT_TOUCH, ACT_BACK, ACT_CLOCK, ACT_MODE, ACT_EXPLORE,
 };
 
 static uint32_t draw(void *ctx)
@@ -276,6 +281,94 @@ static void companion_update(int64_t now)
         say(companion_plain_speech(r.cue.speech),pose,now+1800);
 }
 
+static unsigned roam_gap(void *ctx)
+{
+    return 50+draw(ctx)%61;
+}
+static void leave_roam(int64_t now)
+{
+    roaming=false;
+    roam_touch=(medve_explore_input_t){0};
+    active->roam.automatic=0;
+    active->roam.last_tap=active->roam.jump_at=-1;
+    active->roam.taps[0]=active->roam.taps[1]=0;
+    active->next_minute=now+60000;
+    old_pose=stage_shown=-1;
+    stats_shown[0]='\0';
+    for (unsigned i=ACT_FEED;i<=ACT_BED;++i)
+        lv_obj_remove_flag(controls[i],LV_OBJ_FLAG_HIDDEN);
+    if (mode_shown) lv_obj_remove_flag(controls[ACT_MODE],LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(controls[ACT_MODE],LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_text(roam_label,"Гуляшки");
+}
+static void update_clock_label(void)
+{
+    char clock_text[16];
+    const char *clock=zoo_clock==MEDVE_ZOO_CLOCK_UNKNOWN ? "Время" :
+        zoo_clock==MEDVE_ZOO_CLOCK_DAY ? "День" : "Ночь";
+    if (wall.epoch) {
+        snprintf(clock_text,sizeof clock_text,"%02u:%02u",wall.hour,wall.minute);
+        clock=clock_text;
+    }
+    if (strcmp(lv_label_get_text(clock_label),clock)) lv_label_set_text(clock_label,clock);
+}
+static void paint_roam(int64_t now,medve_zoo_life_stage_t stage)
+{
+    roam_touch.awake=!sleeping();
+    unsigned events;
+    if (!medve_explore_step(&active->roam,now,&roam_touch,roam_gap,active,&events)) return;
+    medve_explore_t *r=&active->roam;
+    const medve_scene_phase_t phase=life_clock()==MEDVE_ZOO_CLOCK_NIGHT?
+        MEDVE_SCENE_NIGHT:life_clock()==MEDVE_ZOO_CLOCK_DAY?MEDVE_SCENE_DAY:medve_scene_current();
+    if (!medve_scene_explore(pixels,W,H,phase,(uint32_t)now,(uint32_t)r->offset)) return;
+    for (unsigned i=0;i<r->count;++i) {
+        const int x=r->world[i]-r->offset,y=78+(int)((now/120+i)%4);
+        if (x<-4 || x>W+4) continue;
+        for (int dy=-4;dy<=4;++dy) for (int dx=-4;dx<=4;++dx)
+            if (x+dx>=0 && x+dx<W && dx*dx+dy*dy<=16)
+                pixels[(y+dy)*W+x+dx]=dx*dx+dy*dy>9?0xdc40:0xfe65;
+    }
+    const int feet=FEET+medve_explore_feet_delta(r,now,roam_touch.awake);
+    const medve_zoo_art_pose_t pose=roam_touch.awake?MEDVE_ZOO_ART_HAPPY:MEDVE_ZOO_ART_ASLEEP;
+    if (!medve_zoo_art_blit_stage(pixels,W,H,actor->id,stage,pose,false,110,feet,r->direction<0)) return;
+    for (int j=0;j<7;++j) for (int y=57-j;y<=57+j;++y) {
+        pixels[y*W+7+j]=r->automatic<0?0xfd40:0xffff;
+        pixels[y*W+W-8-j]=r->automatic>0?0xfd40:0xffff;
+    }
+    lv_obj_invalidate(canvas);
+    update_clock_label();
+    char text[96];
+    snprintf(text,sizeof text,"Поле %ld   Монеты %ld",(long)r->offset/(W*4)+1,(long)r->coins);
+    if (strcmp(lv_label_get_text(message),text)) lv_label_set_text(message,text);
+    const char *help=r->automatic ? "Три касания: остановиться" :
+        "Держи край: идти\nКасание: прыжок\nТри касания: автоход";
+    if (strcmp(lv_label_get_text(stats),help)) lv_label_set_text(stats,help);
+}
+static void roam_contact(lv_event_t *event)
+{
+    if (!roaming || !active || lv_screen_active()!=page) return;
+    const lv_event_code_t code=lv_event_get_code(event);
+    const int64_t now=uptime_ms();
+    if (code==LV_EVENT_PRESS_LOST) { roam_touch.held=false;return; }
+    lv_indev_t *indev=lv_indev_active();
+    if (!indev) { roam_touch.held=false;return; }
+    lv_area_t region;
+    lv_point_t point;
+    lv_obj_get_coords(canvas,&region);
+    lv_indev_get_point(indev,&point);
+    const int x=point.x-region.x1;
+    if (code==LV_EVENT_RELEASED) {
+        if (roam_touch.held && now-roam_touch.pressed_at<200 &&
+            x>=0 && x<W && !sleeping()) (void)medve_explore_tap(&active->roam,now,x);
+        roam_touch.held=false;
+    } else if (x>=0 && x<W) {
+        if (code==LV_EVENT_PRESSED) {
+            roam_touch.held=true;
+            roam_touch.pressed_at=now;
+        }
+        roam_touch.x=x;
+    }
+}
 static void update_labels(const medve_vida_frame_t *frame, int64_t now)
 {
     char buf[120];
@@ -292,6 +385,8 @@ static void update_labels(const medve_vida_frame_t *frame, int64_t now)
             if (care) lv_obj_remove_state(controls[i],LV_STATE_DISABLED);
             else lv_obj_add_state(controls[i],LV_STATE_DISABLED);
         }
+        if (care) lv_obj_remove_state(controls[ACT_EXPLORE],LV_STATE_DISABLED);
+        else lv_obj_add_state(controls[ACT_EXPLORE],LV_STATE_DISABLED);
         stage_shown=stage;
     }
     if (strcmp(stats_shown,buf)!=0) {
@@ -309,24 +404,19 @@ static void update_labels(const medve_vida_frame_t *frame, int64_t now)
         (now<reaction_until && feedback ? feedback : normal);
     const char *shown=lv_label_get_text(message);
     if (strcmp(shown,line)!=0) lv_label_set_text(message,line);
-    char clock_text[16];
-    const char *clock=zoo_clock==MEDVE_ZOO_CLOCK_UNKNOWN ? "Время" :
-        zoo_clock==MEDVE_ZOO_CLOCK_DAY ? "День" : "Ночь";
-    if (wall.epoch) {
-        snprintf(clock_text,sizeof clock_text,"%02u:%02u",wall.hour,wall.minute);
-        clock=clock_text;
-    }
-    if (strcmp(lv_label_get_text(clock_label),clock)) lv_label_set_text(clock_label,clock);
+    update_clock_label();
     const bool show_mode=companion_allowed();
     if (show_mode!=mode_shown) {
         mode_shown=show_mode;
         if (show_mode) lv_obj_remove_flag(controls[ACT_MODE],LV_OBJ_FLAG_HIDDEN);
         else lv_obj_add_flag(controls[ACT_MODE],LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_size(controls[ACT_WALK],show_mode?74:112,29);
-        lv_obj_set_size(controls[ACT_BED],show_mode?74:112,29);
-        lv_obj_set_width(walk_label,show_mode?70:108);
-        lv_obj_set_width(bed_label,show_mode?70:108);
-        lv_obj_set_pos(controls[ACT_BED],show_mode?161:123,283);
+        lv_obj_set_size(controls[ACT_WALK],show_mode?44:62,29);
+        lv_obj_set_size(controls[ACT_BED],show_mode?53:66,29);
+        lv_obj_set_width(walk_label,show_mode?40:58);
+        lv_obj_set_width(bed_label,show_mode?49:62);
+        lv_obj_set_pos(controls[ACT_EXPLORE],show_mode?52:71,283);
+        lv_obj_set_pos(controls[ACT_MODE],137,283);
+        lv_obj_set_pos(controls[ACT_BED],show_mode?182:169,283);
         lv_obj_center(walk_label); lv_obj_center(bed_label);
     }
     if (show_mode) {
@@ -359,7 +449,8 @@ static void tick(lv_timer_t *timer)
     else if (event!=MEDVE_ZOO_LIFE_EVENT_NONE) stage_changed(stage,now);
     if (now-active->last_saved>=300000 && active->life.age_minutes!=active->saved_age)
         active->dirty=true;
-    if (care_stage(stage) && now>=active->next_minute) {
+    if (roaming && !care_stage(stage)) leave_roam(now);
+    if (!roaming && care_stage(stage) && now>=active->next_minute) {
         /* Normal minute ticks, bounded after an active UI stall. */
         const unsigned cap=2;
         for (unsigned i=0; i<cap && now>=active->next_minute; ++i) {
@@ -373,6 +464,10 @@ static void tick(lv_timer_t *timer)
         if (now>=active->next_minute) active->next_minute=now+60000;
     }
     checkpoint(now,false);
+    if (roaming) {
+        paint_roam(now,stage);
+        return;
+    }
     companion_update(now);
     medve_vida_frame_t frame;
     medve_vida_random_t rng=vida_rng();
@@ -388,6 +483,11 @@ static void clicked(lv_event_t *event)
     if (!active || lv_screen_active()!=page) return;
     const action_t *arg=lv_event_get_user_data(event);
     if (!arg) return;
+    if (*arg==ACT_BACK && roaming) {
+        leave_roam(uptime_ms());
+        tick(NULL);
+        return;
+    }
     if (*arg==ACT_BACK) {
         tick(NULL);
         companion_stop();
@@ -400,6 +500,22 @@ static void clicked(lv_event_t *event)
     }
     tick(NULL); /* Settle time under the pre-click clock and lifecycle. */
     const int64_t now=uptime_ms();
+    if (*arg==ACT_EXPLORE) {
+        if (roaming) leave_roam(now);
+        else if (care_stage(medve_zoo_life_stage(&active->life))) {
+            companion_stop();
+            roaming=true;
+            roam_touch=(medve_explore_input_t){0};
+            active->roam.last=active->roam.last_step=now;
+            for (unsigned i=ACT_FEED;i<=ACT_BED;++i)
+                lv_obj_add_flag(controls[i],LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(controls[ACT_MODE],LV_OBJ_FLAG_HIDDEN);
+            lv_label_set_text(roam_label,"К зверю");
+        }
+        tick(NULL);
+        return;
+    }
+    if (roaming) return;
     if (*arg==ACT_MODE) {
         if (medve_zoo_companion_active()) {
             companion_stop();
@@ -542,15 +658,20 @@ static bool create(void)
     lv_canvas_set_buffer(canvas,pixels,W,H,LV_COLOR_FORMAT_RGB565);
     lv_obj_add_flag(canvas,LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(canvas,clicked,LV_EVENT_CLICKED,&action_args[ACT_TOUCH]);
+    lv_obj_add_event_cb(canvas,roam_contact,LV_EVENT_PRESSED,NULL);
+    lv_obj_add_event_cb(canvas,roam_contact,LV_EVENT_PRESSING,NULL);
+    lv_obj_add_event_cb(canvas,roam_contact,LV_EVENT_RELEASED,NULL);
+    lv_obj_add_event_cb(canvas,roam_contact,LV_EVENT_PRESS_LOST,NULL);
     message=label(page,"",3,152,234);
     stats=label(page,"",3,178,234);
     (void)button("Кормить",5,217,112,29,ACT_FEED);
     (void)button("Ласка",123,217,112,29,ACT_AFFECTION);
     (void)button("Купать",5,250,112,29,ACT_BATH);
     (void)button("Лечить",123,250,112,29,ACT_MEDICINE);
-    walk_label=button("Гулять",5,283,112,29,ACT_WALK);
-    mode_label=button("Сам",83,283,74,29,ACT_MODE);
-    bed_label=button("Спать",123,283,112,29,ACT_BED);
+    walk_label=button("Шаг",5,283,62,29,ACT_WALK);
+    roam_label=button("Гуляшки",71,283,81,29,ACT_EXPLORE);
+    mode_label=button("Сам",137,283,41,29,ACT_MODE);
+    bed_label=button("Спать",169,283,66,29,ACT_BED);
     lv_obj_add_flag(controls[ACT_MODE],LV_OBJ_FLAG_HIDDEN);
     (void)lv_timer_create(tick,80,NULL);
     return true;
@@ -599,6 +720,7 @@ bool medve_zoo_game_open(const medve_zoo_pet_t *animal,lv_obj_t *back)
     uint64_t away=0;
     if (!active->initialized) {
         medve_zoo_care_init(&active->care);
+        medve_explore_init(&active->roam,now);
         active->rng=UINT32_C(0xA341316C)^(uint32_t)(i+1)^(uint32_t)now;
         if (!active->rng) active->rng=UINT32_C(0xA341316C);
         (void)medve_zoo_life_init(&active->life,adult_days(active));

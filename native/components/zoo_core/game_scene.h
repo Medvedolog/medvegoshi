@@ -28,3 +28,7 @@ bool medve_scene_render(uint16_t *dst, int width, int height,
  * is preserved, including the original palette and eye outlines. */
 bool medve_scene_compose(uint16_t *animal, const uint16_t *background,
                          int width, int height);
+
+/* Same color palette, with parallax trees and an unbroken grass trail. */
+bool medve_scene_explore(uint16_t *dst,int width,int height,
+                          medve_scene_phase_t phase,uint32_t t_ms,uint32_t offset);

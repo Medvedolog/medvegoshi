@@ -5,13 +5,15 @@
 typedef struct lv_obj_t { char text[256]; int x,y; bool canvas, disabled, hidden; struct lv_obj_t *parent; } lv_obj_t;
 typedef struct { unsigned unused; } lv_font_t;
 typedef struct { unsigned unused; } lv_timer_t;
-typedef struct { void *user_data; } lv_event_t;
+typedef int lv_event_code_t;
+typedef struct { void *user_data; lv_event_code_t code; } lv_event_t;
 typedef struct { int x,y; } lv_point_t;
 typedef struct { int x1,y1,x2,y2; } lv_area_t;
 typedef struct { lv_point_t point; } lv_indev_t;
 typedef void (*lv_event_cb_t)(lv_event_t *);
 typedef void (*lv_timer_cb_t)(lv_timer_t *);
 enum { LV_EVENT_CLICKED=1, LV_OBJ_FLAG_SCROLLABLE=2, LV_OBJ_FLAG_CLICKABLE=4,
+       LV_EVENT_PRESSED=20, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST,
        LV_OBJ_FLAG_HIDDEN=16, LV_STATE_DISABLED=8, LV_TEXT_ALIGN_CENTER=1, LV_COLOR_FORMAT_RGB565=1 };
 lv_obj_t *lv_obj_create(lv_obj_t *);
 lv_obj_t *lv_label_create(lv_obj_t *);
@@ -55,3 +57,4 @@ void lv_obj_set_style_pad_row(lv_obj_t *,int,int);
 void lv_obj_set_scroll_dir(lv_obj_t *,int);
 void lv_obj_set_scrollbar_mode(lv_obj_t *,int);
 void lv_obj_set_flex_flow(lv_obj_t *,int);
+lv_event_code_t lv_event_get_code(lv_event_t *);

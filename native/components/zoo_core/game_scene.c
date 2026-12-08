@@ -234,3 +234,33 @@ bool medve_scene_compose(uint16_t *animal,const uint16_t *background,
     for(size_t i=0;i<count;i++)if(animal[i]==0)animal[i]=background[i];
     return true;
 }
+
+static int wrap_offset(unsigned origin,uint32_t offset,unsigned period)
+{
+    return (int)((origin+period-offset%period)%period);
+}
+static void trail_tree(painter_t *p,int x,int foot,int size,uint16_t leaves)
+{
+    fill(p,sx(p,x-2),sy(p,foot-size),sx(p,x+2),sy(p,foot),0x6a83);
+    ell(p,sx(p,x),sy(p,foot-size),sx(p,size/2),sy(p,size),leaves);
+    ell(p,sx(p,x-4),sy(p,foot-size-4),sx(p,size/3),sy(p,size/2),leaves);
+}
+
+bool medve_scene_explore(uint16_t *dst,int width,int height,
+                         medve_scene_phase_t phase,uint32_t t_ms,uint32_t offset)
+{
+    if (!medve_scene_render(dst,width,height,phase,t_ms)) return false;
+    painter_t p={dst,width,height};
+    const landscape_t *s=&scenes[phase];
+    for (unsigned i=0;i<6;++i)
+        trail_tree(&p,wrap_offset(i*60,offset/2,300)-30,196,10,c565(s->far));
+    fill(&p,0,sy(&p,196),width,height,c565(s->grass));
+    for (int x=-(int)(offset%16);x<240;x+=16)
+        fill(&p,sx(&p,x),sy(&p,212),sx(&p,x+8),sy(&p,218),c565(s->grass_dark));
+    for (unsigned i=0;i<4;++i)
+        trail_tree(&p,wrap_offset(i*90,offset,320)-40,196,16,c565(s->near));
+    const int post=wrap_offset(200,offset,320)-40;
+    fill(&p,sx(&p,post),sy(&p,171),sx(&p,post+3),sy(&p,196),0x7b84);
+    fill(&p,sx(&p,post-9),sy(&p,165),sx(&p,post+12),sy(&p,175),0xc4e8);
+    return true;
+}

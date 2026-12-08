@@ -70,7 +70,7 @@ void lv_obj_add_state(lv_obj_t *o,int state){assert(state==LV_STATE_DISABLED);o-
 void lv_obj_remove_state(lv_obj_t *o,int state){assert(state==LV_STATE_DISABLED);o->disabled=false;}
 void lv_obj_set_pos(lv_obj_t *o,int x,int y){o->x=x;o->y=y;}
 void lv_obj_add_event_cb(lv_obj_t *o,lv_event_cb_t cb,int kind,void *arg)
-{ (void)arg; assert(o&&cb&&kind==LV_EVENT_CLICKED); }
+{ (void)arg; assert(o&&cb&&(kind==LV_EVENT_CLICKED || (kind>=LV_EVENT_PRESSED && kind<=LV_EVENT_PRESS_LOST))); }
 void lv_obj_get_coords(const lv_obj_t *o,lv_area_t *a)
 { *a=(lv_area_t){.x1=o->x,.y1=o->y}; }
 void lv_obj_invalidate(lv_obj_t *o){assert(o->canvas);++invalidations;}
@@ -86,6 +86,7 @@ lv_timer_t *lv_timer_create(lv_timer_cb_t cb,uint32_t period,void *ctx)
 lv_indev_t *lv_indev_active(void){return &input;}
 void lv_indev_get_point(const lv_indev_t *i,lv_point_t *point){*point=i->point;}
 void *lv_event_get_user_data(lv_event_t *e){return e->user_data;}
+lv_event_code_t lv_event_get_code(lv_event_t *e){return e->code;}
 uint32_t lv_color_hex(uint32_t v){return v;}
 int64_t esp_timer_get_time(void){return mock_us;}
 void *heap_caps_calloc(size_t n,size_t size,unsigned caps)
@@ -297,6 +298,28 @@ int main(void)
     assert(!companion_running);
     assert(medve_zoo_game_open(p,&home)&&controls[ACT_MODE]->hidden);
     tap(ACT_MODE);assert(brain_starts==1&&!companion_running);
+    assert(!controls[ACT_EXPLORE]->disabled);
+    if (sleeping()) tap(ACT_BED);
+    assert(!sleeping());
+    const double feed_before=active->care.satiety;
+    tap(ACT_EXPLORE);
+    assert(roaming && !strcmp(roam_label->text,"К зверю") && controls[ACT_FEED]->hidden);
+    tap(ACT_FEED);assert(active->care.satiety==feed_before);
+    lv_event_t finger={.code=LV_EVENT_PRESSED};
+    input.point=(lv_point_t){.x=200,.y=80};
+    roam_contact(&finger);
+    for (int i=0;i<20;++i) { mock_us+=80000;tick(NULL); }
+    assert(active->roam.offset>64 && active->roam.coins>=1);
+    finger.code=LV_EVENT_RELEASED;roam_contact(&finger);
+    const int32_t offset=active->roam.offset;
+    finger.code=LV_EVENT_PRESSED;roam_contact(&finger);
+    finger.code=LV_EVENT_RELEASED;roam_contact(&finger);
+    mock_us+=350000;tick(NULL);
+    assert(active->roam.jump_at==uptime_ms() && active->roam.offset==offset);
+    assert(strstr(message->text,"Монеты")!=NULL);
+    tap(ACT_BACK);
+    assert(!roaming && visible==page && !controls[ACT_FEED]->hidden);
+    tap(ACT_BACK);assert(visible==&home);
     free(pixels);
     assert(medve_zoo_ui_create(true,true));
     medve_zoo_ui_open();

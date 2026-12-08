@@ -41,6 +41,13 @@ int main(void)
     assert(other[1]==scene[1]);
     assert(!medve_scene_compose(other,other,W,H));
     assert(!medve_scene_compose(other,scene,W,0));
+    for (int p=0;p<MEDVE_SCENE_PHASE_COUNT;++p) {
+        assert(medve_scene_explore(scene,W,H,(medve_scene_phase_t)p,5000,0));
+        assert(medve_scene_explore(other,W,H,(medve_scene_phase_t)p,5000,123));
+        assert(memcmp(scene,other,sizeof scene)!=0 && nonzero()==W*H);
+    }
+    assert(medve_scene_explore(scene,W,H,MEDVE_SCENE_DAY,5000,UINT32_MAX));
+    assert(!medve_scene_explore(scene,W,0,MEDVE_SCENE_DAY,0,0));
     puts("Native scene: six original palettes, landscape and zero-alpha compose OK");
     return 0;
 }
