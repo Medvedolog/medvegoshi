@@ -130,7 +130,7 @@ jobs:
             native/components/zoo_core/zoo_save.c native/components/zoo_core/zoo_lifecycle.c \
             -lm -o build/pip-host/zoo-nvs-test
           build/pip-host/zoo-nvs-test
-          cc -std=c11 -O2 -Wall -Wextra -Werror \
+          cc -std=c11 -O2 -Wall -Wextra -Werror -DCONFIG_MEDVE_NATIVE_ZOO_SPEAKER_BENCH=1 \
             -I native/tests/fake_zoo_ui -I native/tests/fake_idf -I native/main -I native/components/zoo_core \
             -I native/components/snn_core -I native/tests/fake_zoo_companion \
             native/tests/test_zoo_game_ui.c native/main/arcade_screen.c \

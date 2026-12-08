@@ -17,6 +17,10 @@
 #include "zoo_carry.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
+#include "sdkconfig.h"
+#if CONFIG_MEDVE_NATIVE_ZOO_SPEAKER_BENCH
+#include "zoo_perf.h"
+#endif
 #include <stdio.h>
 #include <string.h>
 
@@ -135,6 +139,20 @@ static void update_zoo_drawer_scene(medve_zoo_life_stage_t stage)
     if(strcmp(lv_label_get_text(zoo_drawer.scene_name),text))
         lv_label_set_text(zoo_drawer.scene_name,text);
 }
+#if CONFIG_MEDVE_NATIVE_ZOO_SPEAKER_BENCH
+medve_zoo_perf_mode_t medve_zoo_game_perf_mode(void)
+{
+    if(!active || lv_screen_active()!=page || medve_game_drawer_busy(&zoo_drawer))
+        return MEDVE_ZOO_PERF_OFF;
+    return roaming?MEDVE_ZOO_PERF_EXPLORE:
+           medve_zoo_companion_active()?MEDVE_ZOO_PERF_COMPANION:MEDVE_ZOO_PERF_CARE;
+}
+#define BENCH_PAINT_START() const int64_t paint_start=esp_timer_get_time()
+#define BENCH_PAINT_END() medve_zoo_perf_painted(paint_start)
+#else
+#define BENCH_PAINT_START() ((void)0)
+#define BENCH_PAINT_END() ((void)0)
+#endif
 static void paint(const medve_vida_frame_t *frame, int64_t now)
 {
     medve_zoo_art_pose_t pose=MEDVE_ZOO_ART_IDLE;
@@ -215,6 +233,7 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
         old_sparkle_phase==sparkle_phase && old_notes_at==notes_at &&
         old_frost_at==frost_at && old_frost_phase==frost_phase && old_approach_breath==breath &&
         old_hole==hole && old_submerged==submerged && old_dirt_at==dirt_at) return;
+    BENCH_PAINT_START();
     if (!medve_scene_render(pixels,W,H,scene,0)) return;
     if(hole)(void)medve_vida_hide_hole(pixels,W,H,x,FEET);
     /* Clip the descending sprite against the existing ground; never allocate
@@ -248,6 +267,7 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
     old_x=x; old_y=y; old_pose=pose;old_sx=sx;old_sy=sy; old_flip=flip; old_scene=(int)scene;
     old_stage=stage; old_cracked=cracked;
     lv_obj_invalidate(canvas);
+    BENCH_PAINT_END();
 }
 static bool writable(void)
 {
@@ -486,6 +506,7 @@ static void paint_roam(int64_t now,medve_zoo_life_stage_t stage)
     if (events) (void)medve_audio_zoo_enqueue(events);
     medve_explore_t *r=&active->roam;
     const medve_scene_phase_t phase=zoo_scene(false);
+    BENCH_PAINT_START();
     if (!medve_scene_explore(pixels,W,H,phase,(uint32_t)now,(uint32_t)r->offset)) return;
     for (unsigned i=0;i<r->count;++i) {
         const int x=r->world[i]-r->offset,y=78+(int)((now/120+i)%4);
@@ -502,6 +523,7 @@ static void paint_roam(int64_t now,medve_zoo_life_stage_t stage)
         pixels[y*W+W-8-j]=r->automatic>0?0xfd40:0xffff;
     }
     lv_obj_invalidate(canvas);
+    BENCH_PAINT_END();
     update_clock_label();
     char text[96];
     snprintf(text,sizeof text,"Поле %ld   Монеты %ld",(long)r->offset/(W*4)+1,(long)r->coins);

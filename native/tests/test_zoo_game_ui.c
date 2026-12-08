@@ -9,6 +9,32 @@
 #include "arcade_screen.h"
 
 const lv_font_t medve_ru_font={0};
+static medve_zoo_perf_t mock_perf;
+void medve_zoo_perf_painted(int64_t begin)
+{
+    if(medve_perf_segment(&mock_perf,medve_zoo_game_perf_mode(),begin))
+        assert(medve_perf_record(&mock_perf.paint,begin,esp_timer_get_time()));
+}
+static void test_perf(void)
+{
+    medve_zoo_perf_t p={0};
+    assert(medve_perf_segment(&p,MEDVE_ZOO_PERF_CARE,1000));
+    assert(!medve_perf_record(&p.paint,900,899));
+    for(unsigned i=0;i<95;++i)assert(medve_perf_record(&p.paint,1000,1900));
+    for(unsigned i=0;i<4;++i)assert(medve_perf_record(&p.paint,1000,7400));
+    assert(medve_perf_record(&p.paint,1000,81001));
+    assert(p.paint.n==100 && p.paint.max_us==80001 && p.paint.total_us==191101);
+    assert(medve_perf_quantile_bound(&p.paint,50)==1000 &&
+           medve_perf_quantile_bound(&p.paint,95)==1000 &&
+           medve_perf_quantile_bound(&p.paint,96)==8000 &&
+           medve_perf_quantile_bound(&p.paint,100)==80001);
+    assert(medve_perf_segment(&p,MEDVE_ZOO_PERF_CARE,2000) && p.began==1000 && p.paint.n==100);
+    assert(medve_perf_segment(&p,MEDVE_ZOO_PERF_EXPLORE,2500) && p.began==2500 && p.paint.n==0);
+    assert(!medve_perf_segment(&p,MEDVE_ZOO_PERF_OFF,3000));
+    assert(medve_perf_segment(&p,MEDVE_ZOO_PERF_CARE,3500));
+    assert(medve_perf_segment(&p,MEDVE_ZOO_PERF_CARE,3400) && p.began==3400);
+    assert(!medve_perf_segment(&p,MEDVE_ZOO_PERF_CARE,-1));
+}
 static lv_obj_t objects[189], *visible;
 static size_t objects_used, write_count, invalidations, allocations;
 static int64_t mock_us;
@@ -250,6 +276,7 @@ static void tap(action_t action)
 }
 int main(void)
 {
+    test_perf();
     lv_obj_t home={0};
     unsigned adult=0, dedicated=0;
     for(size_t i=0;i<medve_zoo_count();++i){
@@ -258,6 +285,11 @@ int main(void)
         ++adult;mock_us+=5000000;
         assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_OK&&visible==page&&active==&residents[i]);
         assert(!strcmp(title->text,p->name_ru)&&active->care.satiety==80);
+        assert(mock_perf.mode==MEDVE_ZOO_PERF_CARE && medve_zoo_game_perf_mode()==MEDVE_ZOO_PERF_CARE);
+        const uint32_t first_paint=mock_perf.paint.n;
+        tick(NULL);
+        assert(mock_perf.paint.n==first_paint); /* identical canvas, no frame counted */
+
         assert(old_stage==MEDVE_ZOO_LIFE_EGG && controls[ACT_FEED]->disabled);
         tap(ACT_FEED);
         assert(active->care.satiety==80);

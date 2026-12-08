@@ -113,6 +113,61 @@ static void battery_poll(int64_t now_ms)
 static inline void battery_poll(int64_t now_ms){(void)now_ms;}
 #endif
 
+#if CONFIG_MEDVE_NATIVE_ZOO_SPEAKER_BENCH
+#include "zoo_perf.h"
+static medve_zoo_perf_t zoo_perf;
+
+static bool perf_segment(int64_t now)
+{
+    return medve_perf_segment(&zoo_perf,medve_zoo_game_perf_mode(),now);
+}
+void medve_zoo_perf_painted(int64_t begin)
+{
+    const int64_t now=esp_timer_get_time();
+    if(perf_segment(begin)) (void)medve_perf_record(&zoo_perf.paint,begin,now);
+}
+static void perf_panel(int64_t begin,uint64_t result_bytes)
+{
+    const int64_t now=esp_timer_get_time();
+    if(!perf_segment(begin))return;
+    if(!result_bytes) {++zoo_perf.panel_errors;return;}
+    (void)medve_perf_record(&zoo_perf.panel,begin,now);
+    zoo_perf.panel_bytes+=result_bytes;
+}
+static void perf_touch(int64_t begin,bool okay)
+{
+    const int64_t now=esp_timer_get_time();
+    if(!perf_segment(begin))return;
+    if(!okay) {++zoo_perf.touch_errors;return;}
+    (void)medve_perf_record(&zoo_perf.touch,begin,now);
+}
+static void perf_log(void)
+{
+    const int64_t now=esp_timer_get_time();
+    if(!perf_segment(now) || now-zoo_perf.began<MEDVE_ZOO_PERF_WINDOW_US)return;
+    const char *mode=zoo_perf.mode==MEDVE_ZOO_PERF_EXPLORE?"explore":
+                     zoo_perf.mode==MEDVE_ZOO_PERF_COMPANION?"companion":"care";
+    ESP_LOGI(TAG,"ZOO_PERF mode=%s elapsed_us=%lld paints=%lu paint_p50_le_us=%lu paint_p95_le_us=%lu paint_max_us=%lu",
+        mode,(long long)(now-zoo_perf.began),(unsigned long)zoo_perf.paint.n,
+        (unsigned long)medve_perf_quantile_bound(&zoo_perf.paint,50),
+        (unsigned long)medve_perf_quantile_bound(&zoo_perf.paint,95),(unsigned long)zoo_perf.paint.max_us);
+    ESP_LOGI(TAG,"ZOO_IO lcd_chunks=%lu lcd_bytes=%llu lcd_total_us=%llu lcd_errors=%lu touch_ok=%lu touch_p95_le_us=%lu touch_errors=%lu",
+        (unsigned long)zoo_perf.panel.n,(unsigned long long)zoo_perf.panel_bytes,
+        (unsigned long long)zoo_perf.panel.total_us,(unsigned long)zoo_perf.panel_errors,
+        (unsigned long)zoo_perf.touch.n,(unsigned long)medve_perf_quantile_bound(&zoo_perf.touch,95),
+        (unsigned long)zoo_perf.touch_errors);
+    zoo_perf=(medve_zoo_perf_t){.mode=zoo_perf.mode,.began=esp_timer_get_time()};
+}
+#define BENCH_IO_START() const int64_t measured_begin=esp_timer_get_time()
+#define BENCH_LCD_DONE(bytes) perf_panel(measured_begin,(bytes))
+#define BENCH_TOUCH_DONE(okay) perf_touch(measured_begin,(okay))
+#else
+#define BENCH_IO_START() ((void)0)
+#define BENCH_LCD_DONE(bytes) ((void)0)
+#define BENCH_TOUCH_DONE(okay) ((void)0)
+#define perf_log() ((void)0)
+#endif
+
 /* Kept local: app_main still owns the original LCD initialization. */
 static esp_err_t send_cmd(uint8_t command)
 {
@@ -144,6 +199,7 @@ static void display_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *pi
         (uint8_t)(area->y1 >> 8), (uint8_t)area->y1,
         (uint8_t)(area->y2 >> 8), (uint8_t)area->y2
     };
+    BENCH_IO_START();
     esp_err_t result = send_cmd(0x2A);
     if (result == ESP_OK) result = send_param4(column, sizeof(column));
     if (result == ESP_OK) result = send_cmd(0x2B);
@@ -158,6 +214,7 @@ static void display_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *pi
         t.length = pixels * 16;
         result = spi_device_polling_transmit(lcd, &t);
     }
+    BENCH_LCD_DONE(result==ESP_OK?(uint64_t)pixels*2:0);
     if (result == ESP_OK) {
         ++flushes;
         flush_pixels += pixels;
@@ -175,8 +232,10 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     if (!ts) goto report;
     uint8_t reg = 0x02;
     uint8_t raw[5] = {0};
+    BENCH_IO_START();
     esp_err_t err = i2c_master_transmit_receive(ts, &reg, 1, raw,
                                                  sizeof(raw), 60);
+    BENCH_TOUCH_DONE(err==ESP_OK);
     if (err != ESP_OK) {
         ++touch_reads_failed;
         goto report;
@@ -815,6 +874,7 @@ void medve_native_ui_run(spi_device_handle_t spi,
         mic_lab_poll(time_ms);
         medve_snn_lab_ui_tick(time_ms);
         uint32_t sleep_ms = lv_timer_handler();
+        perf_log();
 #if CONFIG_MEDVE_NATIVE_SNN_LAB
         lab_poll();
 #else
