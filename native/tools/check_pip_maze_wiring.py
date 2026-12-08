@@ -36,7 +36,7 @@ assert before>=0 and after>open_pos
 win=screen[before:open_pos]
 launch=screen[open_pos:after]
 win_tokens = (
-    "pet_update(&pet,sim_now,0)",
+    "settle_pip(now)",
     "if(pet.asleep)return MEDVE_PIP_MAZE_REWARD_ASLEEP;",
     "if(!care_action(MEDVE_PIP_CARE_PLAY,",
     "return MEDVE_PIP_MAZE_REWARD_TIRED;",

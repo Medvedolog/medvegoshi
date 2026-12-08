@@ -24,6 +24,8 @@
 #include "pip_nvs.h"
 #include "pip_mood_native.h"
 #include "pip_care_native.h"
+#include "pip_clock.h"
+#include "zoo_wall_clock.h"
 #include "pip_face_tap.h"
 #include "pip_maze_screen.h"
 #include "game_scene.h"
@@ -54,7 +56,8 @@ static medve_game_hud_t game_hud;
 static int cached_phase = -1;
 static int64_t last_scene_us;
 static int64_t start_us;
-static int64_t start_epoch;
+static medve_pip_clock_t pip_clock;
+static int64_t clock_checked_us=-1000000;
 static int64_t last_save_us;
 static int64_t dirty_since_us;
 static int64_t next_retry_us;
@@ -247,8 +250,21 @@ static void update_bed_label(void)
 /* True only when the genuine upstream pet.c state changed. Refused
  * play still shows the source's "No" reaction, but adds no reward or
  * unnecessary NVS write. */
+static void settle_pip(int64_t now)
+{
+    /* User-set wall time controls local sleep/wake phase, not elapsed age.
+     * With no validated wall clock keep the legacy relative timeline. */
+    if(now-clock_checked_us>=INT64_C(1000000)) {
+        const medve_zoo_wall_clock_t real=medve_zoo_wall_clock_read();
+        (void)medve_pip_clock_align(&pip_clock,now,real.epoch!=0,real.hour,real.minute);
+        clock_checked_us=now;
+    }
+    if(medve_pip_clock_advance(&pip_clock,&pet,now))mark_changed();
+}
+
 static bool care_action(medve_pip_care_action_t action,int64_t hold_us)
 {
+    settle_pip(esp_timer_get_time());
     medve_pip_care_result_t effect;
     if(!medve_pip_care_apply(&pet,action,&effect))return false;
     if(effect.changed)mark_changed();
@@ -271,11 +287,7 @@ static void timer_cb(lv_timer_t *timer)
     }
 
     int64_t now = esp_timer_get_time();
-    int64_t sim_now = start_epoch +
-                      (now - start_us) / INT64_C(1000000);
-    if (sim_now > pet.last) {
-        pet_update(&pet, sim_now, 0);
-    }
+    settle_pip(now);
     if (!pet.asleep) {
         const medve_pip_face_stroke_t gesture=medve_pip_face_stroke_frame(&face_tap,now);
         if (gesture.recent) {
@@ -304,7 +316,7 @@ static void timer_cb(lv_timer_t *timer)
     update_save_label();
     medve_game_hud_update(&game_hud, &pet);
     update_bed_label();
-    int mood = pet_mood(&pet, 0);
+    int mood = pet_mood(&pet, pip_clock.phase_minutes);
     if (reaction >= 0 && now < reaction_until_us) mood = reaction;
     else reaction = -1;
     if (preview_until_us && now >= preview_until_us) {
@@ -344,8 +356,7 @@ static void on_feed(lv_event_t *event)
 static medve_pip_maze_reward_t maze_won(void)
 {
     const int64_t now=esp_timer_get_time();
-    const int64_t sim_now=start_epoch+(now-start_us)/INT64_C(1000000);
-    if(sim_now>pet.last)pet_update(&pet,sim_now,0);
+    settle_pip(now);
     if(pet.asleep)return MEDVE_PIP_MAZE_REWARD_ASLEEP;
     if(!care_action(MEDVE_PIP_CARE_PLAY,INT64_C(1800000)))
         return MEDVE_PIP_MAZE_REWARD_TIRED;
@@ -356,6 +367,7 @@ static medve_pip_maze_reward_t maze_won(void)
 static void on_play(lv_event_t *event)
 {
     (void)event;
+    settle_pip(esp_timer_get_time());
     if(pet.asleep){
         reaction=PIP_ASLEEP;
         reaction_until_us=esp_timer_get_time()+INT64_C(1200000);
@@ -374,6 +386,7 @@ static void on_play(lv_event_t *event)
 
 static void on_face_tap(void)
 {
+    settle_pip(esp_timer_get_time());
     /* Standalone Pip-KeyPet treats the sleeping face tap only as wake.
      * It must not also poke or emit the optional lab's TOQUE event. */
     if(pet.asleep){
@@ -450,7 +463,9 @@ static lv_obj_t *button(lv_obj_t *parent, const char *text, int x, int y,
 static void save_before_leave(void *context)
 {
     (void)context;
-    save_checkpoint(esp_timer_get_time(), true);
+    const int64_t now=esp_timer_get_time();
+    settle_pip(now);
+    save_checkpoint(now, true);
     update_save_label();
 }
 
@@ -507,9 +522,9 @@ bool medve_pip_screen_create(lv_obj_t *screen)
     } else {
         ESP_LOGW(TAG, "Pip running without persistent saves");
     }
-    /* Existing prototype has no trusted RTC. Advance from last saved
-       pet time, never jump using a fabricated wall-clock timestamp. */
-    start_epoch = pet.last;
+    /* Preserve the original MGP1 time domain. Never compare pet.last
+       with Unix wall time, even when the owner sets a calendar date. */
+    (void)medve_pip_clock_init(&pip_clock,start_us,pet.last);
     last_save_us = start_us;
 
     lv_obj_t *title = lv_label_create(screen);
@@ -563,6 +578,7 @@ bool medve_pip_screen_create(lv_obj_t *screen)
 void medve_pip_screen_open_with_back(lv_obj_t *back_screen)
 {
     if (!initialized) return;
+    settle_pip(esp_timer_get_time());
     return_screen = back_screen;
     medve_pip_face_tap_cancel(&face_tap);
     medve_snn_lab_select_pet(MEDVE_SNN_PET_PIP);
@@ -634,5 +650,5 @@ void medve_pip_screen_clear_neural_preview(void)
     preview_until_us=0;
     displayed_mood=-1;
     if(initialized&&mood_label)
-        lv_label_set_text(mood_label,mood_ru(pet_mood(&pet,0)));
+        lv_label_set_text(mood_label,mood_ru(pet_mood(&pet,pip_clock.phase_minutes)));
 }

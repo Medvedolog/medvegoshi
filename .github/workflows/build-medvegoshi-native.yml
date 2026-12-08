@@ -85,6 +85,12 @@ jobs:
             zoo/upstream/pip/ui/pet.c -lm \
             -o build/pip-host/pip-care-n2-test
           build/pip-host/pip-care-n2-test
+      - name: Keep Pip daily schedule separate from its monotonic save time
+        shell: bash
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I zoo/upstream/pip/ui -I native/components/pip_core \
+            native/tests/test_pip_clock.c zoo/upstream/pip/ui/pet.c -lm -o build/pip-host/pip-clock-test
+          build/pip-host/pip-clock-test
       - name: Render all 46 original Pip moods (host regression)
         shell: bash
         run: |

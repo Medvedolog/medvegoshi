@@ -48,5 +48,20 @@ update and MGP1 save/decode/restore. Host tests are not physical proof
 of button hitboxes or ES8311 audio quality.
 
 Remaining N2 gate: the complete upstream Pip GUI, physical LCD/FT6336
-touch and audio acceptance, actual timezone/RTC integration and
-end-to-end full-source behavioral parity.
+touch and audio acceptance, trusted cold-boot UTC recovery, time sync/RTC, and full-source behavioral parity.
+
+## Режим дня Пипа
+
+После ручной настройки «Часы» в каталоге Пип использует местные часы
+для сна, пробуждения и выбора настроения. Дата/часовой пояс не
+прибавляют Пипу возраст: время симуляции остаётся монотонным и
+отсчитывается от последнего MGP1. На экране сначала обновляется
+состояние, потом обрабатывается кормление, касание, сон или награда
+за лабиринт. При неизвестных часах остаётся прежний относительный
+режим; время фактического выключения не выдумывается. Сохранения
+MGP1 и разделы не меняются.
+
+Проверка хостом: 122 400 сочетаний исходной минуты и местного времени,
+ночь после исправления часов, защита от обратного времени и повторного
+шага. Реальный RTC, автосинхронизация и фактическое холодное старение
+пока отдельно.
