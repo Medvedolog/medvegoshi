@@ -13,7 +13,7 @@ sys.path.insert(0,str(ROOT))
 import vida
 
 class Pose(C.Structure):
-    _fields_=[(s,C.c_double) for s in ("dx","dy","sx","sy")]+[("flip",C.c_bool)]
+    _fields_=[(s,C.c_double) for s in ("dx","dy","sx","sy","hide")]+[(s,C.c_bool) for s in ("flip","hole","dirt")]
 
 with tempfile.TemporaryDirectory() as d:
     native=Path(d)/"motions.so"
@@ -25,19 +25,21 @@ with tempfile.TemporaryDirectory() as d:
     lib.medve_vida_cue_duration.argtypes=[C.c_int]
     lib.medve_vida_cue_duration.restype=C.c_uint
     total=0
-    for i,name in enumerate(("pular","dancar","girar","comemorar","tremer","rir","olhar","susto","chegarPerto")):
+    for i,name in enumerate(("pular","dancar","girar","comemorar","tremer","rir","olhar","susto","chegarPerto","esconder")):
         duration, original=vida.MOVES[name]
         assert lib.medve_vida_cue_duration(i)==duration
         p=Pose()
         for ms in range(duration+1):
             o=original(ms/duration,ms)
             assert lib.medve_vida_cue_pose(i,ms,C.byref(p))
-            for field,neutral in (("dx",0),("dy",0),("sx",1),("sy",1)):
+            for field,neutral in (("dx",0),("dy",0),("sx",1),("sy",1),("hide",0)):
                 assert abs(getattr(p,field)-o.get(field,neutral))<1e-10,(name,ms,field)
             assert p.flip==(o.get("flip",1)<0),(name,ms,"flip")
+            assert p.hole==("buraco" in o.get("fx",()))
+            assert p.dirt==("terra" in o.get("fx",()))
             total+=1
         assert not lib.medve_vida_cue_pose(i,duration+1,C.byref(p))
-    print(f"Zoo 'Сам' movement geometry: {total} source-matched time points, 9 motions")
+    print(f"Zoo 'Сам' movement geometry: {total} source-matched time points, 10 motions")
 
     # Execute the real MicroPython confetti branch with a framebuffer sink.
     # Palette and drawing code come from source, not a second hand-written formula.
@@ -189,3 +191,24 @@ with tempfile.TemporaryDirectory() as d:
             assert buf[1:-1]==want,(cx,head,ms)
             checked+=1
     print(f"Approach breath: {checked} original frames, pixel shapes and clipping cases")
+
+    # Replay every active particle frame through the untouched source branch.
+    dirt=lib.medve_vida_hide_dirt
+    dirt.argtypes=[C.POINTER(C.c_uint16),C.c_size_t,C.c_size_t,C.c_int,C.c_int,C.c_int64]
+    dirt.restype=C.c_bool
+    duration,hide=vida.MOVES["esconder"]
+    cases=0
+    for cx,base,step in ((40,50,1),(4,5,11),(77,66,11)):
+        for ms in range(0,duration+2,step):
+            want=[0]*(w*h)
+            active=ms<=duration and "terra" in hide(ms/duration,ms).get("fx",())
+            if active:
+                scope["_fx_depois"]("terra",dict(cx=cx,top=0,head=0,half=0),ms,ms,base)
+            buf=(C.c_uint16*(w*h+2))()
+            buf[0]=0x1234;buf[-1]=0x5678
+            ptr=C.cast(C.byref(buf,2),C.POINTER(C.c_uint16))
+            assert dirt(ptr,w,h,cx,base,ms)==active
+            assert buf[0]==0x1234 and buf[-1]==0x5678
+            assert buf[1:-1]==want,(cx,base,ms)
+            cases+=1
+    print(f"Hide dirt: {cases} original frames and clipping cases")

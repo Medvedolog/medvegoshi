@@ -673,6 +673,12 @@ int main(void)
     te.code=LV_EVENT_PRESSED;teach_canvas(&te);
     mock_us+=900000;te.code=LV_EVENT_RELEASED;teach_canvas(&te);
     assert(last_event==MEDVE_EVENT_SHH&&brain_events==start_events+3);
+    assert(companion_motion==MEDVE_VIDA_CUE_HIDE);
+    tick(NULL);assert(old_hole && old_dirt_at==0 && !old_submerged);
+    mock_us+=1200000;tick(NULL);
+    assert(old_hole && old_submerged && old_dirt_at<0 && old_y>FEET);
+    mock_us+=3401000;tick(NULL);
+    assert(!old_hole && !old_submerged);
     te.code=LV_EVENT_PRESSED;teach_canvas(&te);
     ++input.point.y;input.point.x+=5;te.code=LV_EVENT_PRESSING;teach_canvas(&te);
     te.code=LV_EVENT_RELEASED;teach_canvas(&te);

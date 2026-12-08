@@ -7,12 +7,12 @@ typedef enum {
     MEDVE_VIDA_CUE_JUMP=0, MEDVE_VIDA_CUE_DANCE, MEDVE_VIDA_CUE_SPIN,
     MEDVE_VIDA_CUE_PARTY, MEDVE_VIDA_CUE_TREMBLE, MEDVE_VIDA_CUE_LAUGH,
     MEDVE_VIDA_CUE_LOOK, MEDVE_VIDA_CUE_STARTLE,
-    MEDVE_VIDA_CUE_APPROACH, MEDVE_VIDA_CUE_COUNT
+    MEDVE_VIDA_CUE_APPROACH, MEDVE_VIDA_CUE_HIDE, MEDVE_VIDA_CUE_COUNT
 } medve_vida_cue_t;
 
 typedef struct {
-    double dx,dy,sx,sy;
-    bool flip;
+    double dx,dy,sx,sy,hide;
+    bool flip,hole,dirt;
 } medve_vida_cue_pose_t;
 
 unsigned medve_vida_cue_duration(medve_vida_cue_t motion);
@@ -34,3 +34,7 @@ bool medve_vida_tremble_frost(uint16_t *pixels,size_t w,size_t h,int cx,double h
                               double half,int64_t clock_ms,int64_t elapsed);
 /* Checkerboard breath from the source approach animation. */
 bool medve_vida_approach_breath(uint16_t *pixels,size_t w,size_t h,int cx,double head,int64_t elapsed);
+
+/* Source hole palette and timed particles on the common Zoo canvas. */
+bool medve_vida_hide_hole(uint16_t *pixels,size_t w,size_t h,int cx,int base);
+bool medve_vida_hide_dirt(uint16_t *pixels,size_t w,size_t h,int cx,int base,int64_t elapsed);

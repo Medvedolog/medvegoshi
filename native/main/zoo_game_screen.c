@@ -82,7 +82,8 @@ static bool old_cracked, old_approach_breath;
 static bool old_flip;
 static unsigned old_sx=1000,old_sy=1000;
 static medve_vida_cue_t companion_motion=MEDVE_VIDA_CUE_COUNT;
-static int64_t companion_motion_at, old_confetti_at=-1, old_notes_at=-1, old_frost_at=-1;
+static int64_t companion_motion_at, old_confetti_at=-1, old_notes_at=-1, old_frost_at=-1, old_dirt_at=-1;
+static bool old_hole,old_submerged;
 static int old_sparkle_phase=-1, old_frost_phase=-1;
 static medve_zoo_art_pose_t companion_motion_face;
 static action_t action_args[ACT_COUNT] = {
@@ -154,7 +155,8 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
     medve_vida_cue_pose_t m;
     int64_t confetti_at=-1, notes_at=-1, frost_at=-1;
     int sparkle_phase=-1, frost_phase=-1;
-    bool breath=false;
+    bool breath=false,hole=false,submerged=false;
+    int64_t dirt_at=-1;
     const int64_t elapsed=now-companion_motion_at;
     medve_carry_pose_t carry_pose;
     const bool carry_visible=!stationary && medve_carry_pose(&carry,now,FEET,&carry_pose);
@@ -181,7 +183,16 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
         flip=m.flip;
         /* olhar has a round mouth only while turning; these sprites combine
          * eyes and mouth, so use the existing open-mouth pose in that phase. */
-        if (companion_motion==MEDVE_VIDA_CUE_LOOK) {
+        if (companion_motion==MEDVE_VIDA_CUE_HIDE) {
+            hole=m.hole;
+            submerged=m.hide>0;
+            if(m.dirt)dirt_at=elapsed;
+            pose=elapsed<552?MEDVE_ZOO_ART_BLINK:
+                 elapsed>=3450?MEDVE_ZOO_ART_HAPPY:MEDVE_ZOO_ART_IDLE;
+            int top;double half;
+            if(submerged&&medve_zoo_art_effect_anchor(actor->id,stage,pose,1000,1000,&top,&half))
+                y+=(int)(-top*m.hide+0.5);
+        } else if (companion_motion==MEDVE_VIDA_CUE_LOOK) {
             if (m.dx!=0) pose=MEDVE_ZOO_ART_SURPRISED;
         } else if (companion_motion==MEDVE_VIDA_CUE_STARTLE) {
             if (elapsed<MEDVE_VIDA_STARTLE_FACE_END_MS) pose=MEDVE_ZOO_ART_SURPRISED;
@@ -202,9 +213,13 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
         old_flip==flip && old_scene==(int)scene && old_stage==(int)stage && old_cracked==cracked &&
         old_sx==sx && old_sy==sy && old_confetti_at==confetti_at &&
         old_sparkle_phase==sparkle_phase && old_notes_at==notes_at &&
-        old_frost_at==frost_at && old_frost_phase==frost_phase && old_approach_breath==breath) return;
+        old_frost_at==frost_at && old_frost_phase==frost_phase && old_approach_breath==breath &&
+        old_hole==hole && old_submerged==submerged && old_dirt_at==dirt_at) return;
     if (!medve_scene_render(pixels,W,H,scene,0)) return;
-    if (!medve_zoo_art_blit_scaled(pixels,W,H,actor->id,stage,pose,cracked,x,y,flip,sx,sy)) return;
+    if(hole)(void)medve_vida_hide_hole(pixels,W,H,x,FEET);
+    /* Clip the descending sprite against the existing ground; never allocate
+       a second canvas or overwrite scenery to fake the mask. */
+    if (!medve_zoo_art_blit_scaled(pixels,W,submerged?FEET+2:H,actor->id,stage,pose,cracked,x,y,flip,sx,sy)) return;
     int top_offset;
     double half;
     if ((confetti_at>=0 || sparkle_phase>=0 || notes_at>=0) &&
@@ -222,6 +237,8 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
             (void)medve_vida_tremble_frost(pixels,W,H,x,head,38*scale*sx/1000.0,now,frost_at);
         if (breath) (void)medve_vida_approach_breath(pixels,W,H,x,head,elapsed);
     }
+    if(dirt_at>=0)(void)medve_vida_hide_dirt(pixels,W,H,x,FEET,dirt_at);
+    old_hole=hole;old_submerged=submerged;old_dirt_at=dirt_at;
     old_approach_breath=breath;
     old_frost_at=frost_at;
     old_frost_phase=frost_phase;
@@ -367,6 +384,7 @@ static void companion_update(int64_t now)
     if (companion_motion!=MEDVE_VIDA_CUE_COUNT &&
         now-companion_motion_at>medve_vida_cue_duration(companion_motion))
         companion_motion=MEDVE_VIDA_CUE_COUNT;
+    if (companion_motion==MEDVE_VIDA_CUE_HIDE) return;
     if (r.cue.action==MEDVE_SNN_ACTION_QUIET && companion_motion==MEDVE_VIDA_CUE_COUNT &&
         now>=companion_idle_after &&
         now>=reaction_until && !sleeping() && active->vida.move==MEDVE_VIDA_NONE) {
@@ -674,7 +692,7 @@ static void teach_canvas(lv_event_t *event)
     const int16_t x=pt.x-region.x1,y=pt.y-region.y1;
     const int64_t now=uptime_ms();
     if(code==LV_EVENT_PRESSED) {
-        const bool body=medve_zoo_art_hit_scaled(actor->id,medve_zoo_life_stage(&active->life),
+        const bool body=(!old_submerged || y<FEET+2) && medve_zoo_art_hit_scaled(actor->id,medve_zoo_life_stage(&active->life),
             (medve_zoo_art_pose_t)old_pose,old_x,old_y,old_flip,x,y,old_sx,old_sy);
         if(medve_zoo_teach_press(&teach_contact,x,y,now,body) && body &&
            !lv_obj_has_flag(canvas,LV_OBJ_FLAG_PRESS_LOCK)) {
@@ -737,8 +755,10 @@ static void teach_canvas(lv_event_t *event)
             break;
         case MEDVE_ZOO_TEACH_QUIET:
             if(!medve_zoo_companion_event(MEDVE_EVENT_SHH,now))break;
-            companion_motion=MEDVE_VIDA_CUE_COUNT;
-            say("Тише…",MEDVE_ZOO_ART_SAD,now+1700);
+            if(!sleeping())(void)medve_vida_place(&active->vida,now,active->vida.x);
+            companion_motion=MEDVE_VIDA_CUE_HIDE;
+            companion_motion_at=now;
+            say("Ладно… тс-с",MEDVE_ZOO_ART_BLINK,now+1700);
             break;
         default: break;
         }
@@ -857,8 +877,10 @@ static void clicked(lv_event_t *event)
     } else if (*arg==ACT_WALK) {
         medve_vida_random_t rng=vida_rng();
         if (sleeping()) say("Питомец спит",MEDVE_ZOO_ART_ASLEEP,now+1600);
-        else if (medve_vida_walk_start(&active->vida,now,stage==MEDVE_ZOO_LIFE_ELDER,&rng))
+        else if (medve_vida_walk_start(&active->vida,now,stage==MEDVE_ZOO_LIFE_ELDER,&rng)) {
+            if(companion_motion==MEDVE_VIDA_CUE_HIDE)companion_motion=MEDVE_VIDA_CUE_COUNT;
             say("Пойдём гулять!",MEDVE_ZOO_ART_HAPPY,now+1800);
+        }
     } else {
         if (*arg==ACT_TOUCH) {
             lv_indev_t *indev=lv_indev_active();

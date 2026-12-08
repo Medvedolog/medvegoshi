@@ -11,7 +11,7 @@ static double seg(double u,double a,double b)
 }
 unsigned medve_vida_cue_duration(medve_vida_cue_t motion)
 {
-    static const unsigned d[]={2460,4200,1800,2600,3000,2600,3600,1800,3200};
+    static const unsigned d[]={2460,4200,1800,2600,3000,2600,3600,1800,3200,4600};
     return (unsigned)motion<MEDVE_VIDA_CUE_COUNT?d[motion]:0;
 }
 bool medve_vida_cue_pose(medve_vida_cue_t motion,int64_t elapsed,
@@ -81,6 +81,21 @@ bool medve_vida_cue_pose(medve_vida_cue_t motion,int64_t elapsed,
         p.dy=20*k;
         break;
     }
+    case MEDVE_VIDA_CUE_HIDE:
+        p.hole=u<0.96;
+        p.dirt=u<0.12 || (u>=0.75 && u<0.9);
+        if (u<0.12) p.sy=0.9+0.1*fabs(sin(ms/70));
+        else if (u<0.25) {
+            const double k=seg(u,0.12,0.25);
+            p.hide=0.8*k*k*(3-2*k);
+        } else if (u<0.75) {
+            p.hide=0.8-0.25*sin(PI*seg(u,0.38,0.62));
+        } else {
+            const double k=seg(u,0.75,0.9);
+            if (u<0.9) p.hide=0.8*(1-k*k*(3-2*k));
+            p.dy=-sin(PI*seg(u,0.75,0.95))*16;
+        }
+        break;
     default: return false;
     }
     *out=p;
@@ -205,5 +220,36 @@ bool medve_vida_approach_breath(uint16_t *pixels,size_t w,size_t h,int cx,double
     const int64_t x=(int64_t)cx-14,y=(int64_t)floor(head+2+0.5);
     for (int j=0;j<12;++j) for (int i=j&1;i<28;i+=2)
         fx_rect(pixels,w,h,x+i,y+j,1,1,UINT16_C(0xef9f));
+    return true;
+}
+
+static void fx_hole_ellipse(uint16_t *pixels,size_t w,size_t h,int cx,int64_t y,
+                            int rx,int ry,uint16_t rgb)
+{
+    for (int j=-ry;j<=ry;++j) {
+        const int half=(int)floor(rx*sqrt(1.0-(double)(j*j)/(ry*ry)));
+        fx_rect(pixels,w,h,(int64_t)cx-half,y+j,2*half+1,1,rgb);
+    }
+}
+
+bool medve_vida_hide_hole(uint16_t *pixels,size_t w,size_t h,int cx,int base)
+{
+    if (!fx_surface(pixels,w,h)) return false;
+    fx_hole_ellipse(pixels,w,h,cx,(int64_t)base+1,24,5,UINT16_C(0x61e4));
+    fx_hole_ellipse(pixels,w,h,cx,(int64_t)base+1,19,3,UINT16_C(0x3102));
+    return true;
+}
+
+bool medve_vida_hide_dirt(uint16_t *pixels,size_t w,size_t h,int cx,int base,int64_t elapsed)
+{
+    medve_vida_cue_pose_t p;
+    if (!fx_surface(pixels,w,h) || !medve_vida_cue_pose(MEDVE_VIDA_CUE_HIDE,elapsed,&p) ||
+        !p.dirt) return false;
+    for (int i=0;i<6;++i) {
+        const double q=fmod((double)elapsed/520+i/6.0,1.0);
+        const int64_t x=(int64_t)floor(cx+(i%2?1:-1)*(12+q*30)+0.5);
+        const int64_t y=(int64_t)floor(base-3-sin(q*PI)*24+0.5);
+        fx_rect(pixels,w,h,x,y,3,3,UINT16_C(0x7a65));
+    }
     return true;
 }
