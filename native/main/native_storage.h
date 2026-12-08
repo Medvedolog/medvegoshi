@@ -12,3 +12,6 @@ bool medve_storage_is_mounted(void);
  * Compiled out unless CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING=y.
  * Not invoked automatically on boot. */
 bool medve_storage_provision_blank(bool user_confirmed);
+
+/* Clean-install image only: mount or provision an entirely erased partition. */
+bool medve_storage_boot_oneclick(void);

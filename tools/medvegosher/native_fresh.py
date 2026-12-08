@@ -124,9 +124,8 @@ def _compare(device, images):
             raise RuntimeError("Контрольное чтение не совпало по адресу %#x" % offset)
 
 
-def initial_install(device, images, destination, confirm_erase, report=print):
-    """No mutation before two matching full reads, saved copy and consent."""
-    _validate_images(images)
+def backup_before_erase(device, destination, confirm_erase, report):
+    """Return the digest only after two matching reads, saved copy and consent."""
     destination = Path(destination)
     if not destination.is_dir() or any(destination.iterdir()):
         raise ValueError("Выберите отдельную пустую папку для резервной копии")
@@ -148,6 +147,14 @@ def initial_install(device, images, destination, confirm_erase, report=print):
     report("Бэкап проверен: %s | SHA256 %s" % (path, sha))
     if not confirm_erase():
         raise RuntimeError("Отменено: Flash не стёрта, копия сохранена")
+    return sha
+
+
+def initial_install(device, images, destination, confirm_erase, report=print):
+    """No mutation before two matching full reads, saved copy and consent."""
+    _validate_images(images)
+    sha = backup_before_erase(device, destination, confirm_erase, report)
+    destination = Path(destination)
     report("Стираю Flash и записываю загрузчик, разметку и стартовое приложение.")
     device.erase()
     device.write(images[:3])

@@ -13,7 +13,7 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 
-from tools.medvegosher import core, native_fresh, profiles
+from tools.medvegosher import core, native_fresh, oneclick, profiles
 
 
 def app_directory():
@@ -39,7 +39,11 @@ class Flasher(tk.Tk):
         self.events = queue.Queue()
         self.working = False
         self.package = tk.StringVar(value=str(app_directory()))
-        self.image_mode = tk.StringVar(value="bundled")
+        # Only the dedicated EXE contains this immutable build-time resource.
+        self.oneclick_dir = resource("native_oneclick") if getattr(sys, "frozen", False) else None
+        self.oneclick_available = bool(self.oneclick_dir and
+                                       (self.oneclick_dir / "oneclick.json").is_file())
+        self.image_mode = tk.StringVar(value="oneclick" if self.oneclick_available else "bundled")
         self.external_bin = tk.StringVar()
         self.native_zip = tk.StringVar()
         self.external_offset = tk.StringVar(value="0x0")
@@ -157,6 +161,12 @@ class Flasher(tk.Tk):
             source, text="ES3C28P Native с нуля (16 МиБ, эксперимент)",
             variable=self.image_mode, value="native",
             command=self._source_changed).pack(anchor="w", pady=(4, 0))
+
+        if self.oneclick_available:
+            ttk.Radiobutton(
+                source, text="ES3C28P Native: установка одной кнопкой (16 МиБ, тестовая)",
+                variable=self.image_mode, value="oneclick",
+                command=self._source_changed).pack(anchor="w", pady=(4, 0))
 
         self.source_host = ttk.Frame(tab)
         self.source_host.pack(fill="x", pady=(8, 0))
@@ -327,7 +337,7 @@ class Flasher(tk.Tk):
             self.native_panel.pack(fill="x")
         elif self.image_mode.get() == "external":
             self.external_panel.pack(fill="x")
-        else:
+        elif self.image_mode.get() != "oneclick":
             self.bundle_panel.pack(fill="x")
 
     def _show_log(self):
@@ -348,6 +358,12 @@ class Flasher(tk.Tk):
 
     def _profile_changed(self, event=None):
         p = self._selected_profile()
+        if self.image_mode.get() == "oneclick":
+            self.profile_note.set("Только LCDWIKI ES3C28P 16 МиБ. Проверьте маркировку платы.")
+            self.flash_note.set("Полный проверенный бэкап, подтверждение стирания, затем сразу игра. "
+                                "LittleFS подготовится на первом запуске. Старая прошивка и сохранения не переносятся.")
+            self._refresh_controls()
+            return
         if self.image_mode.get() == "native":
             self.profile_note.set("Только LCDWIKI ES3C28P 16 МиБ. Проверьте маркировку платы.")
             self.flash_note.set("Этап 1: проверенный полный бэкап, затем чистая запись. "
@@ -374,6 +390,17 @@ class Flasher(tk.Tk):
         for button in self.actions:
             button.configure(state="normal" if enabled else "disabled")
         self.native_browse_button.configure(state="normal" if enabled else "disabled")
+        if self.image_mode.get() == "oneclick":
+            ready = enabled and self.oneclick_available
+            self.factory_button.configure(text="Установить Native с нуля",
+                                          state="normal" if ready else "disabled")
+            self.verify_button.configure(state="normal" if ready else "disabled")
+            for button in (self.update_button, self.micropython_button,
+                           self.pet_bench_button, *self.wifi_buttons):
+                button.configure(state="disabled")
+            self.profile_combo.configure(state="disabled")
+            self.speed_combo.configure(state="normal" if enabled else "disabled")
+            return
         if native:
             ready = enabled and bool(self.native_zip.get())
             self.factory_button.configure(text="1. Бэкап и чистая установка",
@@ -621,7 +648,36 @@ class Flasher(tk.Tk):
             raise ValueError("COM-порт не выбран")
         return port
 
+    def _install_oneclick(self):
+        if self.working or not self.oneclick_available:
+            return
+        port, baud = self.port.get(), self._baud()
+        if not port or baud is None:
+            messagebox.showwarning("Native", "Выберите COM-порт и скорость.")
+            return
+        if not messagebox.askyesno("Маркировка платы",
+                f"На {port} подключена LCDWIKI ES3C28P 16 МиБ? "
+                "Чип ESP32-S3 сам по себе не подтверждает модель. Переведите плату в BOOT."):
+            return
+        folder = filedialog.askdirectory(title="Пустая папка для полного бэкапа Flash")
+        if not folder:
+            return
+        def operation():
+            with native_fresh.connect(port, baud, self._report) as device:
+                oneclick.install(device, self.oneclick_dir, folder, lambda: bool(
+                    self._prompt_device("Полный дамп прочитан дважды и проверен. "
+                    "Стереть ВСЮ Flash, включая заводскую прошивку и сохранения?")),
+                    self._report)
+        self._start("Чистая установка Native", operation)
+
     def _verify(self):
+        if self.image_mode.get() == "oneclick":
+            if self.oneclick_available:
+                def verify():
+                    commit, _ = oneclick.load_bundled(self.oneclick_dir)
+                    self._report("Проверены SHA256 трёх встроенных образов: " + commit[:8])
+                self._start("Проверка встроенной прошивки", verify)
+            return
         if self.image_mode.get() == "native":
             archive = self.native_zip.get()
             self._start("Проверка ZIP Native", lambda: native_fresh.load_kit(archive))
@@ -649,6 +705,9 @@ class Flasher(tk.Tk):
                     lambda: self._bundle(profile, directory))
 
     def _factory(self):
+        if self.image_mode.get() == "oneclick":
+            self._install_oneclick()
+            return
         if self.image_mode.get() == "native":
             self._native_stage(initial=True)
             return
@@ -862,6 +921,12 @@ def main():
             assert window.profile_combo.winfo_exists()
             assert str(window.speed_combo.cget("state")) == "normal"
             assert core.parse_baud(window.speed.get()) == core.SPEED
+            oneclick_commit = None
+            if window.oneclick_available:
+                assert window.image_mode.get() == "oneclick"
+                assert str(window.factory_button.cget("state")) == "normal"
+                assert str(window.update_button.cget("state")) == "disabled"
+                oneclick_commit, _ = oneclick.load_bundled(window.oneclick_dir)
             window.image_mode.set("native")
             window._source_changed()
             window.update_idletasks()
@@ -881,6 +946,7 @@ def main():
             destination.write_text(
                 json.dumps({"ok": True, "tabs": tabs,
                             "stub_file": str(stub_path),
+                            "oneclick_commit": oneclick_commit,
                             "frozen": bool(getattr(sys, "frozen", False))},
                            ensure_ascii=False), encoding="utf-8")
         except BaseException as exc:

@@ -260,7 +260,11 @@ void app_main(void)
     ESP_ERROR_CHECK(gpio_set_direction(BOARD_AUDIO_PA, GPIO_MODE_OUTPUT));
     ESP_ERROR_CHECK(gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF));
 
-#if CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM
+#if CONFIG_MEDVE_NATIVE_FRESH_AUTO_BLANK
+    if (!medve_storage_boot_oneclick()) {
+        ESP_LOGW(TAG, "Clean install: userdata unavailable, UI continues");
+    }
+#elif CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM
     if (!medve_storage_mount_fresh()) {
         ESP_LOGW(TAG, "Fresh userdata unmounted; no auto-format, UI continues");
     }

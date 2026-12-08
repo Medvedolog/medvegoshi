@@ -15,6 +15,11 @@
 #include "esp_log.h"
 #include "esp_partition.h"
 #include "esp_littlefs.h"
+#if CONFIG_MEDVE_NATIVE_FRESH_AUTO_BLANK
+#include "fresh_layout.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#endif
 
 static const char *TAG = "medve_storage";
 static bool mounted;
@@ -76,10 +81,10 @@ bool medve_storage_mount_fresh(void)
                  (unsigned)used, (unsigned)total);
     return true;
 }
-#if CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING
-bool medve_storage_provision_blank(bool user_confirmed)
+#if CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING || CONFIG_MEDVE_NATIVE_FRESH_AUTO_BLANK
+static bool provision_erased_userdata(void)
 {
-    if (!user_confirmed || mounted || !medve_storage_fresh_layout_valid())
+    if (mounted || !medve_storage_fresh_layout_valid())
         return false;
     const esp_partition_t *data = esp_partition_find_first(
         ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_LITTLEFS,
@@ -90,6 +95,10 @@ bool medve_storage_provision_blank(bool user_confirmed)
        partition. Never format an existing or partially erased volume. */
     uint8_t block[1024];
     for (size_t offset = 0; offset < data->size; offset += sizeof(block)) {
+#if CONFIG_MEDVE_NATIVE_FRESH_AUTO_BLANK
+        /* Yield periodically while scanning the entire ~10 MiB partition. */
+        if (offset && offset % (128 * 1024) == 0) vTaskDelay(1);
+#endif
         if (esp_partition_read(data, offset, block, sizeof(block)) != ESP_OK)
             return false;
         for (size_t i = 0; i < sizeof(block); ++i) {
@@ -100,9 +109,7 @@ bool medve_storage_provision_blank(bool user_confirmed)
         }
     }
 
-    /* Only after user consent + exact partition layout + all-FF scan.
-       This is intentionally separate from normal mount, which never
-       formats on failure. */
+    /* The caller authorizes this path; the full all-FF scan is final. */
     const esp_vfs_littlefs_conf_t cfg = {
         .base_path = "/data",
         .partition_label = "userdata",
@@ -119,11 +126,28 @@ bool medve_storage_provision_blank(bool user_confirmed)
     ESP_LOGI(TAG, "Explicit provisioning of blank userdata succeeded");
     return true;
 }
-#else
+#endif
 bool medve_storage_provision_blank(bool user_confirmed)
 {
+#if CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING
+    return user_confirmed && provision_erased_userdata();
+#else
     (void)user_confirmed;
     return false;
+#endif
+}
+
+#if CONFIG_MEDVE_NATIVE_FRESH_AUTO_BLANK
+bool medve_storage_boot_oneclick(void)
+{
+    if (!medve_exact_fresh_table()) {
+        ESP_LOGE(TAG, "Clean installation: exact partition map required");
+        return false;
+    }
+    const bool ready = medve_storage_mount_fresh() || provision_erased_userdata();
+    if (ready) ESP_LOGI(TAG, "MEDVE_ONECLICK_STORAGE_READY");
+    else ESP_LOGE(TAG, "MEDVE_ONECLICK_STORAGE_FAILED: no further recovery attempted");
+    return ready;
 }
 #endif
 bool medve_storage_is_mounted(void) { return mounted; }

@@ -754,7 +754,13 @@ static void create_pages(void)
     lv_obj_center(storage_back_label);
     lv_obj_add_event_cb(storage_back, back_cb, LV_EVENT_CLICKED, NULL);
 #endif
-    lv_obj_t *foot = make_label(screen_home, "Native Zoo N2P", 220);
+#if CONFIG_MEDVE_NATIVE_FRESH_AUTO_BLANK
+    const char *footer = medve_storage_is_mounted()
+        ? "Хранилище готово" : "Хранилище недоступно";
+#else
+    const char *footer = "Native Zoo N2P";
+#endif
+    lv_obj_t *foot = make_label(screen_home, footer, 220);
     lv_obj_align(foot, LV_ALIGN_BOTTOM_MID, 0, -2);
 
     screen_diag = make_page();

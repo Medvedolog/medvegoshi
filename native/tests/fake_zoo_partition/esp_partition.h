@@ -33,3 +33,8 @@ const esp_partition_t *esp_partition_get(esp_partition_iterator_t it);
 esp_partition_iterator_t esp_partition_next(esp_partition_iterator_t it);
 void esp_partition_iterator_release(esp_partition_iterator_t it);
 
+#include <stddef.h>
+const esp_partition_t *esp_partition_find_first(esp_partition_type_t type,
+                                  esp_partition_subtype_t subtype, const char *label);
+int esp_partition_read(const esp_partition_t *partition, size_t offset,
+                       void *data, size_t length);

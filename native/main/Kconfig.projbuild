@@ -144,4 +144,15 @@ menu "MedveGoshi Native diagnostics"
             regular boot, on mount failure, or over existing data.
             Experimental; requires hardware validation.
 
+    config MEDVE_NATIVE_FRESH_AUTO_BLANK
+        bool "Initialize erased userdata in the one-click clean installer image"
+        depends on MEDVE_NATIVE_ZOO_SPEAKER_BENCH
+        depends on !MEDVE_NATIVE_FRESH_PROVISIONING
+        default n
+        help
+            Only package with the clean installer after full backup and explicit
+            erase approval. Try a normal mount first. Only the exact six-entry
+            fresh map and a fully erased userdata partition allow formatting.
+            Never format a damaged or partly erased existing filesystem.
+
 endmenu
