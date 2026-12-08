@@ -14,3 +14,12 @@ size_t medve_zoo_save_encode(const char *actor_id, const medve_zoo_care_t *state
 bool medve_zoo_save_decode(const char *actor_id, const uint8_t *bytes,
                            size_t length, medve_zoo_care_t *state);
 
+
+#include "zoo_lifecycle.h"
+enum { MEDVE_ZOO_RESIDENT_WIRE_BYTES = 72 };
+/* Old MGZ1 care-only records decode as already adult: no lost care and no
+ * surprise reset to an egg. The next normal save upgrades the same NVS key. */
+size_t medve_zoo_resident_encode(const char *actor_id, const medve_zoo_care_t *care,
+                               const medve_zoo_life_t *life, uint8_t *out, size_t capacity);
+bool medve_zoo_resident_decode(const char *actor_id, const uint8_t *bytes, size_t length,
+                              medve_zoo_care_t *care, medve_zoo_life_t *life);

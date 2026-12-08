@@ -7,15 +7,16 @@ and must not be used as an in-place migration of existing MicroPython
 devices. See [N2T lab bundle](docs/N2T-FRESH-LAB-KIT.md).
 
 The build uses ESP-IDF 5.5.2 and targets only LCDWIKI ES3C28P. Pip and
-Ryska have independent C touch-interactive screens; a 14-pet catalogue
-shows the other 12 as still unported. Both C pets can persist in separate
-NVS namespaces on the experimental verified fresh layout; the legacy
+Ryska have independent C touch-interactive screens. The other 12 play on the
+[shared native Zoo lifecycle screen](docs/N3-ZOO-ADULT-ROSTER.md) with original
+art and isolated life/care saves. All use distinct NVS keys or namespaces on
+the experimentally verified fresh layout; the legacy
 diagnostic firmware remains read-only. Independent host tests verify the
 save isolation and the fresh image manifest. Physical tests pending. The current `main` and `feature/russian-game-ui` MicroPython projects are **unchanged**.
 
 This folder is the first *real C firmware source* for the gradual, unified native migration specified in [the migration TZ](../docs/MEDVEGOSHI-NATIVE-MIGRATION-TZ.md). It targets **LCDWIKI ES3C28P** (ESP32-S3, ILI9341 SPI 240×320, FT6336 family touch, ES8311, 16 MiB flash). Do not use this build for Waveshare IPS 1.83 or AMOLED V1/V2.
 
-## Current N0 functionality
+## Historical N0/N1 bring-up (not current scope)
 
 - Runs under **ESP-IDF v5.5.2**, no MicroPython runtime on device.
 - Initializes the existing ES3C28P ILI9341 panel pins and draws eight 40-pixel RGB565 bands at SPI 40 MHz. Backlight is activated only after drawing.

@@ -10,6 +10,7 @@ const lv_font_t medve_ru_font={0};
 static lv_obj_t objects[32], *visible;
 static size_t objects_used, write_count, invalidations, allocations;
 static int64_t mock_us;
+static bool fail_save;
 static lv_indev_t input;
 static lv_obj_t *make(lv_obj_t *parent)
 {
@@ -36,6 +37,8 @@ STUB2(lv_obj_set_width,lv_obj_t *,int)
 STUB2(lv_obj_remove_flag,lv_obj_t *,int)
 STUB2(lv_obj_add_flag,lv_obj_t *,int)
 STUB1(lv_obj_center,lv_obj_t *)
+void lv_obj_add_state(lv_obj_t *o,int state){assert(state==LV_STATE_DISABLED);o->disabled=true;}
+void lv_obj_remove_state(lv_obj_t *o,int state){assert(state==LV_STATE_DISABLED);o->disabled=false;}
 void lv_obj_set_pos(lv_obj_t *o,int x,int y){o->x=x;o->y=y;}
 void lv_obj_add_event_cb(lv_obj_t *o,lv_event_cb_t cb,int kind,void *arg)
 { assert(o&&cb&&kind==LV_EVENT_CLICKED&&arg); }
@@ -67,16 +70,18 @@ static size_t index_of(const char *id)
 }
 static medve_zoo_care_t stored[MEDVE_ZOO_PET_COUNT];
 static bool saved[MEDVE_ZOO_PET_COUNT];
-medve_zoo_save_status_t medve_zoo_nvs_load_status(const char *id,medve_zoo_care_t *out)
+static medve_zoo_life_t saved_life[MEDVE_ZOO_PET_COUNT];
+medve_zoo_save_status_t medve_zoo_nvs_load_status(const char *id,medve_zoo_care_t *out,medve_zoo_life_t *life)
 {
     size_t i=index_of(id);
     if (!saved[i]) return MEDVE_ZOO_SAVE_EMPTY;
-    *out=stored[i];return MEDVE_ZOO_SAVE_VALID;
+    *out=stored[i];*life=saved_life[i];return MEDVE_ZOO_SAVE_VALID;
 }
-bool medve_zoo_nvs_save(const char *id,const medve_zoo_care_t *state)
+bool medve_zoo_nvs_save(const char *id,const medve_zoo_care_t *state,const medve_zoo_life_t *life)
 {
     size_t i=index_of(id);assert(!medve_zoo_at(i)->playable);
-    stored[i]=*state;saved[i]=true;++write_count;return true;
+    if (fail_save) return false;
+    stored[i]=*state;saved_life[i]=*life;saved[i]=true;++write_count;return true;
 }
 static void tap(action_t action)
 {
@@ -93,6 +98,17 @@ int main(void)
         ++adult;mock_us+=5000000;
         assert(medve_zoo_game_open(p,&home)&&visible==page&&active==&residents[i]);
         assert(!strcmp(title->text,p->name_ru)&&active->care.satiety==80);
+        assert(old_stage==MEDVE_ZOO_LIFE_EGG && controls[ACT_FEED]->disabled);
+        tap(ACT_FEED);
+        assert(active->care.satiety==80);
+        input.point=(lv_point_t){.x=1,.y=35};
+        tap(ACT_TOUCH);assert(active->life.age_minutes==0);
+        input.point=(lv_point_t){.x=120,.y=113};
+        for (unsigned j=0;j<15;++j) tap(ACT_TOUCH);
+        assert(old_cracked && old_stage==MEDVE_ZOO_LIFE_EGG);
+        for (unsigned j=0;j<15;++j) tap(ACT_TOUCH);
+        assert(old_stage==MEDVE_ZOO_LIFE_JUVENILE && !controls[ACT_FEED]->disabled);
+        assert(saved_life[i].age_minutes==1440);
         /* Touch outside the actor does not award affection. */
         input.point=(lv_point_t){.x=1,.y=35};
         tap(ACT_TOUCH);assert(active->care.happiness==80);
@@ -119,8 +135,46 @@ int main(void)
         tap(ACT_BACK);
         assert(!stored[i].asleep&&stored[i].happiness==100);
     }
-    assert(adult==12&&dedicated==2&&allocations==1&&write_count==24&&invalidations>adult);
+    assert(adult==12&&dedicated==2&&allocations==1&&write_count==36&&invalidations>adult);
+    const medve_zoo_pet_t *p=medve_zoo_at(0);
+    memset(&residents[0],0,sizeof residents[0]); /* power-on path */
+    assert(medve_zoo_game_open(p,&home)&&old_stage==MEDVE_ZOO_LIFE_JUVENILE);
+    assert(active->care.happiness==100 && active->life.age_minutes==saved_life[0].age_minutes);
+    active->life.age_minutes=5760-0.01;
+    mock_us+=1000000;tick(NULL);
+    assert(old_stage==MEDVE_ZOO_LIFE_ADULT && saved_life[0].age_minutes>=5760);
+    active->life.age_minutes=(4+active->life.adult_days)*1440-0.01;
+    mock_us+=1000000;tick(NULL);
+    assert(old_stage==MEDVE_ZOO_LIFE_ELDER);
+    active->life.age_minutes=(9+active->life.adult_days)*1440;
+    tick(NULL);assert(!active->life.departed);
+    medve_scene_set(MEDVE_SCENE_NIGHT);
+    tick(NULL);assert(!active->life.departed); /* cosmetic theme is not a clock */
+    tap(ACT_CLOCK);assert(zoo_clock==MEDVE_ZOO_CLOCK_DAY&&!active->life.departed);
+    tap(ACT_CLOCK);assert(zoo_clock==MEDVE_ZOO_CLOCK_NIGHT&&active->life.departed);
+    assert(old_stage==MEDVE_ZOO_LIFE_STAR && controls[ACT_FEED]->disabled && saved_life[0].departed);
+    tap(ACT_BACK);
+    memset(&residents[0],0,sizeof residents[0]);
+    zoo_clock=MEDVE_ZOO_CLOCK_UNKNOWN;
+    assert(medve_zoo_game_open(p,&home)&&old_stage==MEDVE_ZOO_LIFE_STAR);
+    const uint32_t rng=active->rng;
+    fail_save=true;
+    tap(ACT_CLOCK);assert(active->life.departed && active->rng==rng && active->failed && saved_life[0].departed);
+    fail_save=false;
+    tick(NULL);assert(active->life.departed); /* retry throttle */
+    mock_us+=10000000;tick(NULL);
+    assert(old_stage==MEDVE_ZOO_LIFE_EGG&&!saved_life[0].departed&&active->care.happiness==80);
+    tap(ACT_BACK);
+    memset(&residents[0],0,sizeof residents[0]);
+    assert(medve_zoo_game_open(p,&home)&&old_stage==MEDVE_ZOO_LIFE_EGG);
+    /* Natural 10-minute hatch: no taps and no guessed wall clock. */
+    active->life.age_minutes=0;
+    for (unsigned j=0;j<10;++j) {
+        mock_us+=60000000;
+        tick(NULL);
+    }
+    assert(old_stage==MEDVE_ZOO_LIFE_JUVENILE);
     free(pixels);
-    puts("Zoo UI host: all 12 shared screens, isolated care and saves, plus 2 dedicated routes");
+    puts("Zoo UI host: 12 hatch/care/save routes, all five life stages, cold resume and failed rebirth; 2 dedicated routes unchanged");
     return 0;
 }

@@ -1,6 +1,6 @@
-/* Adult Zoo, independent from the dedicated Pip and Ryska profiles.
+/* Native Zoo, independent from the dedicated Pip and Ryska profiles.
  * Original rasterized art, source care math and first Vida movements.
- * No RTC, neural side effects or legacy-save migration. */
+ * No trusted RTC, neural side effects or MicroPython save import. */
 #include "zoo_game_screen.h"
 #include "game_scene.h"
 #include "vida_walk_sleep.h"
@@ -15,13 +15,15 @@
 extern const lv_font_t medve_ru_font;
 enum { W = 240, H = 116, FEET = 104, DEFAULT_X = 120 };
 typedef enum { ACT_FEED, ACT_AFFECTION, ACT_BATH, ACT_MEDICINE,
-               ACT_WALK, ACT_BED, ACT_TOUCH, ACT_BACK, ACT_COUNT } action_t;
+               ACT_WALK, ACT_BED, ACT_TOUCH, ACT_BACK, ACT_CLOCK, ACT_COUNT } action_t;
 
 typedef struct {
     medve_zoo_care_t care;
     medve_vida_state_t vida;
+    medve_zoo_life_t life;
+    double saved_age;
     uint32_t rng;
-    int64_t next_minute, last_saved, action_due, retry_after;
+    int64_t next_minute, last_saved, action_due, retry_after, last_tick;
     medve_zoo_save_status_t loaded;
     bool initialized, manual_sleep, dirty, failed;
 } resident_t;
@@ -29,18 +31,22 @@ typedef struct {
 static resident_t residents[MEDVE_ZOO_PET_COUNT];
 static resident_t *active;
 static const medve_zoo_pet_t *actor;
-static lv_obj_t *page, *return_page, *canvas, *title, *message, *stats, *bed_label;
+static lv_obj_t *page, *return_page, *canvas, *title, *message, *stats, *bed_label, *clock_label;
+static lv_obj_t *controls[ACT_COUNT];
+static medve_zoo_life_clock_t zoo_clock;
 static uint16_t *pixels;
 static medve_zoo_art_pose_t reaction;
 static int64_t reaction_until;
 static const char *feedback;
 static char stats_shown[120];
 static bool bed_shown;
-static int old_x, old_y, old_pose, old_scene;
+static int stage_shown;
+static int old_x, old_y, old_pose, old_scene, old_stage;
+static bool old_cracked;
 static bool old_flip;
 static action_t action_args[ACT_COUNT] = {
     ACT_FEED, ACT_AFFECTION, ACT_BATH, ACT_MEDICINE,
-    ACT_WALK, ACT_BED, ACT_TOUCH, ACT_BACK,
+    ACT_WALK, ACT_BED, ACT_TOUCH, ACT_BACK, ACT_CLOCK,
 };
 
 static uint32_t draw(void *ctx)
@@ -76,16 +82,22 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
     else if (active->care.sick) pose=MEDVE_ZOO_ART_SICK;
     else if (active->care.happiness<30 || active->care.satiety<25) pose=MEDVE_ZOO_ART_SAD;
     else if (now%4400<160) pose=MEDVE_ZOO_ART_BLINK;
-    const bool flip=(frame->fields&MEDVE_VIDA_POSE_FLIP) && frame->flip<0;
+    const medve_zoo_life_stage_t stage=medve_zoo_life_stage(&active->life);
+    const bool stationary=stage==MEDVE_ZOO_LIFE_EGG || stage==MEDVE_ZOO_LIFE_STAR;
+    const bool cracked=stage==MEDVE_ZOO_LIFE_EGG && active->life.age_minutes>=720;
+    const bool flip=!stationary &&(frame->fields&MEDVE_VIDA_POSE_FLIP) && frame->flip<0;
     int x=(int)(frame->x+0.5), y=FEET+(int)frame->dy;
+    if (stationary) { x=DEFAULT_X; y=FEET; }
     if (x<44) x=44;
     if (x>W-45) x=W-45;
-    const medve_scene_phase_t scene=medve_scene_current();
+    const medve_scene_phase_t scene=stage==MEDVE_ZOO_LIFE_STAR || zoo_clock==MEDVE_ZOO_CLOCK_NIGHT ?
+        MEDVE_SCENE_NIGHT : zoo_clock==MEDVE_ZOO_CLOCK_DAY ? MEDVE_SCENE_DAY : medve_scene_current();
     if (x==old_x && y==old_y && (int)pose==old_pose &&
-        old_flip==flip && old_scene==(int)scene) return;
+        old_flip==flip && old_scene==(int)scene && old_stage==(int)stage && old_cracked==cracked) return;
     if (!medve_scene_render(pixels,W,H,scene,0)) return;
-    if (!medve_zoo_art_blit(pixels,W,H,actor->id,pose,x,y,flip)) return;
+    if (!medve_zoo_art_blit_stage(pixels,W,H,actor->id,stage,pose,cracked,x,y,flip)) return;
     old_x=x; old_y=y; old_pose=pose; old_flip=flip; old_scene=(int)scene;
+    old_stage=stage; old_cracked=cracked;
     lv_obj_invalidate(canvas);
 }
 static bool writable(void)
@@ -94,14 +106,15 @@ static bool writable(void)
 }
 static void checkpoint(int64_t now,bool force)
 {
-    if (!active->dirty || !writable()) return;
+    if (!writable() || (!active->dirty && (!force || active->saved_age==active->life.age_minutes))) return;
     if (!force && (now<active->retry_after ||
         !((active->action_due && now>=active->action_due) ||
             now-active->last_saved>=300000))) return;
-    if (medve_zoo_nvs_save(actor->id,&active->care)) {
+    if (medve_zoo_nvs_save(actor->id,&active->care,&active->life)) {
         active->loaded=MEDVE_ZOO_SAVE_VALID;
         active->dirty=active->failed=false;
         active->last_saved=now;
+        active->saved_age=active->life.age_minutes;
         active->action_due=active->retry_after=0;
     } else {
         active->failed=true;
@@ -113,12 +126,76 @@ static void action_changed(int64_t now)
     active->dirty=true;
     if (!active->action_due) active->action_due=now+15000;
 }
+static bool care_stage(medve_zoo_life_stage_t stage)
+{
+    return stage==MEDVE_ZOO_LIFE_JUVENILE || stage==MEDVE_ZOO_LIFE_ADULT ||
+           stage==MEDVE_ZOO_LIFE_ELDER;
+}
+static unsigned adult_days(resident_t *r)
+{
+    return MEDVE_ZOO_LIFE_ADULT_DAYS_MIN + draw(r) %
+        (MEDVE_ZOO_LIFE_ADULT_DAYS_MAX-MEDVE_ZOO_LIFE_ADULT_DAYS_MIN+1);
+}
+static void stage_changed(medve_zoo_life_stage_t stage,int64_t now)
+{
+    action_changed(now);
+    /* A stage transition is durable when storage is ready, not just a pose. */
+    active->action_due=now;
+    if (stage==MEDVE_ZOO_LIFE_JUVENILE) {
+        active->next_minute=now+60000;
+        (void)medve_vida_init(&active->vida,now,DEFAULT_X);
+        say("Я вылупился!",MEDVE_ZOO_ART_HAPPY,now+2000);
+    } else if (stage==MEDVE_ZOO_LIFE_ADULT)
+        say("Я вырос!",MEDVE_ZOO_ART_HAPPY,now+2000);
+    else if (stage==MEDVE_ZOO_LIFE_ELDER)
+        say("Я старенький!",MEDVE_ZOO_ART_IDLE,now+2000);
+    else if (stage==MEDVE_ZOO_LIFE_STAR)
+        say("Питомец стал звездой",MEDVE_ZOO_ART_IDLE,now+2000);
+}
+
+static void rebirth(int64_t now)
+{
+    if (now<active->retry_after || active->loaded==MEDVE_ZOO_SAVE_INVALID) return;
+    const uint32_t prior_rng=active->rng;
+    medve_zoo_life_t candidate;
+    medve_zoo_care_t care;
+    if (!medve_zoo_life_prepare_rebirth(&active->life,zoo_clock,false,adult_days(active),&candidate)) return;
+    medve_zoo_care_init(&care);
+    if (writable() && !medve_zoo_nvs_save(actor->id,&care,&candidate)) {
+        active->rng=prior_rng;
+        active->failed=true;
+        active->retry_after=now+10000;
+        return;
+    }
+    if (writable()) active->loaded=MEDVE_ZOO_SAVE_VALID;
+    active->care=care;
+    active->life=candidate;
+    active->manual_sleep=active->failed=active->dirty=false;
+    active->last_saved=now;
+    active->saved_age=0;
+    active->action_due=active->retry_after=0;
+    active->next_minute=now+60000;
+    (void)medve_vida_init(&active->vida,now,DEFAULT_X);
+    say("Новое яйцо!",MEDVE_ZOO_ART_IDLE,now+2000);
+}
 static void update_labels(const medve_vida_frame_t *frame, int64_t now)
 {
     char buf[120];
-    snprintf(buf,sizeof(buf),"Сытость %d   Радость %d\nЭнергия %d   Здоровье %d",
+    const medve_zoo_life_stage_t stage=medve_zoo_life_stage(&active->life);
+    const bool care=care_stage(stage);
+    static const char *const stages[]={"", "Яйцо", "Малыш", "Взрослый", "Пожилой", "Звезда"};
+    if (care) snprintf(buf,sizeof(buf),"Сытость %d   Радость %d\nЭнергия %d   Здоровье %d",
              (int)active->care.satiety,(int)active->care.happiness,
              (int)active->care.energy,(int)active->care.health);
+    else snprintf(buf,sizeof(buf),"%s",stage==MEDVE_ZOO_LIFE_EGG ?
+                  "Коснись яйца, чтобы согреть" : "Новое яйцо появится днём");
+    if (stage_shown!=(int)stage) {
+        for (unsigned i=ACT_FEED;i<=ACT_BED;++i) {
+            if (care) lv_obj_remove_state(controls[i],LV_STATE_DISABLED);
+            else lv_obj_add_state(controls[i],LV_STATE_DISABLED);
+        }
+        stage_shown=stage;
+    }
     if (strcmp(stats_shown,buf)!=0) {
         strcpy(stats_shown,buf);
         lv_label_set_text(stats,buf);
@@ -127,10 +204,15 @@ static void update_labels(const medve_vida_frame_t *frame, int64_t now)
         !writable() ? "Без сохранений" : active->failed ? "Ошибка записи" :
         active->dirty ? "Не сохранено" :
         active->loaded==MEDVE_ZOO_SAVE_VALID ? "Сохранено" : "Новый питомец";
-    const char *line=frame->say ? frame->say :
-        (now<reaction_until && feedback ? feedback : save_status);
+    char normal[120];
+    snprintf(normal,sizeof normal,"%s: %s",stages[stage],save_status);
+    const char *line=care && frame->say ? frame->say :
+        (now<reaction_until && feedback ? feedback : normal);
     const char *shown=lv_label_get_text(message);
     if (strcmp(shown,line)!=0) lv_label_set_text(message,line);
+    const char *clock=zoo_clock==MEDVE_ZOO_CLOCK_UNKNOWN ? "Время" :
+        zoo_clock==MEDVE_ZOO_CLOCK_DAY ? "День" : "Ночь";
+    if (strcmp(lv_label_get_text(clock_label),clock)) lv_label_set_text(clock_label,clock);
     const bool sleepy=sleeping();
     if (sleepy!=bed_shown) {
         bed_shown=sleepy;
@@ -142,7 +224,20 @@ static void tick(lv_timer_t *timer)
     (void)timer;
     if (!active || lv_screen_active()!=page) return;
     const int64_t now=uptime_ms();
-    if (now>=active->next_minute) {
+    const int64_t delta=now-active->last_tick;
+    active->last_tick=now;
+    medve_zoo_life_event_t event=MEDVE_ZOO_LIFE_EVENT_NONE;
+    if (delta>=0) {
+        const uint32_t elapsed=delta>MEDVE_ZOO_LIFE_MAX_STEP_MS ?
+            MEDVE_ZOO_LIFE_MAX_STEP_MS : (uint32_t)delta;
+        (void)medve_zoo_life_advance(&active->life,elapsed,1.0,zoo_clock,&event);
+    }
+    const medve_zoo_life_stage_t stage=medve_zoo_life_stage(&active->life);
+    if (event==MEDVE_ZOO_LIFE_EVENT_REBIRTH_READY) rebirth(now);
+    else if (event!=MEDVE_ZOO_LIFE_EVENT_NONE) stage_changed(stage,now);
+    if (now-active->last_saved>=300000 && active->life.age_minutes!=active->saved_age)
+        active->dirty=true;
+    if (care_stage(stage) && now>=active->next_minute) {
         /* No fabricated calendar or overnight drift. Work only while open. */
         const unsigned cap=2;
         for (unsigned i=0; i<cap && now>=active->next_minute; ++i) {
@@ -158,23 +253,52 @@ static void tick(lv_timer_t *timer)
     checkpoint(now,false);
     medve_vida_frame_t frame;
     medve_vida_random_t rng=vida_rng();
-    if (!medve_vida_step(&active->vida,now,sleeping(),&rng,&frame)) return;
+    if (care_stage(medve_zoo_life_stage(&active->life))) {
+        if (!medve_vida_step(&active->vida,now,sleeping(),&rng,&frame)) return;
+    } else frame=(medve_vida_frame_t){.x=DEFAULT_X};
     paint(&frame,now);
     update_labels(&frame,now);
 }
 
 static void clicked(lv_event_t *event)
 {
-    if (!active) return;
+    if (!active || lv_screen_active()!=page) return;
     const action_t *arg=lv_event_get_user_data(event);
     if (!arg) return;
     if (*arg==ACT_BACK) {
+        tick(NULL);
         checkpoint(uptime_ms(),true);
         active=NULL;
         if (return_page) lv_screen_load(return_page);
         return;
     }
+    tick(NULL); /* Settle time under the pre-click clock and lifecycle. */
     const int64_t now=uptime_ms();
+    if (*arg==ACT_CLOCK) {
+        zoo_clock=(medve_zoo_life_clock_t)((zoo_clock+1)%3);
+        tick(NULL);
+        return;
+    }
+    const medve_zoo_life_stage_t stage=medve_zoo_life_stage(&active->life);
+    if (stage==MEDVE_ZOO_LIFE_EGG && *arg==ACT_TOUCH) {
+        lv_indev_t *indev=lv_indev_active();
+        if (!indev) return;
+        lv_area_t region;
+        lv_point_t point;
+        lv_obj_get_coords(canvas,&region);
+        lv_indev_get_point(indev,&point);
+        const int x=point.x-region.x1-DEFAULT_X, y=point.y-region.y1-FEET;
+        if (x<=-34 || x>=34 || y<=-65 || y>=7 || !medve_zoo_life_warm_egg(&active->life)) return;
+        const medve_zoo_life_stage_t warmed=medve_zoo_life_stage(&active->life);
+        if (warmed!=stage) stage_changed(warmed,now);
+        else {
+            action_changed(now);
+            say("Яйцу теплее",MEDVE_ZOO_ART_IDLE,now+850);
+        }
+        tick(NULL);
+        return;
+    }
+    if (!care_stage(stage)) return;
     if (*arg==ACT_BED) {
         if (sleeping()) {
             active->manual_sleep=false;
@@ -190,7 +314,7 @@ static void clicked(lv_event_t *event)
     } else if (*arg==ACT_WALK) {
         medve_vida_random_t rng=vida_rng();
         if (sleeping()) say("Питомец спит",MEDVE_ZOO_ART_ASLEEP,now+1600);
-        else if (medve_vida_walk_start(&active->vida,now,false,&rng))
+        else if (medve_vida_walk_start(&active->vida,now,stage==MEDVE_ZOO_LIFE_ELDER,&rng))
             say("Пойдём гулять!",MEDVE_ZOO_ART_HAPPY,now+1800);
     } else {
         if (*arg==ACT_TOUCH) {
@@ -200,7 +324,7 @@ static void clicked(lv_event_t *event)
             lv_point_t point;
             lv_obj_get_coords(canvas,&region);
             lv_indev_get_point(indev,&point);
-            if (!medve_zoo_art_hit(actor->id,(medve_zoo_art_pose_t)old_pose,
+            if (!medve_zoo_art_hit_stage(actor->id,stage,(medve_zoo_art_pose_t)old_pose,
                                    old_x,old_y,old_flip,
                                    point.x-region.x1,point.y-region.y1)) return;
         }
@@ -244,6 +368,7 @@ static lv_obj_t *label(lv_obj_t *parent,const char *text,int x,int y,int w)
 static lv_obj_t *button(const char *text,int x,int y,int w,int h,action_t action)
 {
     lv_obj_t *b=lv_button_create(page);
+    controls[action]=b;
     lv_obj_set_pos(b,x,y);
     lv_obj_set_size(b,w,h);
     lv_obj_set_style_bg_color(b,lv_color_hex(0x0F766E),0);
@@ -262,7 +387,8 @@ static bool create(void)
     lv_obj_set_style_border_width(page,0,0);
     lv_obj_set_style_bg_color(page,lv_color_hex(0x111827),0);
     lv_obj_set_style_text_color(page,lv_color_hex(0xF8FAFC),0);
-    title=label(page,"",3,6,150);
+    title=label(page,"",3,6,107);
+    clock_label=button("Время",113,2,46,30,ACT_CLOCK);
     (void)button("Назад",161,2,74,30,ACT_BACK);
     canvas=lv_canvas_create(page);
     lv_obj_set_pos(canvas,0,34);
@@ -293,18 +419,24 @@ bool medve_zoo_game_open(const medve_zoo_pet_t *animal,lv_obj_t *back)
     const int64_t now=uptime_ms();
     if (!active->initialized) {
         medve_zoo_care_init(&active->care);
-        active->loaded=medve_zoo_nvs_load_status(actor->id,&active->care);
+        active->rng=UINT32_C(0xA341316C)^(uint32_t)(i+1)^(uint32_t)now;
+        if (!active->rng) active->rng=UINT32_C(0xA341316C);
+        (void)medve_zoo_life_init(&active->life,adult_days(active));
+        active->loaded=medve_zoo_nvs_load_status(actor->id,&active->care,&active->life);
+        active->saved_age=active->life.age_minutes;
+        if (active->loaded==MEDVE_ZOO_SAVE_EMPTY) action_changed(now);
         active->manual_sleep=active->care.asleep&&!active->care.nap;
         active->last_saved=now;
-        active->rng=UINT32_C(0xA341316C)^(uint32_t)(i+1);
+        active->saved_age=active->life.age_minutes;
         active->initialized=true;
     }
     (void)medve_vida_init(&active->vida,now,DEFAULT_X);
     if (sleeping()) (void)medve_vida_restore_sleep(&active->vida,now);
     active->next_minute=now+60000;
+    active->last_tick=now;
     stats_shown[0]='\0';
     reaction_until=0;
-    old_pose=-1;
+    old_pose=stage_shown=-1;
     bed_shown=!sleeping();
     lv_label_set_text(title,animal->name_ru);
     lv_screen_load(page);

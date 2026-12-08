@@ -48,7 +48,7 @@ int main(void)
         for (int pose = 0; pose < MEDVE_ZOO_ART_POSE_COUNT; ++pose) {
             reset(canvas, W, H);
             assert(medve_zoo_art_blit(canvas, W, H, ids[i], pose, CX, FEET, false));
-            assert(digest(canvas) == zoo_art_golden_hashes[i][pose]);
+            assert(digest(canvas) == zoo_art_golden_hashes[i][0][pose]);
             assert(canvas[0] == BG && canvas[W*H-1] == BG);
             assert(!medve_zoo_art_hit(ids[i],pose,CX,FEET,false,0,0));
             size_t opaque=0;
@@ -83,6 +83,25 @@ int main(void)
             ++checks;
         }
     }
-    printf("Zoo source art: %u poses decoded, matched, mirrored and clipped\n", checks);
+    const medve_zoo_life_stage_t stages[]={MEDVE_ZOO_LIFE_JUVENILE,MEDVE_ZOO_LIFE_ELDER};
+    for (size_t i=0;i<sizeof ids/sizeof ids[0];++i)
+        for (unsigned s=0;s<2;++s) for (int p=0;p<MEDVE_ZOO_ART_POSE_COUNT;++p) {
+            reset(canvas,W,H);
+            assert(medve_zoo_art_blit_stage(canvas,W,H,ids[i],stages[s],p,false,CX,FEET,false));
+            assert(digest(canvas)==zoo_art_golden_hashes[i][s+1][p]);
+            size_t opaque=0;
+            while (opaque<W*H && canvas[opaque]==BG) ++opaque;
+            assert(opaque<W*H && medve_zoo_art_hit_stage(ids[i],stages[s],p,CX,FEET,false,
+                                                         opaque%W,opaque/W));
+            ++checks;
+        }
+    for (unsigned i=0;i<3;++i) {
+        reset(canvas,W,H);
+        assert(medve_zoo_art_blit_stage(canvas,W,H,"capi",
+            i==2?MEDVE_ZOO_LIFE_STAR:MEDVE_ZOO_LIFE_EGG,MEDVE_ZOO_ART_IDLE,i==1,CX,FEET,false));
+        assert(digest(canvas)==zoo_art_special_hashes[i]);
+        ++checks;
+    }
+    printf("Zoo source art: %u source frames verified; mirror/clip checked on adult poses\n", checks);
     return 0;
 }

@@ -1,5 +1,5 @@
 /* Native Zoo adult NVS, only with the verified fresh partition profile.
- * The UI owner task must serialize these operations. No migration or erase.
+ * The UI owner task must serialize these operations. No MicroPython import or erase.
  */
 #pragma once
 #include "zoo_save.h"
@@ -12,6 +12,6 @@ typedef enum {
 /* A corrupt, wrong-actor or unreadable record is not an empty slot.
  * Only VALID changes *state. Save rechecks prior state even if caller did not. */
 medve_zoo_save_status_t medve_zoo_nvs_load_status(const char *actor_id,
-                                                  medve_zoo_care_t *state);
-bool medve_zoo_nvs_save(const char *actor_id,const medve_zoo_care_t *state);
+                                                  medve_zoo_care_t *state, medve_zoo_life_t *life);
+bool medve_zoo_nvs_save(const char *actor_id,const medve_zoo_care_t *state, const medve_zoo_life_t *life);
 

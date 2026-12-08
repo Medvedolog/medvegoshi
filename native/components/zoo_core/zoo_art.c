@@ -11,14 +11,14 @@ typedef struct {
 
 typedef struct {
     const char *id;
-    medve_zoo_art_frame_t poses[MEDVE_ZOO_ART_POSE_COUNT];
+    medve_zoo_art_frame_t poses[3][MEDVE_ZOO_ART_POSE_COUNT];
 } medve_zoo_art_actor_t;
 
 #include "zoo_art_data.inc"
 
 _Static_assert(sizeof zoo_art_actors / sizeof zoo_art_actors[0] == 14,
                "Revalidate the complete bundled roster");
-_Static_assert(sizeof zoo_art_rle <= 384u * 1024u, "Zoo art flash budget");
+_Static_assert(sizeof zoo_art_rle <= 896u * 1024u, "Zoo art flash budget");
 
 static const medve_zoo_art_actor_t *actor_by_id(const char *id)
 {
@@ -34,17 +34,30 @@ bool medve_zoo_art_has(const char *id)
     return actor_by_id(id) != NULL;
 }
 
-bool medve_zoo_art_blit(uint16_t *pixels, size_t width, size_t height,
-                       const char *id, medve_zoo_art_pose_t pose,
+static const medve_zoo_art_frame_t *frame_for(const char *id,
+    medve_zoo_life_stage_t stage, medve_zoo_art_pose_t pose, bool cracked)
+{
+    const medve_zoo_art_actor_t *actor = actor_by_id(id);
+    if (!actor || (unsigned)pose >= MEDVE_ZOO_ART_POSE_COUNT) return NULL;
+    switch(stage) {
+    case MEDVE_ZOO_LIFE_EGG: return &zoo_art_special[cracked ? 1 : 0];
+    case MEDVE_ZOO_LIFE_JUVENILE: return &actor->poses[1][pose];
+    case MEDVE_ZOO_LIFE_ADULT: return &actor->poses[0][pose];
+    case MEDVE_ZOO_LIFE_ELDER: return &actor->poses[2][pose];
+    case MEDVE_ZOO_LIFE_STAR: return &zoo_art_special[2];
+    default: return NULL;
+    }
+}
+
+bool medve_zoo_art_blit_stage(uint16_t *pixels, size_t width, size_t height,
+                       const char *id, medve_zoo_life_stage_t stage,
+                       medve_zoo_art_pose_t pose, bool cracked,
                        int center_x, int feet_y, bool flip_x)
 {
     if (!pixels || !width || !height || width > INT_MAX || height > INT_MAX ||
-        width > (SIZE_MAX / sizeof *pixels) / height ||
-        (unsigned)pose >= MEDVE_ZOO_ART_POSE_COUNT)
-        return false;
-    const medve_zoo_art_actor_t *actor = actor_by_id(id);
-    if (!actor) return false;
-    const medve_zoo_art_frame_t *frame = &actor->poses[pose];
+        width > (SIZE_MAX / sizeof *pixels) / height) return false;
+    const medve_zoo_art_frame_t *frame = frame_for(id,stage,pose,cracked);
+    if (!frame) return false;
     if (!frame->packed || !frame->w || !frame->h ||
         frame->offset >= sizeof zoo_art_rle ||
         frame->packed > sizeof zoo_art_rle - frame->offset)
@@ -91,13 +104,13 @@ bool medve_zoo_art_blit(uint16_t *pixels, size_t width, size_t height,
     return pixel == count;
 }
 
-bool medve_zoo_art_hit(const char *id, medve_zoo_art_pose_t pose,
-                      int center_x, int feet_y, bool flip_x, int x, int y)
+bool medve_zoo_art_hit_stage(const char *id, medve_zoo_life_stage_t stage,
+                      medve_zoo_art_pose_t pose, int center_x, int feet_y,
+                      bool flip_x, int x, int y)
 {
-    if ((unsigned)pose>=MEDVE_ZOO_ART_POSE_COUNT) return false;
-    const medve_zoo_art_actor_t *actor=actor_by_id(id);
-    if (!actor) return false;
-    const medve_zoo_art_frame_t *frame=&actor->poses[pose];
+    if (stage==MEDVE_ZOO_LIFE_STAR) return false;
+    const medve_zoo_art_frame_t *frame=frame_for(id,stage,pose,false);
+    if (!frame) return false;
     const int64_t dx=flip_x?(int64_t)center_x-x:(int64_t)x-center_x;
     const int64_t col=dx-frame->x, row=(int64_t)y-feet_y-frame->y;
     if (col<0 || row<0 || col>=frame->w || row>=frame->h ||
@@ -117,4 +130,20 @@ bool medve_zoo_art_hit(const char *id, medve_zoo_art_pose_t pose,
         if (!transparent) { input+=2; left-=2; }
     }
     return false;
+}
+
+
+bool medve_zoo_art_blit(uint16_t *pixels, size_t width, size_t height,
+                       const char *id, medve_zoo_art_pose_t pose,
+                       int center_x, int feet_y, bool flip_x)
+{
+    return medve_zoo_art_blit_stage(pixels,width,height,id,MEDVE_ZOO_LIFE_ADULT,
+                                   pose,false,center_x,feet_y,flip_x);
+}
+
+bool medve_zoo_art_hit(const char *id, medve_zoo_art_pose_t pose,
+                      int center_x, int feet_y, bool flip_x, int x, int y)
+{
+    return medve_zoo_art_hit_stage(id,MEDVE_ZOO_LIFE_ADULT,pose,center_x,
+                                  feet_y,flip_x,x,y);
 }

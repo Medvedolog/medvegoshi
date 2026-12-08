@@ -2,7 +2,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-typedef struct lv_obj_t { char text[256]; int x,y; bool canvas; struct lv_obj_t *parent; } lv_obj_t;
+typedef struct lv_obj_t { char text[256]; int x,y; bool canvas, disabled; struct lv_obj_t *parent; } lv_obj_t;
 typedef struct { unsigned unused; } lv_font_t;
 typedef struct { unsigned unused; } lv_timer_t;
 typedef struct { void *user_data; } lv_event_t;
@@ -12,7 +12,7 @@ typedef struct { lv_point_t point; } lv_indev_t;
 typedef void (*lv_event_cb_t)(lv_event_t *);
 typedef void (*lv_timer_cb_t)(lv_timer_t *);
 enum { LV_EVENT_CLICKED=1, LV_OBJ_FLAG_SCROLLABLE=2, LV_OBJ_FLAG_CLICKABLE=4,
-       LV_TEXT_ALIGN_CENTER=1, LV_COLOR_FORMAT_RGB565=1 };
+       LV_STATE_DISABLED=8, LV_TEXT_ALIGN_CENTER=1, LV_COLOR_FORMAT_RGB565=1 };
 lv_obj_t *lv_obj_create(lv_obj_t *);
 lv_obj_t *lv_label_create(lv_obj_t *);
 lv_obj_t *lv_button_create(lv_obj_t *);
@@ -42,3 +42,6 @@ lv_indev_t *lv_indev_active(void);
 void lv_indev_get_point(const lv_indev_t *,lv_point_t *);
 void *lv_event_get_user_data(lv_event_t *);
 uint32_t lv_color_hex(uint32_t);
+
+void lv_obj_add_state(lv_obj_t *,int);
+void lv_obj_remove_state(lv_obj_t *,int);

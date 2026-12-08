@@ -18,7 +18,8 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "native/components/zoo_core/zoo_art_data.inc"
 WIDTH, HEIGHT, CENTER, FEET = 240, 284, 120, 205
 TRANSPARENT = -1
-MAX_BYTES = 384 * 1024
+MAX_BYTES = 896 * 1024
+STAGES = ("adulto", "filhote", "idoso")
 IDS = ("capi", "elefante", "pato", "polvo", "calopsita", "cachorro", "gato",
        "et", "sapinho", "pip", "girafa", "bjorni", "ryska", "fennec")
 POSES = (
@@ -212,37 +213,62 @@ def digest565(pixels):
 def generate():
     drawing = source()
     table, hashes, data, reused = [], [], bytearray(), {}
+    def record(raster):
+        x, y, w, h = crop(raster.pixels)
+        pixels = (raster.pixels[(y+j)*WIDTH+x+i] for j in range(h) for i in range(w))
+        rle = encode(pixels)
+        off = reused.get(rle)
+        if off is None:
+            reused[rle] = off = len(data)
+            data.extend(rle)
+        return (off, len(rle), x-CENTER, y-FEET, w, h), digest565(raster.pixels)
+
     for pet in IDS:
-        row, expected = [], []
-        for name, eyes, mouth, sick, motion, when in POSES:
-            raster = Raster(None, WIDTH, HEIGHT, 2)
-            drawing.usar(raster)
-            drawing.personagem(pet, CENTER, FEET, eyes, mouth, sick,
-                               motion=(motion, when))
-            x, y, w, h = crop(raster.pixels)
-            pixels = (raster.pixels[(y+j)*WIDTH+x+i] for j in range(h) for i in range(w))
-            rle = encode(pixels)
-            off = reused.get(rle)
-            if off is None:
-                reused[rle] = off = len(data)
-                data.extend(rle)
-            row.append((off, len(rle), x-CENTER, y-FEET, w, h))
-            expected.append(digest565(raster.pixels))
-        if len(set(expected)) < 3:
-            raise ValueError(f"{pet}: fewer than three recognizable source poses")
-        table.append(row)
+        stages, expected = [], []
+        for stage in STAGES:
+            row, row_hashes = [], []
+            for name, eyes, mouth, sick, motion, when in POSES:
+                raster = Raster(None, WIDTH, HEIGHT, 2)
+                drawing.usar(raster)
+                drawing.personagem(pet, CENTER, FEET, eyes, mouth, sick,
+                                   fase=stage, motion=(motion, when))
+                frame, hash_value = record(raster)
+                row.append(frame)
+                row_hashes.append(hash_value)
+            if len(set(row_hashes)) < 3:
+                raise ValueError(f"{pet}: fewer than three recognizable {stage} poses")
+            stages.append(row)
+            expected.append(row_hashes)
+        table.append(stages)
         hashes.append(expected)
-    if len(set(row[0] for row in hashes)) != len(IDS):
+    if len(set(row[0][0] for row in hashes)) != len(IDS):
         raise ValueError("two different animals have identical idle art")
+    special = []
+    for crack in (False, True):
+        raster = Raster(None, WIDTH, HEIGHT, 2)
+        drawing.usar(raster)
+        drawing.ovo(CENTER, FEET, racha=crack)
+        special.append(record(raster))
+    raster = Raster(None, WIDTH, HEIGHT, 2)
+    drawing.usar(raster)
+    # The real pet name is rendered by LVGL in the screen title.
+    drawing._medir_texto_jogo = lambda _: None
+    drawing.texto = lambda *_: None
+    drawing.estrela_nome("")
+    # Preserve the source shape but translate the sky anchor into the 116px canvas.
+    shifted = Raster(None, WIDTH, HEIGHT, 2)
+    shifted.pixels[69 * WIDTH:] = raster.pixels[:(HEIGHT - 69) * WIDTH]
+    special.append(record(shifted))
     if len(data) > MAX_BYTES:
         raise ValueError(f"Zoo art {len(data)} exceeds {MAX_BYTES} bytes")
     yield "/* Generated from desenho.py and bundled Zoo face modules; do not commit. */"
-    yield f"/* {len(IDS)} animals, {len(POSES)} poses each, {len(data)} data bytes. */"
+    yield f"/* {len(IDS)} animals, {len(POSES)} poses each in {len(STAGES)} stages, {len(data)} data bytes. */"
     yield "#ifdef MEDVE_ZOO_ART_TEST_HASHES"
-    yield "static const uint32_t zoo_art_golden_hashes[][MEDVE_ZOO_ART_POSE_COUNT] = {"
+    yield "static const uint32_t zoo_art_golden_hashes[][3][MEDVE_ZOO_ART_POSE_COUNT] = {"
     for pet, row in zip(IDS, hashes):
-        yield "    {" + ", ".join(f"UINT32_C(0x{v:08x})" for v in row) + f"}}, /* {pet} */"
+        yield "    {" + ", ".join("{" + ", ".join(f"UINT32_C(0x{v:08x})" for v in poses) + "}" for poses in row) + f"}}, /* {pet} */"
     yield "};"
+    yield "static const uint32_t zoo_art_special_hashes[] = {" + ", ".join(f"UINT32_C(0x{h:08x})" for _, h in special) + "};"
     yield "#else"
     yield "static const uint8_t zoo_art_rle[] = {"
     for i in range(0, len(data), 24):
@@ -251,10 +277,17 @@ def generate():
     yield "static const medve_zoo_art_actor_t zoo_art_actors[] = {"
     for pet, row in zip(IDS, table):
         yield f'    {{"{pet}", {{'
-        for pose, frame in zip(POSES, row):
-            yield ("        {" + ", ".join(str(v) for v in frame) +
-                   "}, /* " + pose[0] + " */")
+        for stage, poses in zip(STAGES, row):
+            yield "      { /* " + stage + " */"
+            for pose, frame in zip(POSES, poses):
+                yield ("        {" + ", ".join(str(v) for v in frame) +
+                       "}, /* " + pose[0] + " */")
+            yield "      },"
         yield "    }},"
+    yield "};"
+    yield "static const medve_zoo_art_frame_t zoo_art_special[] = {"
+    for frame, _ in special:
+        yield "    {" + ", ".join(str(v) for v in frame) + "},"
     yield "};"
     yield "#endif"
 

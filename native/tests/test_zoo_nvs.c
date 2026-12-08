@@ -14,7 +14,7 @@ static const char *const actors[]={
 };
 enum { ACTORS=sizeof actors/sizeof actors[0], EXTRA_BYTES=20 };
 typedef struct {
-    unsigned char bytes[MEDVE_ZOO_CARE_WIRE_BYTES+EXTRA_BYTES];
+    unsigned char bytes[MEDVE_ZOO_RESIDENT_WIRE_BYTES+EXTRA_BYTES];
     size_t size;
 } record_t;
 static record_t records[ACTORS];
@@ -84,7 +84,7 @@ esp_err_t nvs_get_blob(nvs_handle_t h,const char *key,void *dst,size_t *size)
 
 esp_err_t nvs_set_blob(nvs_handle_t h,const char *key,const void *src,size_t size)
 {
-    assert(h==2 && staged_slot<0 && size==MEDVE_ZOO_CARE_WIRE_BYTES);
+    assert(h==2 && staged_slot<0 && size==MEDVE_ZOO_RESIDENT_WIRE_BYTES);
     staged_slot=slot_for(key);
     staged.size=size;
     memcpy(staged.bytes,src,size);
@@ -139,52 +139,68 @@ int main(void)
     assert(!medve_zoo_save_encode("capi",&pet,blob,sizeof blob));
     pet=original;
 
-    assert(!medve_zoo_nvs_save("pip",&pet) && !medve_zoo_nvs_save("ryska",&pet));
-    assert(!medve_zoo_nvs_save("../capi",&pet));
+    medve_zoo_life_t life={.age_minutes=1234.125,.adult_days=21};
+    medve_zoo_life_t read_life={0};
+    uint8_t both[MEDVE_ZOO_RESIDENT_WIRE_BYTES];
+    assert(medve_zoo_resident_encode("capi",&pet,&life,both,sizeof both)==sizeof both);
+    for (size_t j=0;j<sizeof both;++j) for (unsigned bit=1;bit<256;bit<<=1) {
+        both[j]^=(uint8_t)bit;
+        assert(!medve_zoo_resident_decode("capi",both,sizeof both,&out,&read_life));
+        assert(!read_life.adult_days);
+        both[j]^=(uint8_t)bit;
+    }
+    assert(medve_zoo_resident_decode("capi",both,sizeof both,&out,&read_life));
+    assert(read_life.age_minutes==life.age_minutes && read_life.adult_days==21 && !read_life.departed);
+    assert(medve_zoo_save_encode("capi",&pet,blob,sizeof blob)==sizeof blob);
+    assert(medve_zoo_resident_decode("capi",blob,sizeof blob,&out,&read_life));
+    assert(medve_zoo_life_stage(&read_life)==MEDVE_ZOO_LIFE_ADULT);same(&out,&pet);
+    assert(!medve_zoo_nvs_save("pip",&pet,&life) && !medve_zoo_nvs_save("ryska",&pet,&life));
+    assert(!medve_zoo_nvs_save("../capi",&pet,&life));
     partition_count=7; /* extra VFS is not an allowed layout */
-    assert(!medve_zoo_nvs_save("capi",&pet));
+    assert(!medve_zoo_nvs_save("capi",&pet,&life));
     partition_count=5; /* missing PHY descriptor */
-    assert(!medve_zoo_nvs_save("capi",&pet));
+    assert(!medve_zoo_nvs_save("capi",&pet,&life));
     partition_count=6;
     parts[1].address++;
-    assert(!medve_zoo_nvs_save("capi",&pet));
+    assert(!medve_zoo_nvs_save("capi",&pet,&life));
     parts[1].address--;
     parts[1].readonly=true;
-    assert(!medve_zoo_nvs_save("capi",&pet));
+    assert(!medve_zoo_nvs_save("capi",&pet,&life));
     parts[1].readonly=false;
     assert(init_calls==0 && write_calls==0 && read_calls==0);
     init_error=true;
-    assert(!medve_zoo_nvs_save("capi",&pet) && init_calls==1 && write_calls==0);
+    assert(!medve_zoo_nvs_save("capi",&pet,&life) && init_calls==1 && write_calls==0);
     init_error=false;
 
     for (unsigned i=0;i<ACTORS;++i) {
-        assert(medve_zoo_nvs_load_status(actors[i],&out)==MEDVE_ZOO_SAVE_EMPTY);
-        pet.satiety=10.25+i;
-        assert(medve_zoo_nvs_save(actors[i],&pet));
+        assert(medve_zoo_nvs_load_status(actors[i],&out,&read_life)==MEDVE_ZOO_SAVE_EMPTY);
+        pet.satiety=10.25+i; life.age_minutes=1234.125+i;
+        assert(medve_zoo_nvs_save(actors[i],&pet,&life));
     }
     for (unsigned i=0;i<ACTORS;++i) {
-        assert(medve_zoo_nvs_load_status(actors[i],&out)==MEDVE_ZOO_SAVE_VALID);
+        assert(medve_zoo_nvs_load_status(actors[i],&out,&read_life)==MEDVE_ZOO_SAVE_VALID);
         pet.satiety=10.25+i;
         same(&out,&pet);
+        assert(read_life.age_minutes==1234.125+i && read_life.adult_days==21);
     }
     const unsigned before=write_calls;
     const record_t second=records[1];
     records[1]=records[0]; /* valid CRC but wrong actor tag */
-    assert(medve_zoo_nvs_load_status(actors[1],&out)==MEDVE_ZOO_SAVE_INVALID);
-    assert(!medve_zoo_nvs_save(actors[1],&pet) && write_calls==before);
+    assert(medve_zoo_nvs_load_status(actors[1],&out,&read_life)==MEDVE_ZOO_SAVE_INVALID);
+    assert(!medve_zoo_nvs_save(actors[1],&pet,&life) && write_calls==before);
     records[1]=second;
     records[1].size++;
-    assert(!medve_zoo_nvs_save(actors[1],&pet) && write_calls==before);
+    assert(!medve_zoo_nvs_save(actors[1],&pet,&life) && write_calls==before);
     records[1]=second;
     read_error=true;
-    assert(!medve_zoo_nvs_save(actors[1],&pet) && write_calls==before);
+    assert(!medve_zoo_nvs_save(actors[1],&pet,&life) && write_calls==before);
     read_error=false;
     commit_failure=true;
-    assert(!medve_zoo_nvs_save(actors[1],&pet));
+    assert(!medve_zoo_nvs_save(actors[1],&pet,&life));
     commit_failure=false;
     parts[1].encrypted=true;
-    assert(medve_zoo_nvs_load_status(actors[0],&out)==MEDVE_ZOO_SAVE_UNAVAILABLE);
-    puts("Zoo MGZ1: 12 isolated keys, exact layout, CRC/owner, no-overwrite checks passed");
+    assert(medve_zoo_nvs_load_status(actors[0],&out,&read_life)==MEDVE_ZOO_SAVE_UNAVAILABLE);
+    puts("Zoo MGZ1/MGZ2: 12 isolated atomic keys; legacy adoption, CRC and owner checks passed");
     return 0;
 }
 

@@ -115,14 +115,16 @@ jobs:
             -I native/tests/fake_zoo_partition -I native/tests/fake_idf \
             -I native/components/zoo_core -I native/main \
             native/tests/test_zoo_nvs.c native/main/zoo_nvs.c \
-            native/components/zoo_core/zoo_save.c -o build/pip-host/zoo-nvs-test
+            native/components/zoo_core/zoo_save.c native/components/zoo_core/zoo_lifecycle.c \
+            -lm -o build/pip-host/zoo-nvs-test
           build/pip-host/zoo-nvs-test
           cc -std=c11 -O2 -Wall -Wextra -Werror \
             -I native/tests/fake_zoo_ui -I native/main -I native/components/zoo_core \
             native/tests/test_zoo_game_ui.c \
             native/components/zoo_core/zoo_catalog.c native/components/zoo_core/zoo_art.c \
             native/components/zoo_core/zoo_care.c native/components/zoo_core/vida_walk_sleep.c \
-            native/components/zoo_core/game_scene.c -lm -o build/pip-host/zoo-ui-test
+            native/components/zoo_core/game_scene.c native/components/zoo_core/zoo_lifecycle.c \
+            -lm -o build/pip-host/zoo-ui-test
           build/pip-host/zoo-ui-test
       - name: Replay C Zoo walk and sleep against original Vida (N3)
         shell: bash

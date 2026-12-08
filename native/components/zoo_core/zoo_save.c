@@ -116,3 +116,53 @@ bool medve_zoo_save_decode(const char *id, const uint8_t *bytes,
     return true;
 }
 
+
+/* MGZ2: checked MGZ1 prefix (version/magic changed), then age minutes f64,
+ * adult days u8, departure u8, two reserved bytes and outer CRC32.
+ * The former interior CRC checks the care prefix as version 1. */
+size_t medve_zoo_resident_encode(const char *id, const medve_zoo_care_t *care,
+                               const medve_zoo_life_t *life, uint8_t *out, size_t capacity)
+{
+    uint8_t wire[MEDVE_ZOO_RESIDENT_WIRE_BYTES]={0};
+    if (!out || capacity<sizeof wire ||
+        medve_zoo_life_stage(life)==MEDVE_ZOO_LIFE_INVALID ||
+        !medve_zoo_save_encode(id,care,wire,sizeof wire)) return 0;
+    wire[3]='2';
+    wire[4]=2;
+    uint64_t bits;
+    memcpy(&bits,&life->age_minutes,sizeof bits);
+    write_le(wire+56,8,bits);
+    wire[64]=(uint8_t)life->adult_days;
+    wire[65]=life->departed?1:0;
+    write_le(wire+68,4,crc32(wire,68));
+    memcpy(out,wire,sizeof wire);
+    return sizeof wire;
+}
+
+bool medve_zoo_resident_decode(const char *id, const uint8_t *bytes,size_t n,
+                              medve_zoo_care_t *care, medve_zoo_life_t *life)
+{
+    if (!care || !life || !bytes) return false;
+    medve_zoo_care_t c;
+    medve_zoo_life_t l={.age_minutes=4*1440,.adult_days=24};
+    if (n==MEDVE_ZOO_CARE_WIRE_BYTES) {
+        if (!medve_zoo_save_decode(id,bytes,n,&c)) return false;
+    } else {
+        if (n!=MEDVE_ZOO_RESIDENT_WIRE_BYTES || memcmp(bytes,"MGZ2",4) ||
+            bytes[4]!=2 || bytes[65]>1 || bytes[66] || bytes[67] ||
+            read_le(bytes+68,4)!=crc32(bytes,68)) return false;
+        uint8_t prefix[MEDVE_ZOO_CARE_WIRE_BYTES];
+        memcpy(prefix,bytes,sizeof prefix);
+        prefix[3]='1';
+        prefix[4]=1;
+        if (!medve_zoo_save_decode(id,prefix,sizeof prefix,&c)) return false;
+        const uint64_t bits=read_le(bytes+56,8);
+        memcpy(&l.age_minutes,&bits,sizeof bits);
+        l.adult_days=bytes[64];
+        l.departed=bytes[65]!=0;
+        if (medve_zoo_life_stage(&l)==MEDVE_ZOO_LIFE_INVALID) return false;
+    }
+    *care=c;
+    *life=l;
+    return true;
+}
