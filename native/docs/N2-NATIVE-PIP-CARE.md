@@ -26,8 +26,16 @@ the existing `voice.c` sound catalog:
   separate bed button retain their existing behavior. A release must
   be under 300 ms and travel less than 25 source pixels (normalized
   from the native face dimensions). A hold, drag, lost press or page
-  change does not dispatch a poke or wake. Look-at-finger and guided
-  strokes on the face are still unported; the «Ласка» button works.
+  change does not dispatch a poke or wake. On an awake Pip, holding a
+  finger on the face directs his gaze without changing care. For a slow
+  rub the original gates are more than 450 ms and 80 normalized pixels;
+  strokes earn real affection only with recent movement, at roughly
+  half-second intervals. After 2.5 seconds of active petting the love
+  face replaces the happy face. The native speaker profile queues at
+  most one purr per contact so the audio cannot pile up. Changing pages,
+  opening the drawer, losing touch, sleeping, or letting go stops the
+  gesture. Native navigation still uses buttons rather than the upstream
+  app swipe. The «Ласка» button is unchanged.
 - Sleep/wake triggers a checkpoint using **existing** MGP1/CRC NVS
   path, only on the already approved fresh profile; corrupt or
   unreadable records continue to refuse writes. The portable

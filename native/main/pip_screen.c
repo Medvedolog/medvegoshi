@@ -38,6 +38,7 @@ enum { FACE_W = 220, FACE_H = 176 };
 static lv_obj_t *pip_page;
 static lv_obj_t *canvas;
 static medve_pip_face_tap_t face_tap;
+static bool purr_queued;
 static lv_obj_t *mood_label;
 static lv_obj_t *bed_label;
 static int displayed_bed=-1;
@@ -141,6 +142,7 @@ static void paint_face(int mood, float t)
 {
     float look_x, look_y, blink;
     pip_face_motion(t, &look_x, &look_y, &blink);
+    if (!pet.asleep) (void)medve_pip_face_gaze(&face_tap,FACE_W,FACE_H,&look_x,&look_y);
 
     face_t target = {0};
     if (!medve_pip_mood_target(&target, mood, look_x, look_y, blink))
@@ -263,13 +265,36 @@ static void timer_cb(lv_timer_t *timer)
 {
     (void)timer;
     if (!initialized || lv_screen_active() != pip_page ||
-        medve_game_drawer_busy(&game_drawer)) return;
+        medve_game_drawer_busy(&game_drawer)) {
+        medve_pip_face_tap_cancel(&face_tap);
+        return;
+    }
 
     int64_t now = esp_timer_get_time();
     int64_t sim_now = start_epoch +
                       (now - start_us) / INT64_C(1000000);
     if (sim_now > pet.last) {
         pet_update(&pet, sim_now, 0);
+    }
+    if (!pet.asleep) {
+        const medve_pip_face_stroke_t gesture=medve_pip_face_stroke_frame(&face_tap,now);
+        if (gesture.recent) {
+            reaction=gesture.love?PIP_LOVE:PIP_HAPPY;
+            reaction_until_us=now+(gesture.love?INT64_C(2500000):INT64_C(1000000));
+            preview_until_us=0;
+            if (gesture.stroke) {
+                (void)pet_event(&pet,PET_STROKE);
+                mark_changed();
+                (void)medve_snn_lab_pet_event(MEDVE_SNN_PET_PIP,MEDVE_EVENT_CARINHO,now/1000);
+            }
+            /* One purr per contact instead of filling the asynchronous TX queue. */
+            if (!purr_queued && !gesture.love) {
+                purr_queued=true;
+                (void)medve_audio_pip_enqueue(VOICE_PURR);
+            }
+        }
+    } else if (face_tap.petting) {
+        medve_pip_face_tap_cancel(&face_tap);
     }
     /* Persist simulated time at most once per 5 minutes. */
     if (save_available && save_committed && !dirty &&
@@ -293,7 +318,7 @@ static void timer_cb(lv_timer_t *timer)
         lv_label_set_text(mood_label, mood_ru(mood));
         displayed_mood = mood;
     }
-    paint_face(mood, (float)((now - start_us) / INT64_C(1000000)));
+    paint_face(mood, (float)((now - start_us)/1000000.0));
 }
 
 static void on_pet(lv_event_t *event)
@@ -383,8 +408,15 @@ static void on_face_contact(lv_event_t *event)
         }
         lv_point_t p;
         lv_indev_get_point(input,&p);
-        if (code==LV_EVENT_PRESSED) medve_pip_face_tap_begin(&face_tap,now,p.x,p.y);
-        else if (code==LV_EVENT_PRESSING) medve_pip_face_tap_move(&face_tap,p.x,p.y,FACE_W,FACE_H);
+        lv_area_t bounds;
+        lv_obj_get_coords(canvas,&bounds);
+        const int x=p.x-bounds.x1, y=p.y-bounds.y1;
+        if (code==LV_EVENT_PRESSED) {
+            purr_queued=false;
+            medve_pip_face_tap_begin(&face_tap,now,x,y);
+        } else if (code==LV_EVENT_PRESSING) {
+            medve_pip_face_tap_move(&face_tap,now,x,y,FACE_W,FACE_H);
+        }
     }
 }
 

@@ -51,6 +51,10 @@ assert "MEDVE_EVENT_TOQUE" in awake
 contact=pip.split("static void on_face_contact(",1)[1].split("static void on_bed(",1)[0]
 assert "LV_EVENT_CLICKED" not in contact and "on_face_tap, LV_EVENT_CLICKED" not in pip
 assert "if (medve_pip_face_tap_release(&face_tap,now)) on_face_tap();" in contact
+assert "medve_pip_face_gaze(&face_tap,FACE_W,FACE_H,&look_x,&look_y)" in pip
+tick=pip.split("static void timer_cb(",1)[1].split("static void on_pet(",1)[0]
+assert tick.index("if (!pet.asleep)")<tick.index("medve_pip_face_stroke_frame")<tick.index("if (gesture.stroke)")<tick.index("PET_STROKE")
+assert tick.index("medve_pip_face_tap_cancel")<tick.index("medve_pip_face_stroke_frame")
 for e in ("PRESSED","PRESSING","RELEASED","PRESS_LOST","SCREEN_UNLOAD_START"):
     assert f"on_face_contact, LV_EVENT_{e}, NULL)" in pip,e
 assert "N4F5-DUAL-PET-MIC-LAB-UNTESTED" in flow

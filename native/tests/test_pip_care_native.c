@@ -93,7 +93,7 @@ static void face_tap_gate(void)
         if (sleep) (void)pet_event(&p,PET_SLEEP);
         const float initial_love=p.love,initial_annoy=p.annoy;
         medve_pip_face_tap_begin(&g,1000000,100,100);
-        medve_pip_face_tap_move(&g,102,102,220,176);
+        medve_pip_face_tap_move(&g,1100000,102,102,220,176);
         assert(medve_pip_face_tap_release(&g,1150000));
         medve_pip_care_result_t r;
         assert(medve_pip_care_apply(&p,sleep?MEDVE_PIP_CARE_WAKE:MEDVE_PIP_CARE_POKE,&r));
@@ -104,11 +104,11 @@ static void face_tap_gate(void)
     medve_pip_face_tap_begin(&g,1000000,100,100);
     assert(!medve_pip_face_tap_release(&g,1700000)); /* stationary hold */
     medve_pip_face_tap_begin(&g,1000000,100,100);
-    medve_pip_face_tap_move(&g,106,100,220,176);
-    medve_pip_face_tap_move(&g,100,100,220,176);
+    medve_pip_face_tap_move(&g,1050000,106,100,220,176);
+    medve_pip_face_tap_move(&g,1100000,100,100,220,176);
     assert(!medve_pip_face_tap_release(&g,1150000)); /* traveled 25+, zero displacement */
     medve_pip_face_tap_begin(&g,1000000,100,100);
-    medve_pip_face_tap_move(&g,100,110,220,176);
+    medve_pip_face_tap_move(&g,1100000,100,110,220,176);
     assert(!medve_pip_face_tap_release(&g,1150000)); /* normalized vertical distance */
     medve_pip_face_tap_begin(&g,1000000,100,100);
     medve_pip_face_tap_cancel(&g);
@@ -118,6 +118,56 @@ static void face_tap_gate(void)
     medve_pip_face_tap_begin(&g,1000000,100,100);
     assert(!medve_pip_face_tap_release(&g,1300000));
     puts("Pip N2 tap gate: wake/poke, long hold, normalized cumulative drag, cancel, edge timing");
+}
+
+static void face_guided_stroke(void)
+{
+    medve_pip_face_tap_t g={0};
+    float x=99,y=99;
+    medve_pip_face_tap_begin(&g,0,110,88);
+    assert(medve_pip_face_gaze(&g,220,176,&x,&y) && x==0 && y==0);
+    medve_pip_face_tap_move(&g,100000,220,0,220,176);
+    assert(medve_pip_face_gaze(&g,220,176,&x,&y) && x>1.45f && y< -1.45f);
+    assert(!medve_pip_face_stroke_frame(&g,350000).recent);
+    assert(!medve_pip_face_tap_release(&g,360000)); /* fast drag is neither tap nor stroke */
+    assert(!medve_pip_face_gaze(&g,220,176,&x,&y));
+
+    medve_pip_face_tap_begin(&g,0,110,88);
+    for (int i=1;i<=9;++i) {
+        medve_pip_face_tap_move(&g,i*50000,110+(i%2?40:0),88,220,176);
+        assert(!medve_pip_face_stroke_frame(&g,i*50000).recent);
+    }
+    assert(medve_pip_face_gaze(&g,220,176,&x,&y)); /* exact 450ms is too soon */
+    medve_pip_face_tap_move(&g,450001,110,88,220,176);
+    medve_pip_face_stroke_t f=medve_pip_face_stroke_frame(&g,450001);
+    assert(f.recent && !f.stroke && !f.love);
+    assert(!medve_pip_face_gaze(&g,220,176,&x,&y));
+    pet_t p={0};
+    pet_init(&p,INT64_C(1780000000),0,1234);
+    p.love=p.fun=0.25f;
+    unsigned strokes=0;
+    for (int i=1;i<=51;++i) {
+        const int64_t now=450001+i*50000;
+        medve_pip_face_tap_move(&g,now,i%2?150:110,88,220,176);
+        f=medve_pip_face_stroke_frame(&g,now);
+        assert(f.recent);
+        assert(f.stroke==(i%11==0)); /* 500ms alone is not enough */
+        assert(f.love==(i>50));
+        if (f.stroke) { (void)pet_event(&p,PET_STROKE);++strokes; }
+    }
+    assert(strokes==4 && fabsf(p.love-0.45f)<0.00001f && fabsf(p.fun-0.29f)<0.00001f);
+    assert(!medve_pip_face_stroke_frame(&g,3300001).recent); /* last motion expired */
+    assert(!medve_pip_face_tap_release(&g,3300001));
+
+    medve_pip_face_tap_begin(&g,0,0,0);
+    medve_pip_face_tap_move(&g,460000,40,0,220,176);
+    f=medve_pip_face_stroke_frame(&g,460000);
+    assert(f.recent && !f.stroke);
+    medve_pip_face_tap_move(&g,1000000,60,0,220,176);
+    assert(!medve_pip_face_stroke_frame(&g,1000000).stroke); /* no catch-up on late LVGL tick */
+    medve_pip_face_tap_cancel(&g);
+    assert(!medve_pip_face_stroke_frame(&g,1000001).recent);
+    puts("Pip N2: bounded gaze, slow rub, earned strokes, affection tier and cancel");
 }
 
 static void sleeping_face_wake(void)
@@ -185,6 +235,7 @@ int main(void)
     maze_finish_after_clock_catchup();
     sleeping_face_wake();
     face_tap_gate();
+    face_guided_stroke();
     puts("Pip N2 source care: overfed, refused play, stroke, poke and bedtime OK");
     return 0;
 }
