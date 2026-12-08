@@ -70,7 +70,7 @@ static bool roaming;
 static medve_explore_input_t roam_touch;
 static void leave_roam(int64_t now);
 static int old_x, old_y, old_pose, old_scene, old_stage;
-static bool old_cracked;
+static bool old_cracked, old_approach_breath;
 static bool old_flip;
 static unsigned old_sx=1000,old_sy=1000;
 static medve_vida_cue_t companion_motion=MEDVE_VIDA_CUE_COUNT;
@@ -124,6 +124,7 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
     medve_vida_cue_pose_t m;
     int64_t confetti_at=-1, notes_at=-1, frost_at=-1;
     int sparkle_phase=-1, frost_phase=-1;
+    bool breath=false;
     const int64_t elapsed=now-companion_motion_at;
     if (!stationary && !frame->asleep && !active->manual_sleep && !companion_sleep &&
         medve_vida_cue_pose(companion_motion,elapsed,&m)) {
@@ -146,6 +147,11 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
             if (m.dx!=0) pose=MEDVE_ZOO_ART_SURPRISED;
         } else if (companion_motion==MEDVE_VIDA_CUE_STARTLE) {
             if (elapsed<MEDVE_VIDA_STARTLE_FACE_END_MS) pose=MEDVE_ZOO_ART_SURPRISED;
+        } else if (companion_motion==MEDVE_VIDA_CUE_APPROACH) {
+            if (elapsed>960 && elapsed<MEDVE_VIDA_APPROACH_BREATH_END_MS)
+                pose=elapsed>1024 && elapsed<1600?MEDVE_ZOO_ART_EAT:MEDVE_ZOO_ART_HAPPY;
+            breath=elapsed>=MEDVE_VIDA_APPROACH_BREATH_BEGIN_MS &&
+                elapsed<MEDVE_VIDA_APPROACH_BREATH_END_MS;
         } else if (now>=reaction_until) pose=companion_motion_face;
     }
     if (stationary) { x=DEFAULT_X; y=FEET; }
@@ -157,7 +163,7 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
         old_flip==flip && old_scene==(int)scene && old_stage==(int)stage && old_cracked==cracked &&
         old_sx==sx && old_sy==sy && old_confetti_at==confetti_at &&
         old_sparkle_phase==sparkle_phase && old_notes_at==notes_at &&
-        old_frost_at==frost_at && old_frost_phase==frost_phase) return;
+        old_frost_at==frost_at && old_frost_phase==frost_phase && old_approach_breath==breath) return;
     if (!medve_scene_render(pixels,W,H,scene,0)) return;
     if (!medve_zoo_art_blit_scaled(pixels,W,H,actor->id,stage,pose,cracked,x,y,flip,sx,sy)) return;
     int top_offset;
@@ -168,13 +174,16 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
         if (sparkle_phase>=0) (void)medve_vida_spin_sparkles(pixels,W,H,x,y+top_offset,half,now,elapsed);
         if (notes_at>=0) (void)medve_vida_dance_notes(pixels,W,H,x,y+top_offset,half,notes_at);
     }
-    if (frost_at>=0) {
+    if (frost_at>=0 || breath) {
         /* Only Karamelka can get this cue. Use her procedural head centre
          * and half width, scaled for the juvenile sprite and tremble pose. */
         const double scale=0.74*(stage==MEDVE_ZOO_LIFE_JUVENILE?0.62:1.0);
-        (void)medve_vida_tremble_frost(pixels,W,H,x,y-76*scale*sy/1000.0,
-                                      38*scale*sx/1000.0,now,frost_at);
+        const double head=y-76*scale*sy/1000.0;
+        if (frost_at>=0)
+            (void)medve_vida_tremble_frost(pixels,W,H,x,head,38*scale*sx/1000.0,now,frost_at);
+        if (breath) (void)medve_vida_approach_breath(pixels,W,H,x,head,elapsed);
     }
+    old_approach_breath=breath;
     old_frost_at=frost_at;
     old_frost_phase=frost_phase;
     old_confetti_at=confetti_at;
@@ -347,6 +356,7 @@ static void companion_update(int64_t now)
     case MEDVE_COMP_LOOK: pose=MEDVE_ZOO_ART_SURPRISED; break;
     case MEDVE_COMP_SCAN: move=MEDVE_VIDA_CUE_LOOK;break;
     case MEDVE_COMP_STARTLE: move=MEDVE_VIDA_CUE_STARTLE;break;
+    case MEDVE_COMP_APPROACH: move=MEDVE_VIDA_CUE_APPROACH;break;
     case MEDVE_COMP_EAT: pose=MEDVE_ZOO_ART_EAT; break;
     case MEDVE_COMP_JUMP: move=MEDVE_VIDA_CUE_JUMP;pose=MEDVE_ZOO_ART_HAPPY;break;
     case MEDVE_COMP_DANCE: move=MEDVE_VIDA_CUE_DANCE;pose=MEDVE_ZOO_ART_HAPPY;break;

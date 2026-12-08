@@ -418,6 +418,23 @@ int main(void)
     assert(old_pose==MEDVE_ZOO_ART_SURPRISED && old_sy==1000);
     mock_us+=1000;tick(NULL);
     assert(old_pose==MEDVE_ZOO_ART_IDLE && old_sx==1000 && !strcmp(feedback,"Ого!"));
+    reaction_until=0;
+    brain_result=(medve_zoo_companion_result_t){.timestamp=uptime_ms(),.ok=true,
+        .cue={.started=true,.action=3,.motion=MEDVE_COMP_APPROACH,.speech="Погладь|меня!"}};
+    has_result=true;tick(NULL);
+    assert(companion_motion==MEDVE_VIDA_CUE_APPROACH && old_sy==1000 && !old_approach_breath);
+    const int approach_y=old_y;
+    mock_us+=UINT64_C(1600000);tick(NULL);
+    assert(old_y==approach_y+20 && old_sx==1800 && old_sy==1800 && !old_approach_breath);
+    assert(!strcmp(feedback,"Погладь меня!"));
+    mock_us+=1000;tick(NULL);
+    assert(old_approach_breath);
+    mock_us+=894000;tick(NULL);
+    assert(old_approach_breath);
+    mock_us+=1000;tick(NULL);
+    assert(!old_approach_breath);
+    mock_us+=704000;tick(NULL);
+    assert(old_sx==1000 && old_sy==1000 && old_y==approach_y);
     tap(ACT_BACK);
     assert(!companion_running);
     assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_OK&&controls[ACT_MODE]->hidden);

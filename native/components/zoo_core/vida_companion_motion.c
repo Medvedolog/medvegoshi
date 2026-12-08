@@ -11,7 +11,7 @@ static double seg(double u,double a,double b)
 }
 unsigned medve_vida_cue_duration(medve_vida_cue_t motion)
 {
-    static const unsigned d[]={2460,4200,1800,2600,3000,2600,3600,1800};
+    static const unsigned d[]={2460,4200,1800,2600,3000,2600,3600,1800,3200};
     return (unsigned)motion<MEDVE_VIDA_CUE_COUNT?d[motion]:0;
 }
 bool medve_vida_cue_pose(medve_vida_cue_t motion,int64_t elapsed,
@@ -74,6 +74,13 @@ bool medve_vida_cue_pose(medve_vida_cue_t motion,int64_t elapsed,
         } else if (u<0.55) {p.sy=0.86;p.sx=1.1;}
         else if (u<0.8) p.dx=(elapsed/50)%2?0.8:-0.8;
         break;
+    case MEDVE_VIDA_CUE_APPROACH: {
+        const double a=seg(u,0,0.3),b=seg(u,0.78,1);
+        const double k=a*a*(3-2*a)*(1-b*b*(3-2*b));
+        p.sx=p.sy=1+0.8*k;
+        p.dy=20*k;
+        break;
+    }
     default: return false;
     }
     *out=p;
@@ -187,5 +194,16 @@ bool medve_vida_tremble_frost(uint16_t *pixels,size_t w,size_t h,int cx,double h
             fx_rect(pixels,w,h,x-r,y+j,2*r+1,1,UINT16_C(0xefbf));
         }
     }
+    return true;
+}
+
+bool medve_vida_approach_breath(uint16_t *pixels,size_t w,size_t h,int cx,double head,int64_t elapsed)
+{
+    if (!fx_surface(pixels,w,h) || !(head>=INT_MIN && head<=INT_MAX) ||
+        elapsed<MEDVE_VIDA_APPROACH_BREATH_BEGIN_MS ||
+        elapsed>=MEDVE_VIDA_APPROACH_BREATH_END_MS) return false;
+    const int64_t x=(int64_t)cx-14,y=(int64_t)floor(head+2+0.5);
+    for (int j=0;j<12;++j) for (int i=j&1;i<28;i+=2)
+        fx_rect(pixels,w,h,x+i,y+j,1,1,UINT16_C(0xef9f));
     return true;
 }

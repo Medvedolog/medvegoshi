@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory() as d:
     lib.medve_vida_cue_duration.argtypes=[C.c_int]
     lib.medve_vida_cue_duration.restype=C.c_uint
     total=0
-    for i,name in enumerate(("pular","dancar","girar","comemorar","tremer","rir","olhar","susto")):
+    for i,name in enumerate(("pular","dancar","girar","comemorar","tremer","rir","olhar","susto","chegarPerto")):
         duration, original=vida.MOVES[name]
         assert lib.medve_vida_cue_duration(i)==duration
         p=Pose()
@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory() as d:
             assert p.flip==(o.get("flip",1)<0),(name,ms,"flip")
             total+=1
         assert not lib.medve_vida_cue_pose(i,duration+1,C.byref(p))
-    print(f"Zoo 'Сам' movement geometry: {total} source-matched time points, 8 motions")
+    print(f"Zoo 'Сам' movement geometry: {total} source-matched time points, 9 motions")
 
     # Execute the real MicroPython confetti branch with a framebuffer sink.
     # Palette and drawing code come from source, not a second hand-written formula.
@@ -162,3 +162,30 @@ with tempfile.TemporaryDirectory() as d:
                 assert buf[1:-1]==want,(cx,head,half,clock,ms)
                 checked+=1
     print(f"Tremble frost: {checked} original frames, phase and clipping cases")
+
+    breath=lib.medve_vida_approach_breath
+    breath.argtypes=[C.POINTER(C.c_uint16),C.c_size_t,C.c_size_t,C.c_int,C.c_double,C.c_int64]
+    breath.restype=C.c_bool
+    duration,approach=vida.MOVES["chegarPerto"]
+    class Sink:
+        @staticmethod
+        def pixel(x,y,c):
+            if 0<=x<w and 0<=y<h:
+                want[y*w+x]=c
+    scope["_fb"]=Sink()
+    scope["C"]=lambda c: (c[0]>>3)<<11 | (c[1]>>2)<<5 | (c[2]>>3)
+    checked=0
+    for cx,head,step in ((43,19.5,1),(3,-7.3,17),(79,64.5,17),(36,62,19)):
+        for ms in sorted(set(range(0,duration+2,step)) | {1600,1601,2495,2496,duration,duration+1}):
+            want=[0]*(w*h)
+            active=ms<=duration and "bafo" in approach(ms/duration,ms).get("fx",())
+            if active:
+                scope["_fx_depois"]("bafo",dict(cx=cx,top=0,head=head,half=0),ms,ms,0)
+            buf=(C.c_uint16*(w*h+2))()
+            buf[0]=0x1234; buf[-1]=0x5678
+            ptr=C.cast(C.byref(buf,2),C.POINTER(C.c_uint16))
+            assert breath(ptr,w,h,cx,head,ms)==active,(cx,head,ms)
+            assert [buf[0],buf[-1]]==[0x1234,0x5678]
+            assert buf[1:-1]==want,(cx,head,ms)
+            checked+=1
+    print(f"Approach breath: {checked} original frames, pixel shapes and clipping cases")
