@@ -7,6 +7,9 @@ typedef struct {
     bool ok;
     bool checkpoint_warning;
 } medve_zoo_companion_result_t;
+/* Last attempted failed checkpoint for this actor, across UI navigation.
+ * A later successful checkpoint for that actor clears the session warning. */
+bool medve_zoo_companion_save_fault(const char *actor_id);
 bool medve_zoo_companion_available(const char *actor_id);
 bool medve_zoo_companion_start(const char *actor_id);
 void medve_zoo_companion_stop(void);

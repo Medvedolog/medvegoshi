@@ -15,6 +15,7 @@ typedef void (*lv_timer_cb_t)(lv_timer_t *);
 enum { LV_EVENT_CLICKED=1, LV_OBJ_FLAG_SCROLLABLE=2, LV_OBJ_FLAG_CLICKABLE=4,
        LV_EVENT_PRESSED=20, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST,
        LV_OBJ_FLAG_HIDDEN=16, LV_OBJ_FLAG_PRESS_LOCK=32, LV_STATE_DISABLED=8, LV_TEXT_ALIGN_CENTER=1, LV_COLOR_FORMAT_RGB565=1 };
+lv_obj_t *lv_obj_get_child(const lv_obj_t *,int);
 lv_obj_t *lv_obj_create(lv_obj_t *);
 lv_obj_t *lv_label_create(lv_obj_t *);
 lv_obj_t *lv_button_create(lv_obj_t *);

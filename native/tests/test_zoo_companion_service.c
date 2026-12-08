@@ -9,14 +9,18 @@ struct fake_queue { unsigned max, count, size; unsigned char rows[]; };
 static jmp_buf drained;
 static void (*task_fn)(void *);
 static int64_t now_ms=1000;
-static bool mounted=true;
+static bool mounted=true,fail_next_layout;
 int64_t esp_timer_get_time(void) { return now_ms*1000; }
 uint32_t esp_random(void)
 {
     static uint32_t x=UINT32_C(0xb6239382);
     x^=x<<13;x^=x>>17;x^=x<<5;return x;
 }
-bool medve_storage_fresh_layout_valid(void) { return mounted; }
+bool medve_storage_fresh_layout_valid(void)
+{
+    if(fail_next_layout) { fail_next_layout=false;return false; }
+    return mounted;
+}
 bool medve_storage_is_mounted(void) { return mounted; }
 void *heap_caps_malloc(size_t n,unsigned flags)
 {
@@ -126,6 +130,27 @@ int main(void)
     assert(owner && medve_snn_owner_seed(owner)==53129u);
     medve_zoo_companion_stop();pump();
     assert(!owner);
+    /* The departing actor's terminal failure survives starting another
+     * brain and consuming its cue. Neither an empty STOP nor B clears A. */
+    now_ms=4000;
+    assert(medve_zoo_companion_start("cachorro"));pump();
+    assert(medve_zoo_companion_take(&result)&&result.ok);
+    assert(medve_zoo_companion_event(MEDVE_EVENT_COMIDA,4500));pump();
+    fail_next_layout=true;
+    medve_zoo_companion_stop();
+    now_ms=5000;
+    assert(medve_zoo_companion_start("fennec"));pump();
+    assert(medve_zoo_companion_take(&result)&&result.ok);
+    assert(medve_zoo_companion_save_fault("cachorro")&&!medve_zoo_companion_save_fault("fennec"));
+    assert(saved(MEDVE_BRAIN_KARAMELKA,53129u));
+    medve_zoo_companion_stop();pump();
+    assert(medve_zoo_companion_start("cachorro"));pump();
+    medve_zoo_companion_stop();pump();
+    assert(medve_zoo_companion_save_fault("cachorro"));
+    now_ms=6000;assert(medve_zoo_companion_start("cachorro"));pump();
+    assert(medve_zoo_companion_event(MEDVE_EVENT_CARINHO,6200));pump();
+    medve_zoo_companion_stop();pump();
+    assert(!medve_zoo_companion_save_fault("cachorro"));
     vQueueDelete(input);vQueueDelete(output);
     puts("Zoo production worker: full queue, stop-before-start, stale event/cue rejection, isolated saves");
     return 0;

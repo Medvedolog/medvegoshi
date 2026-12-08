@@ -47,6 +47,12 @@ static lv_obj_t *make(lv_obj_t *parent)
     obj->parent=parent;
     return obj;
 }
+lv_obj_t *lv_obj_get_child(const lv_obj_t *parent,int index)
+{
+    for(size_t i=0;i<objects_used;++i)
+        if(objects[i].parent==parent && index--==0)return &objects[i];
+    return NULL;
+}
 lv_obj_t *lv_obj_create(lv_obj_t *p) { return make(p); }
 lv_obj_t *lv_label_create(lv_obj_t *p) { return make(p); }
 lv_obj_t *lv_button_create(lv_obj_t *p) { return make(p); }
@@ -91,7 +97,7 @@ const char *lv_label_get_text(const lv_obj_t *o){return o->text;}
 lv_obj_t *lv_screen_active(void){return visible;}
 void lv_screen_load(lv_obj_t *o){visible=o;}
 lv_timer_t *lv_timer_create(lv_timer_cb_t cb,uint32_t period,void *ctx)
-{ static lv_timer_t timer;assert(cb&&period==80&&!ctx);return &timer; }
+{ static lv_timer_t timer;assert(cb&&(period==80||period==300)&&!ctx);return &timer; }
 lv_indev_t *lv_indev_active(void){return &input;}
 void lv_indev_get_point(const lv_indev_t *i,lv_point_t *point){*point=i->point;}
 void *lv_event_get_user_data(lv_event_t *e){return e->user_data;}
@@ -139,6 +145,9 @@ static unsigned brain_events, brain_starts, brain_carries;
 static medve_reward_event_t last_event;
 static const char *last_brain_actor;
 static medve_zoo_companion_result_t brain_result;
+static const char *fault_actor;
+bool medve_zoo_companion_save_fault(const char *id)
+{ return fault_actor && !strcmp(id,fault_actor); }
 bool medve_zoo_companion_available(const char *id)
 {
     const medve_zoo_pet_t *p=medve_zoo_find(id);
@@ -504,6 +513,14 @@ int main(void)
     assert(medve_zoo_ui_create(true,true));
     medve_zoo_ui_open();
     assert(visible==zoo_list_page);
+    fault_actor="cachorro";
+    update_brain_warnings(NULL);
+    assert(strstr(animal_caption[index_of("cachorro")]->text,"*"));
+    assert(!strstr(animal_caption[index_of("capi")]->text,"*"));
+    assert(strstr(zoo_heading->text,"сбой"));
+    fault_actor=NULL;update_brain_warnings(NULL);
+    assert(!strstr(animal_caption[index_of("cachorro")]->text,"*"));
+
     open_clock(NULL);
     assert(visible==clock_page && !time_applied);
     assert(!strcmp(clock_fields[2]->text,"29") && !strcmp(clock_fields[5]->text,"UTC+03:00"));

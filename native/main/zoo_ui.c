@@ -2,6 +2,7 @@
  * No save writes or character replacement happen in this menu.
  */
 #include "zoo_ui.h"
+#include "zoo_companion_service.h"
 #include "zoo_catalog.h"
 #include "zoo_game_screen.h"
 #include "zoo_wall_clock.h"
@@ -15,6 +16,9 @@ extern const lv_font_t medve_ru_font;
 extern void medve_ui_home(void);
 
 static lv_obj_t *zoo_list_page;
+static lv_obj_t *zoo_heading;
+static lv_obj_t *animal_caption[MEDVE_ZOO_PET_COUNT];
+static bool caption_fault[MEDVE_ZOO_PET_COUNT];
 static lv_obj_t *zoo_detail_page;
 static lv_obj_t *detail_name;
 static lv_obj_t *detail_status;
@@ -48,10 +52,12 @@ static void back_home(lv_event_t *event)
     medve_ui_home();
 }
 
+static void update_brain_warnings(lv_timer_t *timer);
+
 static void back_to_list(lv_event_t *event)
 {
     (void)event;
-    if (zoo_list_page) lv_screen_load(zoo_list_page);
+    if (zoo_list_page) { lv_screen_load(zoo_list_page); update_brain_warnings(NULL); }
 }
 
 static lv_obj_t *make_button(lv_obj_t *parent, const char *text,
@@ -173,6 +179,25 @@ static void choose_animal(lv_event_t *event)
     lv_screen_load(zoo_detail_page);
 }
 
+static void update_brain_warnings(lv_timer_t *timer)
+{
+    (void)timer;
+    if(lv_screen_active()!=zoo_list_page)return;
+    bool any_fault=false;
+    for(size_t i=0;i<medve_zoo_count();++i) {
+        const medve_zoo_pet_t *p=medve_zoo_at(i);
+        const bool fault=!p->playable && medve_zoo_companion_save_fault(p->id);
+        any_fault|=fault;
+        if(fault==caption_fault[i])continue;
+        caption_fault[i]=fault;
+        char line[64];
+        snprintf(line,sizeof line,"%s%s",p->name_ru,fault?" *":"");
+        lv_label_set_text(animal_caption[i],line);
+    }
+    const char *title=any_fault?"Зверята: * сбой обучения":"Мои зверята (14)";
+    if(strcmp(lv_label_get_text(zoo_heading),title))lv_label_set_text(zoo_heading,title);
+}
+
 bool medve_zoo_ui_create(bool pip_available, bool ryska_available)
 {
     if (zoo_list_page) return false;
@@ -180,8 +205,8 @@ bool medve_zoo_ui_create(bool pip_available, bool ryska_available)
     ryska_ready = ryska_available;
 
     zoo_list_page = make_page();
-    lv_obj_t *heading = make_label(zoo_list_page, "Мои зверята (14)", 220);
-    lv_obj_align(heading, LV_ALIGN_TOP_MID, 0, 5);
+    zoo_heading = make_label(zoo_list_page, "Мои зверята (14)", 220);
+    lv_obj_align(zoo_heading, LV_ALIGN_TOP_MID, 0, 5);
 
     lv_obj_t *list = lv_obj_create(zoo_list_page);
     lv_obj_set_size(list, 224, 230);
@@ -198,6 +223,7 @@ bool medve_zoo_ui_create(bool pip_available, bool ryska_available)
         const medve_zoo_pet_t *animal = medve_zoo_at(i);
         lv_obj_t *item = make_button(list, animal->name_ru, 204, 39,
                                      choose_animal, (void *)animal);
+        animal_caption[i]=lv_obj_get_child(item,0);
         const bool available = !animal->playable ||
             ((strcmp(animal->id, "pip") == 0 && pip_ready) ||
              (strcmp(animal->id, "ryska") == 0 && ryska_ready));
@@ -217,10 +243,11 @@ bool medve_zoo_ui_create(bool pip_available, bool ryska_available)
     lv_obj_t *back = make_button(zoo_detail_page, "К зверятам", 202, 42,
                                  back_to_list, NULL);
     lv_obj_align(back, LV_ALIGN_BOTTOM_MID, 0, -10);
+    (void)lv_timer_create(update_brain_warnings,300,NULL);
     return true;
 }
 
 void medve_zoo_ui_open(void)
 {
-    if (zoo_list_page) lv_screen_load(zoo_list_page);
+    if (zoo_list_page) { lv_screen_load(zoo_list_page); update_brain_warnings(NULL); }
 }

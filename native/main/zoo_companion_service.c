@@ -12,6 +12,7 @@
 #include "native_storage.h"
 #include "snn_psram.h"
 #include <stdio.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <errno.h>
 #include <sys/stat.h>
@@ -55,6 +56,9 @@ static medve_snn_owner_t *owner;
 static medve_companion_t state;
 static uint8_t *buffers;
 static bool may_write;
+/* A terminal write error belongs to the pet, not to the current UI request. */
+static _Atomic uint32_t checkpoint_faults;
+_Static_assert(MEDVE_BRAIN_PET_COUNT<=32,"brain warning bitset capacity");
 static int64_t last_save;
 static unsigned owned_generation;
 
@@ -117,6 +121,18 @@ static bool save_owner(void)
     return n && medve_brain_store_save(BRAIN_ROOT,owned_pet,buffers,n,
                              buffers+MEDVE_BRAIN_WIRE_BYTES,MEDVE_BRAIN_WIRE_BYTES);
 }
+static void save_outcome(bool ok)
+{
+    const uint32_t bit=UINT32_C(1)<<(unsigned)owned_pet;
+    if(ok)(void)atomic_fetch_and(&checkpoint_faults,~bit);
+    else (void)atomic_fetch_or(&checkpoint_faults,bit);
+}
+bool medve_zoo_companion_save_fault(const char *actor_id)
+{
+    medve_brain_pet_t pet;
+    return medve_brain_pet_find(actor_id,&pet) &&
+           (atomic_load(&checkpoint_faults)&(UINT32_C(1)<<(unsigned)pet))!=0;
+}
 static void publish(const command_t *cmd, bool ok, bool warned,medve_companion_cue_t cue)
 {
     const publication_t p={.generation=cmd->generation,.pet=cmd->pet,
@@ -148,10 +164,9 @@ static void worker(void *arg)
         }
         if (!owner || cmd.generation!=owned_generation || cmd.pet!=owned_pet) continue;
         if (cmd.kind==STOP) {
-            const bool ok=!learned_since_save || save_owner();
+            if(learned_since_save)save_outcome(save_owner());
             release_owner();
             owned_generation=0;
-            publish(&cmd,ok,!ok,(medve_companion_cue_t){0});
         } else if (cmd.kind==EVENT) {
             if (medve_companion_event(&state,cmd.event,cmd.time)) learned_since_save=true;
         } else if (cmd.kind==CARRY) {
@@ -171,6 +186,7 @@ static void worker(void *arg)
                 cmd.time-last_save>=600000) {
                 last_save=cmd.time;
                 save_warning=!save_owner();
+                save_outcome(!save_warning);
                 if (!save_warning) learned_since_save=false;
             }
             publish(&cmd,true,save_warning,cue);
@@ -246,6 +262,7 @@ bool medve_zoo_companion_take(medve_zoo_companion_result_t *out)
     return true;
 }
 #else
+bool medve_zoo_companion_save_fault(const char *actor_id) { (void)actor_id;return false; }
 bool medve_zoo_companion_available(const char *actor_id) { (void)actor_id;return false; }
 bool medve_zoo_companion_start(const char *actor_id) { (void)actor_id;return false; }
 void medve_zoo_companion_stop(void) {}

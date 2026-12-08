@@ -546,8 +546,9 @@ static void update_labels(const medve_vida_frame_t *frame, int64_t now)
         active->dirty ? "Не сохранено" :
         active->loaded==MEDVE_ZOO_SAVE_VALID ? "Сохранено" : "Новый питомец";
     char normal[120];
-    snprintf(normal,sizeof normal,"%s: %s",stages[stage],companion_warning ?
-             "Проверь память" : medve_zoo_companion_active() ? "Режим «Сам»" : save_status);
+    snprintf(normal,sizeof normal,"%s: %s",stages[stage],
+             medve_zoo_companion_save_fault(actor->id) ? "Обучение не сохранено" :
+             companion_warning ? "Проверь память" : medve_zoo_companion_active() ? "Режим «Сам»" : save_status);
     const char *line=care && frame->say ? frame->say :
         (now<reaction_until && feedback ? feedback : normal);
     const char *shown=lv_label_get_text(message);
