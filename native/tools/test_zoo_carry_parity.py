@@ -19,7 +19,7 @@ void start(int x,int px,int py) {
     medve_carry_cancel(&state);
     medve_carry_begin(&state,1000,x,104,px,py);
 }
-void drag(int x,int y) { medve_carry_drag(&state,x,y); }
+void drag(int now,int x,int y) { medve_carry_drag(&state,now,x,y); }
 int drop(int now) {
     int x=-1;
     medve_carry_release(&state,now,104,&x);
@@ -47,7 +47,7 @@ def main():
                         "-lm","-o",str(output)],check=True)
         native=C.CDLL(str(output))
         native.start.argtypes=[C.c_int]*3
-        native.drag.argtypes=[C.c_int]*2
+        native.drag.argtypes=[C.c_int]*3
         native.drop.argtypes=[C.c_int]
         native.tick.argtypes=[C.c_int,C.POINTER(C.c_double)]
         p=(C.c_double*4)()
@@ -59,7 +59,7 @@ def main():
                     vida.pegar(L,1000,x+1,py_y)
                     native.start(x,x+1,90)
                     vida.arrastar(L,1050,x+1+dx,py_y+dy)
-                    native.drag(x+1+dx,90+dy)
+                    native.drag(1050,x+1+dx,90+dy)
                     for now in (1050,1431,1900,1901,2000):
                         out=vida.passo(L,now,False,"dia")
                         lp=out["lp"]
@@ -82,6 +82,19 @@ def main():
                         wants=[out["x"],lp.get("dy",0),lp["sx"],lp["sy"]]
                         assert all(math.isclose(a,b,abs_tol=1e-10) for a,b in zip(p,wants)), (now,list(p),wants)
                         checked+=1
+        for pace in (100,200,234,300,450):
+            L=vida.nova("capi",1000,120)
+            vida.pegar(L,1000,121,vida.FEET-14)
+            native.start(120,121,90)
+            for i in range(4):
+                t=1050+pace*i
+                x=114 if i%2 else 128
+                vida.arrastar(L,t,x,vida.FEET-14)
+                native.drag(t,x,90)
+                out=vida.passo(L,t,False,"dia")
+                assert native.tick(t,p)==1
+                assert math.isclose(out["x"]+out["lp"]["dx"],p[0],abs_tol=1e-10)
+                checked+=1
     print(f"Zoo carry: {checked} held, fall and landing frames match original Vida")
 
 

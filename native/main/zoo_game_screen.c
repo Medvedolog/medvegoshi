@@ -162,7 +162,7 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
         x=(int)(carry_pose.x+0.5);y=FEET+(int)carry_pose.dy;
         sx=(unsigned)(carry_pose.sx*1000+0.5);sy=(unsigned)(carry_pose.sy*1000+0.5);
         pose=carry_pose.fright?MEDVE_ZOO_ART_SURPRISED:MEDVE_ZOO_ART_IDLE;
-        flip=false;
+        flip=carry_pose.flip;
         if(carry_pose.speak)say("Как высоко!",MEDVE_ZOO_ART_SURPRISED,now+1800);
     } else if (!stationary && !frame->asleep && !active->manual_sleep && !companion_sleep &&
         medve_vida_cue_pose(companion_motion,elapsed,&m)) {
@@ -655,9 +655,9 @@ static void teach_canvas(lv_event_t *event)
         cancel_teach_contact();
         return;
     }
-    const bool enabled=medve_zoo_companion_active() && companion_allowed();
-    if(code==LV_EVENT_PRESSED)teach_suppress_click=enabled;
-    if(!enabled) {
+    const bool teach=medve_zoo_companion_active() && companion_allowed();
+    if(code==LV_EVENT_PRESSED)teach_suppress_click=teach;
+    if(!care_stage(medve_zoo_life_stage(&active->life))) {
         cancel_teach_contact();
         return;
     }
@@ -688,14 +688,15 @@ static void teach_canvas(lv_event_t *event)
                 (void)medve_vida_place(&active->vida,now,old_x);
                 teach_wake(now);
                 companion_motion=MEDVE_VIDA_CUE_COUNT;
-                (void)medve_zoo_companion_carry(now);
+                teach_suppress_click=true; /* dragged body must not enter legacy CLICKED */
+                if(teach)(void)medve_zoo_companion_carry(now);
             }
         }
-        medve_carry_drag(&carry,x,y);
+        medve_carry_drag(&carry,now,x,y);
     } else if(code==LV_EVENT_RELEASED) {
         release_teach_lock();
         if(carry.phase==MEDVE_CARRY_HELD) {
-            medve_carry_drag(&carry,x,y);
+            medve_carry_drag(&carry,now,x,y);
             int placed;
             if(medve_carry_release(&carry,now,FEET,&placed)) {
                 (void)medve_vida_place(&active->vida,now,placed);
@@ -703,6 +704,10 @@ static void teach_canvas(lv_event_t *event)
             }
             medve_zoo_teach_cancel(&teach_contact);
             return;
+        }
+        if(!teach) {
+            medve_zoo_teach_cancel(&teach_contact);
+            return; /* Keep ordinary tap under the existing care button path. */
         }
         switch(medve_zoo_teach_release(&teach_contact,x,y,now)) {
         case MEDVE_ZOO_TEACH_AFFECTION:
@@ -793,6 +798,7 @@ static void clicked(lv_event_t *event)
     }
     if (roaming) return;
     if (*arg==ACT_MODE) {
+        cancel_teach_contact();
         if (medve_zoo_companion_active()) {
             companion_stop();
             if (!sleeping()) (void)medve_vida_wake(&active->vida,now);

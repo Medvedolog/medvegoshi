@@ -665,6 +665,31 @@ int main(void)
     medve_game_drawer_reset(&zoo_drawer);
     assert(medve_zoo_game_open(dog,&home)==MEDVE_ZOO_OPEN_OK&&!roaming&&!zoo_scene_override);
     assert(!controls[ACT_FEED]->hidden && !strcmp(roam_label->text,"Гуляшки"));
+    /* Ordinary care keeps its click action, but drag is exclusive and
+     * does not send a Companion sensor signal in a disabled mode. */
+    assert(!companion_running);
+    if(sleeping())tap(ACT_BED);
+    active->care.happiness=60;
+    const unsigned prior_carries=brain_carries, prior_brain=brain_events;
+    for(unsigned attempt=0;attempt<2;++attempt) {
+        body=(lv_point_t){0};
+        lv_obj_get_coords(canvas,&region);
+        for(int y=0;y<H&&!body.y;++y)for(int x=0;x<W;++x)
+            if(medve_zoo_art_hit_scaled(actor->id,medve_zoo_life_stage(&active->life),
+                (medve_zoo_art_pose_t)old_pose,old_x,old_y,old_flip,x,y,old_sx,old_sy)) {
+                body=(lv_point_t){region.x1+x,region.y1+y};break;
+            }
+        assert(body.y);
+        input.point=body;te.code=LV_EVENT_PRESSED;teach_canvas(&te);
+        if(attempt) {
+            input.point.y-=20;te.code=LV_EVENT_PRESSING;teach_canvas(&te);
+            assert(carry.phase==MEDVE_CARRY_HELD && teach_suppress_click);
+        }
+        te.code=LV_EVENT_RELEASED;teach_canvas(&te);
+        tap(ACT_TOUCH);
+        assert(active->care.happiness==63 && brain_carries==prior_carries && brain_events==prior_brain);
+    }
+
     tap(ACT_BACK);
 
     free(pixels);

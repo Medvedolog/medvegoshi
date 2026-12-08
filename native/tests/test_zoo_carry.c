@@ -10,7 +10,7 @@ int main(void)
             medve_carry_pose_t p;
             assert(medve_carry_begin(&s,1000,120,104,121,90));
             assert(!medve_carry_begin(&s,1000,120,104,121,90));
-            medve_carry_drag(&s,121+dx,90+dy);
+            medve_carry_drag(&s,1050,121+dx,90+dy);
             assert(medve_carry_pose(&s,1900,104,&p) && !p.speak);
             assert(medve_carry_pose(&s,1901,104,&p) && p.speak);
             assert(medve_carry_pose(&s,1902,104,&p) && !p.speak);
@@ -37,6 +37,20 @@ int main(void)
             assert(!medve_carry_pose(&s,land+700,104,&p));
             ++tested;
         }
+    medve_zoo_carry_t shaken={0};
+    medve_carry_pose_t p;
+    assert(medve_carry_begin(&shaken,1000,120,104,121,90));
+    for(unsigned i=0;i<4;++i)
+        medve_carry_drag(&shaken,1050+100*i,(i%2)?114:128,90);
+    assert(medve_carry_pose(&shaken,1350,104,&p) && p.shaking);
+    assert(medve_carry_pose(&shaken,1649,104,&p) && p.shaking);
+    assert(medve_carry_pose(&shaken,1650,104,&p) && !p.shaking);
+    assert(!p.flip);
+    medve_carry_cancel(&shaken);
+    assert(medve_carry_begin(&shaken,1000,120,104,121,90));
+    for(unsigned i=0;i<4;++i)
+        medve_carry_drag(&shaken,1050+400*i,(i%2)?114:128,90);
+    assert(medve_carry_pose(&shaken,2250,104,&p) && !p.shaking);
     medve_zoo_carry_t cancelled={0};
     int placed;
     assert(medve_carry_begin(&cancelled,1000,120,104,120,50));
