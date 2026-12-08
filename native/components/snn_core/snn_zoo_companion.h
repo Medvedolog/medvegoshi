@@ -28,6 +28,7 @@ typedef struct {
 
 bool medve_companion_init(medve_companion_t *state,medve_snn_cerebro_t *brain,
                           int64_t now);
+bool medve_companion_carry(medve_companion_t *s,int64_t now);
 bool medve_companion_event(medve_companion_t *state,medve_reward_event_t event,
                            int64_t now);
 /* Unknown local time is -1. Explicit night only sets the manual night mode;

@@ -72,6 +72,18 @@ bool medve_vida_walk_start(medve_vida_state_t *s, int64_t now, bool slow,
     return true;
 }
 
+bool medve_vida_place(medve_vida_state_t *s,int64_t now,double x)
+{
+    if(!valid_time(s,now) || !valid_x(x))return false;
+    s->last_ms=now;
+    s->x=x;
+    s->move=MEDVE_VIDA_NONE;
+    s->going_sleep=false;
+    s->next_idle_ms=(double)now+1500;
+    s->say=NULL;
+    return true;
+}
+
 bool medve_vida_wake(medve_vida_state_t *s, int64_t now)
 {
     if (!valid_time(s, now)) return false;

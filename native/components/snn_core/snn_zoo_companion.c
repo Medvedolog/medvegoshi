@@ -53,6 +53,17 @@ bool medve_companion_init(medve_companion_t *s,medve_snn_cerebro_t *brain,int64_
     return s->allowed[brain->action_sleep] && s->allowed[brain->action_wake];
 }
 
+bool medve_companion_carry(medve_companion_t *s,int64_t now)
+{
+    if (!s || !s->brain || now<s->last_event || now<s->last_second ||
+        now<0 || now>=INT64_MAX-60000) return false;
+    /* Source Ponte.evento('colo'): body/held encoder cue only,
+     * without changing recent-touch counters, rewards or drives. */
+    s->last_event=now;
+    s->touch_region=0;
+    s->touch_type=2;
+    return true;
+}
 bool medve_companion_event(medve_companion_t *s,medve_reward_event_t event,int64_t now)
 {
     if (!s || !s->brain || now<s->last_event || now<s->last_second ||

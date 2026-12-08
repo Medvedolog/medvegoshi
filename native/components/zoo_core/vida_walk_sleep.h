@@ -66,6 +66,8 @@ bool medve_vida_walk_start(medve_vida_state_t *state, int64_t now_ms,
  * record a lastMove, matching the raw move used by the Python golden. */
 bool medve_vida_walk_replay(medve_vida_state_t *state, int64_t now_ms,
                            double target_x, double duration_ms);
+/* Touch drag interrupts movement and places the pet without saving a position. */
+bool medve_vida_place(medve_vida_state_t *state,int64_t now_ms,double x);
 /* Equivalent to acordar(...), with source's default 60-second awake grace. */
 bool medve_vida_wake(medve_vida_state_t *state, int64_t now_ms);
 /* An explicit owner bedtime overrides wake grace; existing movement ends normally. */

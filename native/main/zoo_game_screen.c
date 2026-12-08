@@ -14,6 +14,7 @@
 #include "zoo_wall_clock.h"
 #include "zoo_companion_service.h"
 #include "zoo_companion_touch.h"
+#include "zoo_carry.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include <stdio.h>
@@ -72,7 +73,8 @@ static bool roaming;
 static medve_game_drawer_t zoo_drawer;
 static bool zoo_scene_override;
 static medve_zoo_teach_contact_t teach_contact;
-static bool teach_suppress_click;
+static medve_zoo_carry_t carry;
+static bool teach_suppress_click,teach_owns_press_lock;
 static medve_explore_input_t roam_touch;
 static void leave_roam(int64_t now);
 static int old_x, old_y, old_pose, old_scene, old_stage;
@@ -154,7 +156,15 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
     int sparkle_phase=-1, frost_phase=-1;
     bool breath=false;
     const int64_t elapsed=now-companion_motion_at;
-    if (!stationary && !frame->asleep && !active->manual_sleep && !companion_sleep &&
+    medve_carry_pose_t carry_pose;
+    const bool carry_visible=!stationary && medve_carry_pose(&carry,now,FEET,&carry_pose);
+    if (carry_visible) {
+        x=(int)(carry_pose.x+0.5);y=FEET+(int)carry_pose.dy;
+        sx=(unsigned)(carry_pose.sx*1000+0.5);sy=(unsigned)(carry_pose.sy*1000+0.5);
+        pose=carry_pose.fright?MEDVE_ZOO_ART_SURPRISED:MEDVE_ZOO_ART_IDLE;
+        flip=false;
+        if(carry_pose.speak)say("Как высоко!",MEDVE_ZOO_ART_SURPRISED,now+1800);
+    } else if (!stationary && !frame->asleep && !active->manual_sleep && !companion_sleep &&
         medve_vida_cue_pose(companion_motion,elapsed,&m)) {
         if (companion_motion==MEDVE_VIDA_CUE_PARTY && elapsed<MEDVE_VIDA_CONFETTI_END_MS) confetti_at=elapsed;
         if (companion_motion==MEDVE_VIDA_CUE_DANCE &&
@@ -183,8 +193,10 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
         } else if (now>=reaction_until) pose=companion_motion_face;
     }
     if (stationary) { x=DEFAULT_X; y=FEET; }
-    if (x<44) x=44;
-    if (x>W-45) x=W-45;
+    if (!carry_visible) {
+        if (x<44) x=44;
+        if (x>W-45) x=W-45;
+    }
     const medve_scene_phase_t scene=zoo_scene(stage==MEDVE_ZOO_LIFE_STAR);
     if (x==old_x && y==old_y && (int)pose==old_pose &&
         old_flip==flip && old_scene==(int)scene && old_stage==(int)stage && old_cracked==cracked &&
@@ -306,9 +318,20 @@ static bool companion_allowed(void)
            care_stage(medve_zoo_life_stage(&active->life)) &&
            medve_zoo_companion_available(actor->id);
 }
-static void companion_stop(void)
+static void release_teach_lock(void)
+{
+    if(canvas && teach_owns_press_lock)lv_obj_remove_flag(canvas,LV_OBJ_FLAG_PRESS_LOCK);
+    teach_owns_press_lock=false;
+}
+static void cancel_teach_contact(void)
 {
     medve_zoo_teach_cancel(&teach_contact);
+    medve_carry_cancel(&carry);
+    release_teach_lock();
+}
+static void companion_stop(void)
+{
+    cancel_teach_contact();
     medve_zoo_companion_stop();
     companion_sleep=false;
     companion_motion=MEDVE_VIDA_CUE_COUNT;
@@ -338,7 +361,7 @@ static void companion_update(int64_t now)
         return;
     }
     if (!medve_zoo_companion_active() || r.timestamp>now ||
-        now-r.timestamp>1800 || !companion_allowed()) return;
+        now-r.timestamp>1800 || !companion_allowed() || carry.phase!=MEDVE_CARRY_IDLE) return;
     /* Source main.py::ocioso_cerebro, separate from the brain's own
        RNG: quiet decisions permit occasional idle walk/look. */
     if (companion_motion!=MEDVE_VIDA_CUE_COUNT &&
@@ -590,7 +613,7 @@ static void tick(lv_timer_t *timer)
     }
     checkpoint(now,false);
     if (medve_game_drawer_busy(&zoo_drawer)) {
-        medve_zoo_teach_cancel(&teach_contact);
+        cancel_teach_contact();
         roam_touch.held=false;
         if(roaming) {
             active->roam.last_step=now;
@@ -604,6 +627,7 @@ static void tick(lv_timer_t *timer)
         paint_roam(now,stage);
         return;
     }
+    medve_carry_advance(&carry,now);
     companion_update(now);
     medve_vida_frame_t frame;
     medve_vida_random_t rng=vida_rng();
@@ -628,18 +652,18 @@ static void teach_canvas(lv_event_t *event)
     const lv_event_code_t code=lv_event_get_code(event);
     if(code==LV_EVENT_PRESS_LOST || !active || lv_screen_active()!=page || roaming ||
        medve_game_drawer_busy(&zoo_drawer)) {
-        medve_zoo_teach_cancel(&teach_contact);
+        cancel_teach_contact();
         return;
     }
     const bool enabled=medve_zoo_companion_active() && companion_allowed();
     if(code==LV_EVENT_PRESSED)teach_suppress_click=enabled;
     if(!enabled) {
-        medve_zoo_teach_cancel(&teach_contact);
+        cancel_teach_contact();
         return;
     }
     lv_indev_t *indev=lv_indev_active();
     if(!indev) {
-        medve_zoo_teach_cancel(&teach_contact);
+        cancel_teach_contact();
         return;
     }
     lv_area_t region;
@@ -651,10 +675,35 @@ static void teach_canvas(lv_event_t *event)
     if(code==LV_EVENT_PRESSED) {
         const bool body=medve_zoo_art_hit_scaled(actor->id,medve_zoo_life_stage(&active->life),
             (medve_zoo_art_pose_t)old_pose,old_x,old_y,old_flip,x,y,old_sx,old_sy);
-        (void)medve_zoo_teach_press(&teach_contact,x,y,now,body);
+        if(medve_zoo_teach_press(&teach_contact,x,y,now,body) && body &&
+           !lv_obj_has_flag(canvas,LV_OBJ_FLAG_PRESS_LOCK)) {
+            lv_obj_add_flag(canvas,LV_OBJ_FLAG_PRESS_LOCK);
+            teach_owns_press_lock=true;
+        }
     } else if(code==LV_EVENT_PRESSING) {
         medve_zoo_teach_move(&teach_contact,x,y);
+        if(teach_contact.down && teach_contact.body && teach_contact.moved &&
+           carry.phase!=MEDVE_CARRY_HELD) {
+            if(medve_carry_begin(&carry,now,old_x,old_y,teach_contact.x,teach_contact.y)) {
+                (void)medve_vida_place(&active->vida,now,old_x);
+                teach_wake(now);
+                companion_motion=MEDVE_VIDA_CUE_COUNT;
+                (void)medve_zoo_companion_carry(now);
+            }
+        }
+        medve_carry_drag(&carry,x,y);
     } else if(code==LV_EVENT_RELEASED) {
+        release_teach_lock();
+        if(carry.phase==MEDVE_CARRY_HELD) {
+            medve_carry_drag(&carry,x,y);
+            int placed;
+            if(medve_carry_release(&carry,now,FEET,&placed)) {
+                (void)medve_vida_place(&active->vida,now,placed);
+                say("Уф!",MEDVE_ZOO_ART_SURPRISED,now+1600);
+            }
+            medve_zoo_teach_cancel(&teach_contact);
+            return;
+        }
         switch(medve_zoo_teach_release(&teach_contact,x,y,now)) {
         case MEDVE_ZOO_TEACH_AFFECTION:
             if(!medve_zoo_companion_event(MEDVE_EVENT_CARINHO,now))break;

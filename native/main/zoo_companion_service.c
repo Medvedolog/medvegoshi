@@ -33,7 +33,7 @@ static const zoo_birth_t *birth_for(const char *id)
         if (!strcmp(zoo_births[i].id,id)) return &zoo_births[i];
     return NULL;
 }
-enum { START, STOP, STEP, EVENT };
+enum { START, STOP, STEP, EVENT, CARRY };
 typedef struct {
     unsigned kind;
     uint32_t generation;
@@ -154,6 +154,8 @@ static void worker(void *arg)
             publish(&cmd,ok,!ok,(medve_companion_cue_t){0});
         } else if (cmd.kind==EVENT) {
             if (medve_companion_event(&state,cmd.event,cmd.time)) learned_since_save=true;
+        } else if (cmd.kind==CARRY) {
+            (void)medve_companion_carry(&state,cmd.time);
         } else if (cmd.kind==STEP) {
             /* Don't act out a backlog left after flash or a stalled display. */
             if (ms()-cmd.time>1800 || cmd.time<state.last_touch || cmd.time<state.last_event) continue;
@@ -224,6 +226,8 @@ void medve_zoo_companion_stop(void)
 bool medve_zoo_companion_active(void) { return selected; }
 bool medve_zoo_companion_event(medve_reward_event_t event,int64_t now)
 { return selected && send(EVENT,now,-1,false,false,event); }
+bool medve_zoo_companion_carry(int64_t now)
+{ return selected && send(CARRY,now,-1,false,false,0); }
 void medve_zoo_companion_tick(int64_t now,int minute,bool weekend,bool night)
 {
     medve_zoo_companion_idle();
@@ -248,6 +252,7 @@ void medve_zoo_companion_stop(void) {}
 void medve_zoo_companion_idle(void) {}
 bool medve_zoo_companion_active(void) { return false; }
 bool medve_zoo_companion_event(medve_reward_event_t event,int64_t now) { (void)event;(void)now;return false; }
+bool medve_zoo_companion_carry(int64_t now) { (void)now;return false; }
 void medve_zoo_companion_tick(int64_t now,int minute,bool weekend,bool night) { (void)now;(void)minute;(void)weekend;(void)night; }
 bool medve_zoo_companion_take(medve_zoo_companion_result_t *out) { (void)out;return false; }
 #endif

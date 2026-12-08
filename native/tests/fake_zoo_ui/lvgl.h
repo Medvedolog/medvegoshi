@@ -2,7 +2,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-typedef struct lv_obj_t { char text[256]; int x,y,w,h; bool canvas, disabled, hidden; struct lv_obj_t *parent; } lv_obj_t;
+typedef struct lv_obj_t { char text[256]; int x,y,w,h; bool canvas, disabled, hidden, press_lock; struct lv_obj_t *parent; } lv_obj_t;
 typedef struct { unsigned unused; } lv_font_t;
 typedef struct { unsigned unused; } lv_timer_t;
 typedef int lv_event_code_t;
@@ -14,7 +14,7 @@ typedef void (*lv_event_cb_t)(lv_event_t *);
 typedef void (*lv_timer_cb_t)(lv_timer_t *);
 enum { LV_EVENT_CLICKED=1, LV_OBJ_FLAG_SCROLLABLE=2, LV_OBJ_FLAG_CLICKABLE=4,
        LV_EVENT_PRESSED=20, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST,
-       LV_OBJ_FLAG_HIDDEN=16, LV_STATE_DISABLED=8, LV_TEXT_ALIGN_CENTER=1, LV_COLOR_FORMAT_RGB565=1 };
+       LV_OBJ_FLAG_HIDDEN=16, LV_OBJ_FLAG_PRESS_LOCK=32, LV_STATE_DISABLED=8, LV_TEXT_ALIGN_CENTER=1, LV_COLOR_FORMAT_RGB565=1 };
 lv_obj_t *lv_obj_create(lv_obj_t *);
 lv_obj_t *lv_label_create(lv_obj_t *);
 lv_obj_t *lv_button_create(lv_obj_t *);
@@ -30,6 +30,7 @@ void lv_obj_set_width(lv_obj_t *,int);
 void lv_obj_set_pos(lv_obj_t *,int,int);
 void lv_obj_remove_flag(lv_obj_t *,int);
 void lv_obj_add_flag(lv_obj_t *,int);
+bool lv_obj_has_flag(const lv_obj_t *,int);
 void lv_obj_center(lv_obj_t *);
 void lv_obj_add_event_cb(lv_obj_t *,lv_event_cb_t,int,void *);
 void lv_obj_get_coords(const lv_obj_t *,lv_area_t *);

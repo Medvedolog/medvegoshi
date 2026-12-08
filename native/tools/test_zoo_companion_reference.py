@@ -27,12 +27,14 @@ from companion import actions, config
 
 EVENTS={
     8:("carinho",1,0,0), 16:("comida",9,None,None), 34:("estrela",0,0,1),
-    58:("toque",10,1,0), 66:("carinho",1,0,0), 79:("shh",5,1,1), 102:("comida",9,None,None),
+    58:("toque",10,1,0), 66:("carinho",1,0,0), 79:("shh",5,1,1), 93:("colo",None,0,2), 102:("comida",9,None,None),
 }
 
 def run_test(driver, clock_known):
     driver.medve_companion_init.argtypes=[C.POINTER(Session),C.POINTER(NativeCerebro),C.c_int64]
     driver.medve_companion_init.restype=C.c_bool
+    driver.medve_companion_carry.argtypes=[C.POINTER(Session),C.c_int64]
+    driver.medve_companion_carry.restype=C.c_bool
     driver.medve_companion_event.argtypes=[C.POINTER(Session),C.c_int,C.c_int64]
     driver.medve_companion_event.restype=C.c_bool
     driver.medve_companion_step.argtypes=[C.POINTER(Session),C.c_int64,C.c_int32,
@@ -91,12 +93,16 @@ def run_test(driver, clock_known):
         region=kind=None
         if i in EVENTS:
             event,e,region,kind=EVENTS[i]
-            last_touch=now-80
-            touches.append(last_touch)
-            if event=="comida":
-                food_until=last_touch+60000
-            py.evento(event,last_touch)
-            assert driver.medve_companion_event(C.byref(s),e,last_touch)
+            event_at=now-80
+            if event!="colo":
+                last_touch=event_at
+                touches.append(last_touch)
+                if event=="comida":
+                    food_until=last_touch+60000
+                py.evento(event,event_at)
+                assert driver.medve_companion_event(C.byref(s),e,event_at)
+            else:
+                assert driver.medve_companion_carry(C.byref(s),event_at)
         observations=dict(minuto=minute, fim_semana=weekend, toques_60s=sum(now-t<60000 for t in touches),
             sem_toque=(now-last_touch)//1000, noite=now_night, bateria=0, carregando=False,
             orient=0,som_nivel=0,outra=0,outra_estado=0,novidade=0,tempo=None,graus=None,

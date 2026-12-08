@@ -63,9 +63,10 @@ STUB3(lv_obj_set_style_border_width,lv_obj_t *,int,int)
 void lv_obj_set_size(lv_obj_t *o,int w,int h){o->w=w;o->h=h;}
 STUB2(lv_obj_set_width,lv_obj_t *,int)
 void lv_obj_remove_flag(lv_obj_t *o,int flag)
-{ if (flag==LV_OBJ_FLAG_HIDDEN) o->hidden=false; }
+{ if (flag==LV_OBJ_FLAG_HIDDEN) o->hidden=false; if (flag==LV_OBJ_FLAG_PRESS_LOCK) o->press_lock=false; }
 void lv_obj_add_flag(lv_obj_t *o,int flag)
-{ if (flag==LV_OBJ_FLAG_HIDDEN) o->hidden=true; }
+{ if (flag==LV_OBJ_FLAG_HIDDEN) o->hidden=true; if (flag==LV_OBJ_FLAG_PRESS_LOCK) o->press_lock=true; }
+bool lv_obj_has_flag(const lv_obj_t *o,int flag){return flag==LV_OBJ_FLAG_PRESS_LOCK && o->press_lock;}
 STUB1(lv_obj_center,lv_obj_t *)
 STUB2(lv_label_set_long_mode,lv_obj_t *,int)
 STUB3(lv_obj_set_style_radius,lv_obj_t *,int,int)
@@ -134,7 +135,7 @@ bool medve_game_drawer_create(medve_game_drawer_t *d,lv_obj_t *owner,
 void medve_game_drawer_reset(medve_game_drawer_t *d){d->open=false;}
 bool medve_game_drawer_busy(const medve_game_drawer_t *d){return d->open;}
 static bool companion_ready, companion_running, has_result;
-static unsigned brain_events, brain_starts;
+static unsigned brain_events, brain_starts, brain_carries;
 static medve_reward_event_t last_event;
 static const char *last_brain_actor;
 static medve_zoo_companion_result_t brain_result;
@@ -158,6 +159,12 @@ bool medve_zoo_companion_event(medve_reward_event_t e,int64_t t)
     last_event=e;
     ++brain_events;
     return true;
+}
+bool medve_zoo_companion_carry(int64_t t)
+{
+    assert(t==uptime_ms());
+    if(!companion_running)return false;
+    ++brain_carries;return true;
 }
 static int brain_minute=-2;
 static bool brain_weekend, brain_night;
@@ -599,6 +606,17 @@ int main(void)
     assert(last_event==MEDVE_EVENT_CARINHO&&brain_events==start_events+4);
     assert(active->care.happiness==(happy>97?100:happy+3));
     tap(ACT_TOUCH);assert(brain_events==start_events+4);
+    input.point=body;te.code=LV_EVENT_PRESSED;teach_canvas(&te);
+    assert(canvas->press_lock);
+    input.point.y-=20;te.code=LV_EVENT_PRESSING;teach_canvas(&te);
+    assert(brain_carries==1&&brain_events==start_events+4&&carry.phase==MEDVE_CARRY_HELD);
+    teach_canvas(&te);assert(brain_carries==1&&brain_events==start_events+4);
+    mock_us+=100000;tick(NULL);assert(old_sy==1070);
+    te.code=LV_EVENT_RELEASED;teach_canvas(&te);
+    assert(!canvas->press_lock && carry.phase==MEDVE_CARRY_FALL && brain_events==start_events+4);
+    mock_us+=50000;tick(NULL);assert(old_sy==1050);
+    mock_us+=400000;tick(NULL);assert(carry.phase==MEDVE_CARRY_LAND && old_sy==820);
+    mock_us+=700000;tick(NULL);assert(carry.phase==MEDVE_CARRY_IDLE);
     tap(ACT_BACK);assert(!companion_running);
     unsigned companion_count=0;
     mock_wall.epoch=UINT64_C(1796716980);

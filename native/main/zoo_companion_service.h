@@ -13,6 +13,7 @@ void medve_zoo_companion_stop(void);
 void medve_zoo_companion_idle(void); /* retry queued stop if needed */
 bool medve_zoo_companion_active(void);
 bool medve_zoo_companion_event(medve_reward_event_t event,int64_t now);
+bool medve_zoo_companion_carry(int64_t now); /* source colo: no direct reward */
 /* Local minute -1 means unknown: never teach a guessed time habit. */
 void medve_zoo_companion_tick(int64_t now,int local_minute,bool weekend,bool night);
 bool medve_zoo_companion_take(medve_zoo_companion_result_t *out);

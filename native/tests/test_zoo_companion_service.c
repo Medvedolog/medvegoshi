@@ -108,6 +108,12 @@ int main(void)
     assert(!learned_since_save && state.last_event<2400);
     publish(&forged,true,false,(medve_companion_cue_t){.started=true});
     assert(!medve_zoo_companion_take(&result));
+    const int64_t last_touch=state.last_touch;
+    const unsigned recent_touches=state.touch_count;
+    assert(medve_zoo_companion_carry(2401));
+    pump();
+    assert(state.touch_type==2 && state.touch_region==0 && state.last_event==2401);
+    assert(state.last_touch==last_touch && state.touch_count==recent_touches && !learned_since_save);
     assert(medve_zoo_companion_event(MEDVE_EVENT_COMIDA,2500));
     now_ms=3000;
     medve_zoo_companion_tick(now_ms,-1,false,false);

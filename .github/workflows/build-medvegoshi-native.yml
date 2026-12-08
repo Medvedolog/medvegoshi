@@ -152,6 +152,13 @@ jobs:
           cc -std=c11 -O2 -Wall -Wextra -Werror -I native/main -I native/components/zoo_core -I build/pip-host \
             native/tests/test_zoo_sfx.c native/main/zoo_sfx.c -o build/pip-host/zoo-sfx
           build/pip-host/zoo-sfx
+      - name: Verify Zoo carry, drop and original landing geometry
+        shell: bash
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I native/components/zoo_core \
+            native/tests/test_zoo_carry.c -lm -o build/pip-host/zoo-carry-test
+          build/pip-host/zoo-carry-test
+          python3 native/tools/test_zoo_carry_parity.py
       - name: Replay C Zoo walk and sleep against original Vida (N3)
         shell: bash
         run: |
