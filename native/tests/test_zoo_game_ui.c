@@ -287,9 +287,27 @@ int main(void)
         .phase=MEDVE_ZOO_CLOCK_DAY,.weekend=true};
     mock_us+=1000000;tick(NULL);
     assert(brain_minute==375 && brain_weekend && !brain_night);
+    const struct { unsigned hour,minute; bool life_night,cerebro_night; } boundaries[]={
+        {17,59,false,false},{18,0,false,true},{21,59,false,true},{22,0,true,true},
+        {5,59,true,true},{6,0,false,false},
+    };
+    for (size_t j=0;j<sizeof boundaries/sizeof boundaries[0];++j) {
+        mock_wall.epoch+=60;
+        mock_wall.hour=boundaries[j].hour;
+        mock_wall.minute=boundaries[j].minute;
+        mock_wall.phase=boundaries[j].life_night ? MEDVE_ZOO_CLOCK_NIGHT : MEDVE_ZOO_CLOCK_DAY;
+        mock_us+=1000000;tick(NULL);
+        assert(brain_minute==(int)(mock_wall.hour*60+mock_wall.minute) && brain_weekend);
+        assert(brain_night==boundaries[j].cerebro_night);
+        assert((life_clock()==MEDVE_ZOO_CLOCK_NIGHT)==boundaries[j].life_night);
+    }
     mock_wall=(medve_zoo_wall_clock_t){0};
     mock_us+=1000000;tick(NULL);
     assert(brain_minute==-1 && !brain_weekend && !brain_night);
+    zoo_clock=MEDVE_ZOO_CLOCK_NIGHT;
+    tick(NULL);
+    assert(brain_minute==-1 && !brain_weekend && brain_night);
+    zoo_clock=MEDVE_ZOO_CLOCK_UNKNOWN;
     reaction_until=0;
     brain_result=(medve_zoo_companion_result_t){.timestamp=uptime_ms(),.ok=true,
         .cue={.started=true,.action=54,.motion=MEDVE_COMP_LOOK,.speech="Погладь|меня!"}};

@@ -246,8 +246,11 @@ static void companion_update(int64_t now)
 {
     if (!companion_allowed() && medve_zoo_companion_active()) companion_stop();
     const int local_minute=wall.epoch ? (int)(60*wall.hour+wall.minute) : -1;
-    medve_zoo_companion_tick(now,local_minute,wall.epoch && wall.weekend,
-                            life_clock()==MEDVE_ZOO_CLOCK_NIGHT);
+    /* main.py's Cerebro senses use 18:00–06:00, independently of
+     * Zoo's 22:00 bedtime and the brain's reward quiet hours. */
+    const bool brain_night=local_minute>=0 ? (wall.hour<6 || wall.hour>=18) :
+                                           life_clock()==MEDVE_ZOO_CLOCK_NIGHT;
+    medve_zoo_companion_tick(now,local_minute,wall.epoch && wall.weekend,brain_night);
     medve_zoo_companion_result_t r;
     if (!medve_zoo_companion_take(&r)) return;
     companion_warning=r.checkpoint_warning;
