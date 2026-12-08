@@ -24,7 +24,9 @@ def package(commit, config, bootloader, table, app, out):
         raise ValueError("Unsafe one-click sdkconfig")
     images = dict(zip(FILES, (p.read_bytes() for p in (bootloader, table, app))))
     components = checked_components(images)
-    if b"MEDVE_ONECLICK_STORAGE_READY\0" not in images["ota_0"]:
+    # ESP-IDF appends the logging reset/newline after the token.
+    if any(token not in images["ota_0"] for token in (
+            b"MEDVE_ONECLICK_STORAGE_READY", b"MEDVE_ONECLICK_STORAGE_FAILED")):
         raise ValueError("Automatic storage initialization missing in the app")
     out.mkdir(parents=True)
     for k, name in FILES.items():

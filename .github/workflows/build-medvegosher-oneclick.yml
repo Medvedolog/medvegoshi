@@ -33,6 +33,101 @@ jobs:
           EOF
           idf.py set-target esp32s3
           idf.py build
+          xtensa-esp32s3-elf-nm build/medvegoshi_native.elf > build/symbols.txt
+          grep -Eq ' [Tt] medve_storage_boot_oneclick          python3 tools/package_oneclick.py --commit "$GITHUB_SHA" --config sdkconfig \
+            --bootloader build/bootloader/bootloader.bin --table build/partition_table/partition-table.bin \
+            --app build/medvegoshi_native.bin --out build/native_oneclick
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oneclick-inputs
+          path: native/build/native_oneclick/
+          if-no-files-found: error
+          retention-days: 7
+
+  build-win64:
+    needs: firmware
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      PYTHONIOENCODING: utf-8
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oneclick-inputs
+          path: build/native_oneclick
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install host packages (no ESP-IDF, no MicroPython build)
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check "Pillow>=11,<13" "pyinstaller>=6.10,<7" "esptool==5.7.0" "mpremote>=1.25,<2" "pyserial==3.5"
+      - name: Test MedveGosher on Windows before making EXE
+        shell: pwsh
+        run: |
+          python -m compileall -q tools/medvegosher
+          python -m unittest discover -s tools/medvegosher/tests -p "test_*.py" -v
+      - name: Icon from original Bjorny pixel art
+        shell: pwsh
+        run: |
+          python -m tools.medvegosher.make_icon --output build/win/bjorni.ico --preview build/win/bjorni-preview.png
+          if (!(Test-Path build/win/bjorni.ico)) { throw "Bjorny icon generation failed" }
+      - name: Compile independent MedveGosher.exe (Windows x64)
+        shell: pwsh
+        run: |
+          $stubDir = (python -c "from esptool.loader import StubFlasher; print(StubFlasher.STUB_DIR)").Trim()
+          Write-Host "esptool stub directory: $stubDir"
+          if (!(Test-Path $stubDir)) { throw "Installed esptool has no flasher stub directory" }
+          $stubs = @(Get-ChildItem -Path $stubDir -Recurse -File -Filter "*.json")
+          Write-Host "Installed stub JSON files:" $stubs.Count
+          $stubs | Select-Object -First 12 -ExpandProperty FullName | ForEach-Object { Write-Host $_ }
+          if ($stubs.Count -eq 0) { throw "No esptool flasher stub JSON on build host" }
+          python -c "from tools.medvegosher.core import verify_esptool_stub_data; print(verify_esptool_stub_data())"
+          python -m PyInstaller --clean --noconfirm --onefile --windowed --name MedveGosher --paths . --icon build/win/bjorni.ico --add-data "build/win/bjorni.ico;." --add-data "build/native_oneclick;native_oneclick" --add-data "$stubDir;esptool/targets/stub_flasher" --collect-submodules esptool --collect-data esptool --collect-submodules mpremote tools/medvegosher/gui.py
+          if (!(Test-Path dist/MedveGosher.exe)) { throw "EXE not produced" }
+          if ((Get-Item dist/MedveGosher.exe).Length -lt 1000000) { throw "EXE unexpectedly small" }
+          python -c "import pefile; p=pefile.PE('dist/MedveGosher.exe'); assert p.FILE_HEADER.Machine == 0x8664, 'Not Windows x64'"
+      - name: Smoke-test the actual packaged EXE and its Tk widgets
+        shell: pwsh
+        run: |
+          $smoke = Join-Path $env:RUNNER_TEMP "medvegosher-frozen-smoke.json"
+          $exe = (Resolve-Path "dist/MedveGosher.exe").Path
+          $proc = Start-Process -FilePath $exe -ArgumentList @("--smoke-test", $smoke) -PassThru
+          try {
+            Wait-Process -Id $proc.Id -Timeout 45 -ErrorAction Stop
+          } catch {
+            $diagnostic = if (Test-Path $smoke) { Get-Content $smoke -Raw -Encoding utf8 } else { "(no smoke report; launcher/import may have failed)" }
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            throw "Frozen EXE did not exit within 45 seconds: $diagnostic"
+          }
+          $proc.Refresh()
+          if ($proc.ExitCode -ne 0) { throw "Frozen EXE failed with exit code $($proc.ExitCode)" }
+          if (!(Test-Path $smoke)) { throw "Frozen EXE did not produce smoke report" }
+          $result = Get-Content $smoke -Raw -Encoding utf8 | ConvertFrom-Json
+          if (!$result.ok -or !$result.frozen -or $result.tabs.Count -ne 4 -or !$result.stub_file -or $result.oneclick_commit -ne $env:GITHUB_SHA) {
+            throw "Frozen EXE smoke report invalid: $(Get-Content $smoke -Raw)"
+          }
+          Write-Host "Frozen EXE smoke succeeded:" (Get-Content $smoke -Raw)
+      - name: Collect standalone app
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/standalone | Out-Null
+          Copy-Item dist/MedveGosher.exe build/standalone/
+          Copy-Item build/win/bjorni.ico build/standalone/
+          Copy-Item build/win/bjorni-preview.png build/standalone/
+          Copy-Item tools/medvegosher/ONECLICK-RU.txt build/standalone/
+          Copy-Item build/native_oneclick/oneclick.json build/standalone/FIRMWARE-MANIFEST.json
+          $sha = (Get-FileHash build/standalone/MedveGosher.exe -Algorithm SHA256).Hash.ToLower()
+          "$sha  MedveGosher.exe" | Set-Content -Encoding ascii build/standalone/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MedveGosher-Windows-x64-ES3C28P-Native-UNTESTED
+          path: build/standalone/
+          if-no-files-found: error
+          retention-days: 30
+ build/symbols.txt
           python3 tools/package_oneclick.py --commit "$GITHUB_SHA" --config sdkconfig \
             --bootloader build/bootloader/bootloader.bin --table build/partition_table/partition-table.bin \
             --app build/medvegoshi_native.bin --out build/native_oneclick
