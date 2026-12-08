@@ -11,7 +11,7 @@ static double seg(double u,double a,double b)
 }
 unsigned medve_vida_cue_duration(medve_vida_cue_t motion)
 {
-    static const unsigned d[]={2460,4200,1800,2600,3000,2600,3600};
+    static const unsigned d[]={2460,4200,1800,2600,3000,2600,3600,1800};
     return (unsigned)motion<MEDVE_VIDA_CUE_COUNT?d[motion]:0;
 }
 bool medve_vida_cue_pose(medve_vida_cue_t motion,int64_t elapsed,
@@ -66,6 +66,14 @@ bool medve_vida_cue_pose(medve_vida_cue_t motion,int64_t elapsed,
         p.flip=left;
         break;
     }
+    case MEDVE_VIDA_CUE_STARTLE:
+        if (u<0.08) {p.sy=0.85;p.sx=1.1;}
+        else if (u<0.45) {
+            const double k=seg(u,0.08,0.45);
+            p.dy=-sin(PI*k)*26;p.sy=1.12-0.12*k;p.sx=0.9+0.1*k;
+        } else if (u<0.55) {p.sy=0.86;p.sx=1.1;}
+        else if (u<0.8) p.dx=(elapsed/50)%2?0.8:-0.8;
+        break;
     default: return false;
     }
     *out=p;

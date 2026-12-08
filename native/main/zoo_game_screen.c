@@ -144,6 +144,8 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
          * eyes and mouth, so use the existing open-mouth pose in that phase. */
         if (companion_motion==MEDVE_VIDA_CUE_LOOK) {
             if (m.dx!=0) pose=MEDVE_ZOO_ART_SURPRISED;
+        } else if (companion_motion==MEDVE_VIDA_CUE_STARTLE) {
+            if (elapsed<MEDVE_VIDA_STARTLE_FACE_END_MS) pose=MEDVE_ZOO_ART_SURPRISED;
         } else if (now>=reaction_until) pose=companion_motion_face;
     }
     if (stationary) { x=DEFAULT_X; y=FEET; }
@@ -344,6 +346,7 @@ static void companion_update(int64_t now)
     case MEDVE_COMP_SAD: pose=MEDVE_ZOO_ART_SAD; break;
     case MEDVE_COMP_LOOK: pose=MEDVE_ZOO_ART_SURPRISED; break;
     case MEDVE_COMP_SCAN: move=MEDVE_VIDA_CUE_LOOK;break;
+    case MEDVE_COMP_STARTLE: move=MEDVE_VIDA_CUE_STARTLE;break;
     case MEDVE_COMP_EAT: pose=MEDVE_ZOO_ART_EAT; break;
     case MEDVE_COMP_JUMP: move=MEDVE_VIDA_CUE_JUMP;pose=MEDVE_ZOO_ART_HAPPY;break;
     case MEDVE_COMP_DANCE: move=MEDVE_VIDA_CUE_DANCE;pose=MEDVE_ZOO_ART_HAPPY;break;

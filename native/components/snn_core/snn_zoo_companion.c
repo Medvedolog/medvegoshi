@@ -17,7 +17,7 @@ static const binding_t bindings[]={
     {"comer",MEDVE_COMP_EAT,NULL},{"pedir_comida",MEDVE_COMP_LOOK,"Хочу есть"},
     {"sorrir",MEDVE_COMP_LAUGH,NULL},{"sorriso_largo",MEDVE_COMP_PARTY,NULL},
     {"piscar",MEDVE_COMP_SCAN,NULL},{"olhar_de_lado",MEDVE_COMP_SCAN,NULL},
-    {"surpresa",MEDVE_COMP_LOOK,NULL},{"cara_de_tedio",MEDVE_COMP_SAD,NULL},
+    {"surpresa",MEDVE_COMP_STARTLE,NULL},{"cara_de_tedio",MEDVE_COMP_SAD,NULL},
     {"lagrimazinha",MEDVE_COMP_SAD,NULL},{"esconder_rosto",MEDVE_COMP_SAD,NULL},
     {"pedir_carinho",MEDVE_COMP_LOOK,"Погладь меня"},
     {"pedir_brincar",MEDVE_COMP_JUMP,"Поиграем?"},
