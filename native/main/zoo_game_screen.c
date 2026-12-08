@@ -3,6 +3,7 @@
  * No MicroPython save import; real calendar is optional. */
 #include "zoo_game_screen.h"
 #include "game_scene.h"
+#include "game_drawer.h"
 #include "vida_walk_sleep.h"
 #include "vida_companion_motion.h"
 #include "zoo_art.h"
@@ -68,6 +69,8 @@ static int stage_shown;
 static bool mode_shown;
 static lv_obj_t *walk_label, *roam_label;
 static bool roaming;
+static medve_game_drawer_t zoo_drawer;
+static bool zoo_scene_override;
 static medve_zoo_teach_contact_t teach_contact;
 static bool teach_suppress_click;
 static medve_explore_input_t roam_touch;
@@ -106,6 +109,28 @@ static bool sleeping(void)
 static void say(const char *text, medve_zoo_art_pose_t pose, int64_t until)
 {
     feedback=text; reaction=pose; reaction_until=until;
+}
+static medve_scene_phase_t zoo_scene(bool star)
+{
+    if(star)return MEDVE_SCENE_NIGHT;
+    if(zoo_scene_override)return medve_scene_current();
+    const medve_zoo_life_clock_t clock=life_clock();
+    return clock==MEDVE_ZOO_CLOCK_NIGHT?MEDVE_SCENE_NIGHT:
+           clock==MEDVE_ZOO_CLOCK_DAY?MEDVE_SCENE_DAY:medve_scene_current();
+}
+static medve_scene_phase_t zoo_drawer_scene_at(void *context)
+{
+    (void)context;
+    return zoo_scene(false);
+}
+static void update_zoo_drawer_scene(medve_zoo_life_stage_t stage)
+{
+    if(!zoo_drawer.scene_name)return;
+    const char *name=medve_scene_name(zoo_scene(stage==MEDVE_ZOO_LIFE_STAR));
+    char text[64];
+    snprintf(text,sizeof text,"Сцена: %s",name?name:"?");
+    if(strcmp(lv_label_get_text(zoo_drawer.scene_name),text))
+        lv_label_set_text(zoo_drawer.scene_name,text);
 }
 static void paint(const medve_vida_frame_t *frame, int64_t now)
 {
@@ -160,8 +185,7 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
     if (stationary) { x=DEFAULT_X; y=FEET; }
     if (x<44) x=44;
     if (x>W-45) x=W-45;
-    const medve_scene_phase_t scene=stage==MEDVE_ZOO_LIFE_STAR || life_clock()==MEDVE_ZOO_CLOCK_NIGHT ?
-        MEDVE_SCENE_NIGHT : life_clock()==MEDVE_ZOO_CLOCK_DAY ? MEDVE_SCENE_DAY : medve_scene_current();
+    const medve_scene_phase_t scene=zoo_scene(stage==MEDVE_ZOO_LIFE_STAR);
     if (x==old_x && y==old_y && (int)pose==old_pose &&
         old_flip==flip && old_scene==(int)scene && old_stage==(int)stage && old_cracked==cracked &&
         old_sx==sx && old_sy==sy && old_confetti_at==confetti_at &&
@@ -420,8 +444,7 @@ static void paint_roam(int64_t now,medve_zoo_life_stage_t stage)
     if (!medve_explore_step(&active->roam,now,&roam_touch,roam_gap,active,&events)) return;
     if (events) (void)medve_audio_zoo_enqueue(events);
     medve_explore_t *r=&active->roam;
-    const medve_scene_phase_t phase=life_clock()==MEDVE_ZOO_CLOCK_NIGHT?
-        MEDVE_SCENE_NIGHT:life_clock()==MEDVE_ZOO_CLOCK_DAY?MEDVE_SCENE_DAY:medve_scene_current();
+    const medve_scene_phase_t phase=zoo_scene(false);
     if (!medve_scene_explore(pixels,W,H,phase,(uint32_t)now,(uint32_t)r->offset)) return;
     for (unsigned i=0;i<r->count;++i) {
         const int x=r->world[i]-r->offset,y=78+(int)((now/120+i)%4);
@@ -448,7 +471,7 @@ static void paint_roam(int64_t now,medve_zoo_life_stage_t stage)
 }
 static void roam_contact(lv_event_t *event)
 {
-    if (!roaming || !active || lv_screen_active()!=page) return;
+    if (!roaming || !active || lv_screen_active()!=page || medve_game_drawer_busy(&zoo_drawer)) return;
     const lv_event_code_t code=lv_event_get_code(event);
     const int64_t now=uptime_ms();
     if (code==LV_EVENT_PRESS_LOST) { roam_touch.held=false;return; }
@@ -566,6 +589,17 @@ static void tick(lv_timer_t *timer)
         if (now>=active->next_minute) active->next_minute=now+60000;
     }
     checkpoint(now,false);
+    if (medve_game_drawer_busy(&zoo_drawer)) {
+        medve_zoo_teach_cancel(&teach_contact);
+        roam_touch.held=false;
+        if(roaming) {
+            active->roam.last_step=now;
+            active->roam.last_tap=active->roam.jump_at=-1;
+            active->roam.taps[0]=active->roam.taps[1]=0;
+        }
+        update_zoo_drawer_scene(stage);
+        return;
+    }
     if (roaming) {
         paint_roam(now,stage);
         return;
@@ -592,7 +626,8 @@ static void teach_wake(int64_t now)
 static void teach_canvas(lv_event_t *event)
 {
     const lv_event_code_t code=lv_event_get_code(event);
-    if(code==LV_EVENT_PRESS_LOST || !active || lv_screen_active()!=page || roaming) {
+    if(code==LV_EVENT_PRESS_LOST || !active || lv_screen_active()!=page || roaming ||
+       medve_game_drawer_busy(&zoo_drawer)) {
         medve_zoo_teach_cancel(&teach_contact);
         return;
     }
@@ -655,9 +690,27 @@ static void teach_canvas(lv_event_t *event)
     }
 }
 
+static void close_zoo_resident(void *context)
+{
+    (void)context;
+    if(!active)return;
+    tick(NULL); /* Settle age and care before the checkpoint. */
+    const int64_t now=uptime_ms();
+    if(roaming)leave_roam(now);
+    companion_stop();
+    checkpoint(now,true);
+    active->closed_at=now;
+    active->closed=true;
+    active=NULL;
+}
+static void zoo_drawer_scene_changed(void *context)
+{
+    (void)context;
+    zoo_scene_override=true;
+}
 static void clicked(lv_event_t *event)
 {
-    if (!active || lv_screen_active()!=page) return;
+    if (!active || lv_screen_active()!=page || medve_game_drawer_busy(&zoo_drawer)) return;
     const action_t *arg=lv_event_get_user_data(event);
     if (!arg) return;
     if (*arg==ACT_TOUCH && (teach_suppress_click || medve_zoo_companion_active())) return;
@@ -667,12 +720,8 @@ static void clicked(lv_event_t *event)
         return;
     }
     if (*arg==ACT_BACK) {
-        tick(NULL);
-        companion_stop();
-        checkpoint(uptime_ms(),true);
-        active->closed_at=uptime_ms();
-        active->closed=true;
-        active=NULL;
+        close_zoo_resident(NULL);
+        medve_game_drawer_reset(&zoo_drawer);
         if (return_page) lv_screen_load(return_page);
         return;
     }
@@ -829,9 +878,9 @@ static bool create(void)
     lv_obj_set_style_border_width(page,0,0);
     lv_obj_set_style_bg_color(page,lv_color_hex(0x111827),0);
     lv_obj_set_style_text_color(page,lv_color_hex(0xF8FAFC),0);
-    title=label(page,"",3,6,107);
-    clock_label=button("Время",113,2,46,30,ACT_CLOCK);
-    (void)button("Назад",161,2,74,30,ACT_BACK);
+    title=label(page,"",3,10,99);
+    clock_label=button("Время",104,9,47,24,ACT_CLOCK);
+    (void)button("Назад",153,9,47,24,ACT_BACK);
     canvas=lv_canvas_create(page);
     lv_obj_set_pos(canvas,0,34);
     lv_canvas_set_buffer(canvas,pixels,W,H,LV_COLOR_FORMAT_RGB565);
@@ -856,6 +905,10 @@ static bool create(void)
     mode_label=button("Сам",133,283,42,29,ACT_MODE);
     bed_label=button("Спать",178,283,57,29,ACT_BED);
     lv_obj_add_flag(controls[ACT_MODE],LV_OBJ_FLAG_HIDDEN);
+    if (medve_game_drawer_create(&zoo_drawer,page,close_zoo_resident,NULL)) {
+        zoo_drawer.scene_at=zoo_drawer_scene_at;
+        zoo_drawer.scene_changed=zoo_drawer_scene_changed;
+    }
     (void)lv_timer_create(tick,80,NULL);
     return true;
 }
@@ -928,6 +981,8 @@ medve_zoo_open_result_t medve_zoo_game_open(const medve_zoo_pet_t *animal,lv_obj
     }
     actor=animal;
     return_page=back;
+    medve_game_drawer_reset(&zoo_drawer);
+    zoo_scene_override=false;
     companion_stop();
     teach_suppress_click=false;
     companion_warning=false;

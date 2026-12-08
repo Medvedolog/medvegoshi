@@ -166,19 +166,23 @@ static void home_cb(lv_event_t *event)
 static void refresh_scene(medve_game_drawer_t *d)
 {
     if(!d||!d->scene_name)return;
-    const char *name=medve_scene_name(medve_scene_current());
+    const char *name=medve_scene_name(d->scene_at?d->scene_at(d->leave_ctx):medve_scene_current());
     lv_label_set_text_fmt(d->scene_name,"Сцена: %s",name?name:"?");
 }
 static void previous_scene(lv_event_t *event)
 {
     medve_game_drawer_t *d=lv_event_get_user_data(event);
+    if(d && d->scene_at)medve_scene_set(d->scene_at(d->leave_ctx));
     medve_scene_next(-1);
+    if(d && d->scene_changed)d->scene_changed(d->leave_ctx);
     refresh_scene(d);
 }
 static void next_scene(lv_event_t *event)
 {
     medve_game_drawer_t *d=lv_event_get_user_data(event);
+    if(d && d->scene_at)medve_scene_set(d->scene_at(d->leave_ctx));
     medve_scene_next(1);
+    if(d && d->scene_changed)d->scene_changed(d->leave_ctx);
     refresh_scene(d);
 }
 bool medve_game_drawer_create(medve_game_drawer_t *d,lv_obj_t *page,

@@ -122,6 +122,17 @@ bool medve_zoo_nvs_save(const char *id,const medve_zoo_care_t *state,const medve
     if (fail_save) return false;
     stored[i]=*state;saved_life[i]=*life;saved_time[i]=epoch;saved[i]=true;++write_count;return true;
 }
+/* The shared sheet already has its own LVGL wiring; here exercise
+ * the real Zoo controller behind its pause/continue/leave contract. */
+bool medve_game_drawer_create(medve_game_drawer_t *d,lv_obj_t *owner,
+                              void (*leave)(void *),void *ctx)
+{
+    assert(d && owner && leave);
+    d->panel=owner;d->leave=leave;d->leave_ctx=ctx;
+    d->scene_name=lv_label_create(owner);return true;
+}
+void medve_game_drawer_reset(medve_game_drawer_t *d){d->open=false;}
+bool medve_game_drawer_busy(const medve_game_drawer_t *d){return d->open;}
 static bool companion_ready, companion_running, has_result;
 static unsigned brain_events, brain_starts;
 static medve_reward_event_t last_event;
@@ -604,6 +615,40 @@ int main(void)
         assert(!companion_running);
     }
     assert(companion_count==12);
+    assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_OK);
+    if(sleeping())tap(ACT_BED);
+    tap(ACT_MODE);
+    assert(companion_running && zoo_drawer.leave && zoo_drawer.scene_changed);
+    assert(controls[ACT_BACK]->x+controls[ACT_BACK]->w<=202);
+    lv_obj_get_coords(canvas,&region);
+    te.code=LV_EVENT_PRESSED;
+    input.point=(lv_point_t){region.x1+1,region.y1+1};
+    teach_canvas(&te);assert(teach_contact.down);
+    const unsigned before_overlay_events=brain_events;
+    const size_t before_overlay_paints=invalidations;
+    zoo_drawer.open=true;
+    mock_us+=1000000;tick(NULL);
+    assert(!teach_contact.down && invalidations==before_overlay_paints);
+    te.code=LV_EVENT_RELEASED;teach_canvas(&te);
+    tap(ACT_FEED);assert(brain_events==before_overlay_events);
+    medve_scene_set(MEDVE_SCENE_TWILIGHT);
+    zoo_drawer.scene_changed(zoo_drawer.leave_ctx);
+    assert(zoo_scene(false)==MEDVE_SCENE_TWILIGHT && zoo_scene(true)==MEDVE_SCENE_NIGHT);
+    medve_game_drawer_reset(&zoo_drawer);tick(NULL);
+    assert(companion_running && invalidations>before_overlay_paints);
+    tap(ACT_EXPLORE);
+    assert(roaming && !companion_running);
+    active->roam.taps[0]=1;active->roam.last_tap=uptime_ms();
+    zoo_drawer.open=true;
+    mock_us+=1000000;tick(NULL);
+    assert(active->roam.last_tap==-1 && !active->roam.taps[0]);
+    zoo_drawer.leave(zoo_drawer.leave_ctx);
+    assert(!active && !roaming && !companion_running);
+    medve_game_drawer_reset(&zoo_drawer);
+    assert(medve_zoo_game_open(dog,&home)==MEDVE_ZOO_OPEN_OK&&!roaming&&!zoo_scene_override);
+    assert(!controls[ACT_FEED]->hidden && !strcmp(roam_label->text,"Гуляшки"));
+    tap(ACT_BACK);
+
     free(pixels);
     puts("Zoo UI host: 12 hatch/care/save routes, all five life stages, cold resume, date setup and failed rebirth; 2 dedicated routes unchanged");
     return 0;
