@@ -44,9 +44,10 @@ if(CONFIG_MEDVE_NATIVE_ZOO_COMPANION)
     if(NOT ZOO_BIRTH_RESULT EQUAL 0)
         message(FATAL_ERROR "Zoo source birth generation failed: ${ZOO_BIRTH_ERROR}")
     endif()
+    # actions.py is already tracked by snn_core. Listing it again under
+    # a different relative spelling generates duplicate Ninja rules.
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_LIST_DIR}/../components/zoo_core/zoo_catalog.c"
-        "${CMAKE_CURRENT_LIST_DIR}/../../companion/actions.py"
         "${CMAKE_CURRENT_LIST_DIR}/../../companion/snn.py"
         "${CMAKE_CURRENT_LIST_DIR}/../../companion/config.py"
         "${CMAKE_CURRENT_LIST_DIR}/../tools/gen_zoo_companion_births.py"
