@@ -2,6 +2,7 @@
  * Link the actual MIT Pip-KeyPet pet.c, not a mock.
  */
 #include "pip_care_native.h"
+#include "pip_face_tap.h"
 #include "pip_save.h"
 #include "moods.h"
 #include "voice.h"
@@ -83,6 +84,42 @@ static void bed_and_recovery(void)
     puts("Pip N2: sleep/wake survives versioned CRC save and source time update");
 }
 
+static void face_tap_gate(void)
+{
+    medve_pip_face_tap_t g={0};
+    for (unsigned sleep=0;sleep<2;++sleep) {
+        pet_t p={0};
+        pet_init(&p,INT64_C(1780000000),0,1234);
+        if (sleep) (void)pet_event(&p,PET_SLEEP);
+        const float initial_love=p.love,initial_annoy=p.annoy;
+        medve_pip_face_tap_begin(&g,1000000,100,100);
+        medve_pip_face_tap_move(&g,102,102,220,176);
+        assert(medve_pip_face_tap_release(&g,1150000));
+        medve_pip_care_result_t r;
+        assert(medve_pip_care_apply(&p,sleep?MEDVE_PIP_CARE_WAKE:MEDVE_PIP_CARE_POKE,&r));
+        assert(!p.asleep && p.annoy==initial_annoy+1);
+        assert(sleep ? p.love==initial_love : p.love<initial_love);
+        assert(!medve_pip_face_tap_release(&g,1150001)); /* never dispatch twice */
+    }
+    medve_pip_face_tap_begin(&g,1000000,100,100);
+    assert(!medve_pip_face_tap_release(&g,1700000)); /* stationary hold */
+    medve_pip_face_tap_begin(&g,1000000,100,100);
+    medve_pip_face_tap_move(&g,106,100,220,176);
+    medve_pip_face_tap_move(&g,100,100,220,176);
+    assert(!medve_pip_face_tap_release(&g,1150000)); /* traveled 25+, zero displacement */
+    medve_pip_face_tap_begin(&g,1000000,100,100);
+    medve_pip_face_tap_move(&g,100,110,220,176);
+    assert(!medve_pip_face_tap_release(&g,1150000)); /* normalized vertical distance */
+    medve_pip_face_tap_begin(&g,1000000,100,100);
+    medve_pip_face_tap_cancel(&g);
+    assert(!medve_pip_face_tap_release(&g,1150000)); /* press lost / changed page */
+    medve_pip_face_tap_begin(&g,1000000,100,100);
+    assert(medve_pip_face_tap_release(&g,1299999));
+    medve_pip_face_tap_begin(&g,1000000,100,100);
+    assert(!medve_pip_face_tap_release(&g,1300000));
+    puts("Pip N2 tap gate: wake/poke, long hold, normalized cumulative drag, cancel, edge timing");
+}
+
 static void sleeping_face_wake(void)
 {
     const int moods[]={PIP_SURPRISED,PIP_ANNOYED,PIP_INDIGNANT};
@@ -147,6 +184,7 @@ int main(void)
     bed_and_recovery();
     maze_finish_after_clock_catchup();
     sleeping_face_wake();
+    face_tap_gate();
     puts("Pip N2 source care: overfed, refused play, stroke, poke and bedtime OK");
     return 0;
 }

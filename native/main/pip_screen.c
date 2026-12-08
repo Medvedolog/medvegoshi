@@ -24,6 +24,7 @@
 #include "pip_nvs.h"
 #include "pip_mood_native.h"
 #include "pip_care_native.h"
+#include "pip_face_tap.h"
 #include "pip_maze_screen.h"
 #include "game_scene.h"
 #include "game_drawer.h"
@@ -36,6 +37,7 @@ static const char *TAG = "medve_pip_ui";
 enum { FACE_W = 220, FACE_H = 176 };
 static lv_obj_t *pip_page;
 static lv_obj_t *canvas;
+static medve_pip_face_tap_t face_tap;
 static lv_obj_t *mood_label;
 static lv_obj_t *bed_label;
 static int displayed_bed=-1;
@@ -345,9 +347,8 @@ static void on_play(lv_event_t *event)
     }
 }
 
-static void on_face_tap(lv_event_t *event)
+static void on_face_tap(void)
 {
-    (void)event;
     /* Standalone Pip-KeyPet treats the sleeping face tap only as wake.
      * It must not also poke or emit the optional lab's TOQUE event. */
     if(pet.asleep){
@@ -361,6 +362,30 @@ static void on_face_tap(lv_event_t *event)
         (void)medve_snn_lab_pet_event(
             MEDVE_SNN_PET_PIP,MEDVE_EVENT_TOQUE,
             esp_timer_get_time()/1000);
+}
+
+static void on_face_contact(lv_event_t *event)
+{
+    const lv_event_code_t code=lv_event_get_code(event);
+    if (code==LV_EVENT_PRESS_LOST || code==LV_EVENT_SCREEN_UNLOAD_START ||
+        lv_screen_active()!=pip_page || medve_game_drawer_busy(&game_drawer)) {
+        medve_pip_face_tap_cancel(&face_tap);
+        return;
+    }
+    const int64_t now=esp_timer_get_time();
+    if (code==LV_EVENT_RELEASED) {
+        if (medve_pip_face_tap_release(&face_tap,now)) on_face_tap();
+    } else {
+        lv_indev_t *input=lv_indev_active();
+        if (!input || lv_indev_get_type(input)!=LV_INDEV_TYPE_POINTER) {
+            medve_pip_face_tap_cancel(&face_tap);
+            return;
+        }
+        lv_point_t p;
+        lv_indev_get_point(input,&p);
+        if (code==LV_EVENT_PRESSED) medve_pip_face_tap_begin(&face_tap,now,p.x,p.y);
+        else if (code==LV_EVENT_PRESSING) medve_pip_face_tap_move(&face_tap,p.x,p.y,FACE_W,FACE_H);
+    }
 }
 
 static void on_bed(lv_event_t *event)
@@ -467,7 +492,11 @@ bool medve_pip_screen_create(lv_obj_t *screen)
                          LV_COLOR_FORMAT_RGB565);
     lv_obj_align(canvas, LV_ALIGN_TOP_MID, 0, 26);
     lv_obj_add_flag(canvas, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(canvas, on_face_tap, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(canvas, on_face_contact, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(canvas, on_face_contact, LV_EVENT_PRESSING, NULL);
+    lv_obj_add_event_cb(canvas, on_face_contact, LV_EVENT_RELEASED, NULL);
+    lv_obj_add_event_cb(canvas, on_face_contact, LV_EVENT_PRESS_LOST, NULL);
+    lv_obj_add_event_cb(pip_page, on_face_contact, LV_EVENT_SCREEN_UNLOAD_START, NULL);
 
     mood_label = lv_label_create(screen);
     lv_obj_set_style_text_font(mood_label, &medve_ru_font, 0);
@@ -503,6 +532,7 @@ void medve_pip_screen_open_with_back(lv_obj_t *back_screen)
 {
     if (!initialized) return;
     return_screen = back_screen;
+    medve_pip_face_tap_cancel(&face_tap);
     medve_snn_lab_select_pet(MEDVE_SNN_PET_PIP);
     medve_game_drawer_reset(&game_drawer);
     preview_until_us=0;

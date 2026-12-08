@@ -23,7 +23,11 @@ the existing `voice.c` sound catalog:
 - Like standalone Pip-KeyPet, tapping the face of sleeping Pip wakes
   him once, with the original 2.5-second wake reaction, and is not
   counted as a poke or its explicit `TOQUE` event. Awake taps and the
-  separate bed button retain their existing behavior.
+  separate bed button retain their existing behavior. A release must
+  be under 300 ms and travel less than 25 source pixels (normalized
+  from the native face dimensions). A hold, drag, lost press or page
+  change does not dispatch a poke or wake. Look-at-finger and guided
+  strokes on the face are still unported; the «Ласка» button works.
 - Sleep/wake triggers a checkpoint using **existing** MGP1/CRC NVS
   path, only on the already approved fresh profile; corrupt or
   unreadable records continue to refuse writes. The portable

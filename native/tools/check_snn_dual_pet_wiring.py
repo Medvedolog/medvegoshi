@@ -43,11 +43,16 @@ assert "lv_screen_active()==screen_pip" in ui
 assert "medve_ryska_screen_is_active()" in ui
 assert "medve_snn_lab_touch(visible_pet," in ui
 # Waking via the face never reaches the optional brain's explicit poke event.
-face=pip.split("static void on_face_tap(",1)[1].split("static void on_bed(",1)[0]
+face=pip.split("static void on_face_tap(",1)[1].split("static void on_face_contact(",1)[0]
 before_poke,awake=face.split("MEDVE_PIP_CARE_POKE",1)
 assert "if(pet.asleep){" in before_poke and "MEDVE_PIP_CARE_WAKE,INT64_C(2500000)" in before_poke
 assert "return;" in before_poke and "MEDVE_EVENT_TOQUE" not in before_poke
 assert "MEDVE_EVENT_TOQUE" in awake
+contact=pip.split("static void on_face_contact(",1)[1].split("static void on_bed(",1)[0]
+assert "LV_EVENT_CLICKED" not in contact and "on_face_tap, LV_EVENT_CLICKED" not in pip
+assert "if (medve_pip_face_tap_release(&face_tap,now)) on_face_tap();" in contact
+for e in ("PRESSED","PRESSING","RELEASED","PRESS_LOST","SCREEN_UNLOAD_START"):
+    assert f"on_face_contact, LV_EVENT_{e}, NULL)" in pip,e
 assert "N4F5-DUAL-PET-MIC-LAB-UNTESTED" in flow
 assert all(token not in lab for token in ("nvs_set", "esp_partition_write", "esp_littlefs_format", "fopen("))
 print("OK: dual isolated source-born Pip/Ryska Cerebro, per-pet results, no fallback or flash writes")
