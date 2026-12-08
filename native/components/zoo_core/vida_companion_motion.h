@@ -1,6 +1,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 
 typedef enum {
     MEDVE_VIDA_CUE_JUMP=0, MEDVE_VIDA_CUE_DANCE, MEDVE_VIDA_CUE_SPIN,
@@ -16,3 +17,7 @@ typedef struct {
 unsigned medve_vida_cue_duration(medve_vida_cue_t motion);
 bool medve_vida_cue_pose(medve_vida_cue_t motion,int64_t elapsed,
                          medve_vida_cue_pose_t *pose);
+
+enum { MEDVE_VIDA_CONFETTI_END_MS=2470 }; /* 95% of the 2600 ms party */
+/* Draw the source party confetti, in host-endian RGB565. Clipped in place. */
+bool medve_vida_party_confetti(uint16_t *pixels,size_t w,size_t h,int cx,int top,int64_t elapsed);

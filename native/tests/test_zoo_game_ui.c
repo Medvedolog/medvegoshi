@@ -328,8 +328,17 @@ int main(void)
     const int initial_y=old_y;
     mock_us+=400000;tick(NULL);
     assert(old_y<initial_y-15 && old_sy>1000);
+    reaction_until=0;
+    brain_result=(medve_zoo_companion_result_t){.timestamp=uptime_ms(),.ok=true,
+        .cue={.started=true,.action=3,.motion=MEDVE_COMP_PARTY}};
+    has_result=true;tick(NULL);
+    assert(companion_motion==MEDVE_VIDA_CUE_PARTY && old_confetti_at==0);
+    const size_t party_frames=invalidations;
+    mock_us+=80000;tick(NULL);
+    assert(invalidations>party_frames && old_confetti_at==80);
     tap(ACT_MODE);
-    assert(!companion_running && companion_motion==MEDVE_VIDA_CUE_COUNT && old_sy==1000);
+    assert(!companion_running && companion_motion==MEDVE_VIDA_CUE_COUNT &&
+           old_sy==1000 && old_confetti_at==-1);
     tap(ACT_BACK);
     assert(!companion_running);
     assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_OK&&controls[ACT_MODE]->hidden);

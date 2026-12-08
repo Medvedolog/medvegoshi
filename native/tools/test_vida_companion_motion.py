@@ -2,6 +2,8 @@
 """Compare geometry of the six rendered autonomous moves with source Vida."""
 from pathlib import Path
 import ctypes as C
+import ast
+import math
 import sys
 import subprocess
 import tempfile
@@ -36,3 +38,41 @@ with tempfile.TemporaryDirectory() as d:
             total+=1
         assert not lib.medve_vida_cue_pose(i,duration+1,C.byref(p))
     print(f"Zoo 'Сам' movement geometry: {total} source-matched time points, 6 motions")
+
+    # Execute the real MicroPython confetti branch with a framebuffer sink.
+    # Palette and drawing code come from source, not a second hand-written formula.
+    source=ast.parse((ROOT/"desenho.py").read_text())
+    scope={"math":math}
+    targets={"VERMELHO","AMARELO","STAT"}
+    items=[n for n in source.body if
+           (isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id in targets
+                                            for t in n.targets)) or
+           (isinstance(n,ast.FunctionDef) and n.name in ("ri","_fx_depois"))]
+    exec(compile(ast.Module(body=items,type_ignores=[]),"desenho.py","exec"),scope)
+    fx=lib.medve_vida_party_confetti
+    fx.argtypes=[C.POINTER(C.c_uint16),C.c_size_t,C.c_size_t,C.c_int,C.c_int,C.c_int64]
+    fx.restype=C.c_bool
+    duration,party=vida.MOVES["comemorar"]
+    w,h=80,67
+    checked=0
+    for cx,top,step in ((40,25,1),(1,3,7),(79,64,7),(-10,22,17),(80,-7,17)):
+        for ms in range(0,duration+1,step):
+            want=[0]*(w*h)
+            def rect(x,y,rw,rh,c):
+                x,y,rw,rh=(scope["ri"](v) for v in (x,y,rw,rh))
+                rgb=(c[0]>>3)<<11 | (c[1]>>2)<<5 | c[2]>>3
+                for yy in range(max(y,0),min(y+rh,h)):
+                    for xx in range(max(x,0),min(x+rw,w)):
+                        want[yy*w+xx]=rgb
+            scope["rect"]=rect
+            active="confete" in party(ms/duration,ms).get("fx",())
+            if active:
+                scope["_fx_depois"]("confete",dict(cx=cx,top=top,head=0,half=0),ms,ms,0)
+            buf=(C.c_uint16*(w*h+2))()
+            buf[0]=0x1234; buf[-1]=0x5678
+            ptr=C.cast(C.byref(buf,2),C.POINTER(C.c_uint16))
+            assert fx(ptr,w,h,cx,top,ms)==active,(cx,top,ms)
+            assert buf[0]==0x1234 and buf[-1]==0x5678
+            assert buf[1:-1]==want,(cx,top,ms)
+            checked+=1
+    print(f"Party confetti: {checked} original framebuffer frames and clipping cases")

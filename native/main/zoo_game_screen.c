@@ -74,7 +74,7 @@ static bool old_cracked;
 static bool old_flip;
 static unsigned old_sx=1000,old_sy=1000;
 static medve_vida_cue_t companion_motion=MEDVE_VIDA_CUE_COUNT;
-static int64_t companion_motion_at;
+static int64_t companion_motion_at, old_confetti_at=-1;
 static medve_zoo_art_pose_t companion_motion_face;
 static action_t action_args[ACT_COUNT] = {
     ACT_FEED, ACT_AFFECTION, ACT_BATH, ACT_MEDICINE,
@@ -121,8 +121,11 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
     int x=(int)(frame->x+0.5), y=FEET+(int)frame->dy;
     unsigned sx=1000,sy=1000;
     medve_vida_cue_pose_t m;
+    int64_t confetti_at=-1;
+    const int64_t elapsed=now-companion_motion_at;
     if (!stationary && !frame->asleep && !active->manual_sleep && !companion_sleep &&
-        medve_vida_cue_pose(companion_motion,now-companion_motion_at,&m)) {
+        medve_vida_cue_pose(companion_motion,elapsed,&m)) {
+        if (companion_motion==MEDVE_VIDA_CUE_PARTY && elapsed<MEDVE_VIDA_CONFETTI_END_MS) confetti_at=elapsed;
         x+=(int)(m.dx>=0?m.dx+0.5:m.dx-0.5);
         y+=(int)(m.dy>=0?m.dy+0.5:m.dy-0.5);
         sx=(unsigned)(m.sx*1000+0.5);sy=(unsigned)(m.sy*1000+0.5);
@@ -136,9 +139,13 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
         MEDVE_SCENE_NIGHT : life_clock()==MEDVE_ZOO_CLOCK_DAY ? MEDVE_SCENE_DAY : medve_scene_current();
     if (x==old_x && y==old_y && (int)pose==old_pose &&
         old_flip==flip && old_scene==(int)scene && old_stage==(int)stage && old_cracked==cracked &&
-        old_sx==sx && old_sy==sy) return;
+        old_sx==sx && old_sy==sy && old_confetti_at==confetti_at) return;
     if (!medve_scene_render(pixels,W,H,scene,0)) return;
     if (!medve_zoo_art_blit_scaled(pixels,W,H,actor->id,stage,pose,cracked,x,y,flip,sx,sy)) return;
+    int top_offset;
+    if (confetti_at>=0 && medve_zoo_art_top_offset(actor->id,stage,pose,sy,&top_offset))
+        (void)medve_vida_party_confetti(pixels,W,H,x,y+top_offset,confetti_at);
+    old_confetti_at=confetti_at;
     old_x=x; old_y=y; old_pose=pose;old_sx=sx;old_sy=sy; old_flip=flip; old_scene=(int)scene;
     old_stage=stage; old_cracked=cracked;
     lv_obj_invalidate(canvas);

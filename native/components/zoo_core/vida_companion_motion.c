@@ -1,6 +1,7 @@
 /* Sprite geometry from the six corresponding vida.py::MOVES functions. */
 #include "vida_companion_motion.h"
 #include <math.h>
+#include <limits.h>
 
 #define PI 3.14159265358979323846
 static double seg(double u,double a,double b)
@@ -60,5 +61,27 @@ bool medve_vida_cue_pose(medve_vida_cue_t motion,int64_t elapsed,
     default: return false;
     }
     *out=p;
+    return true;
+}
+
+bool medve_vida_party_confetti(uint16_t *pixels,size_t w,size_t h,int cx,int top,int64_t elapsed)
+{
+    /* vida.py m_comemorar emits confetti through 95% of the move;
+     * desenho.py _fx_depois('confete') specifies its palette and motion. */
+    if (!pixels || !w || !h || w>INT_MAX || h>INT_MAX ||
+        w>(SIZE_MAX/sizeof *pixels)/h || elapsed<0 || elapsed>=MEDVE_VIDA_CONFETTI_END_MS) return false;
+#define RGB565(r,g,b) ((uint16_t)(((r)>>3)<<11 | ((g)>>2)<<5 | ((b)>>3)))
+    static const uint16_t colors[]={RGB565(226,75,74),RGB565(255,200,32),
+        RGB565(58,138,232),RGB565(46,176,96),RGB565(226,80,138)};
+#undef RGB565
+    for (int i=0;i<10;++i) {
+        const double q=fmod((double)elapsed/1300+i*0.1,1);
+        const int64_t x=(int64_t)cx+(int)floor((i*37)%64-32+sin(q*6+i)*4+0.5);
+        const int64_t y=(int64_t)top+(int)floor(-24+q*60+0.5);
+        for (int j=0;j<2;++j) for (int k=0;k<3;++k) {
+            if (x+k>=0 && x+k<(int64_t)w && y+j>=0 && y+j<(int64_t)h)
+                pixels[(size_t)(y+j)*w+(size_t)(x+k)]=colors[i%5];
+        }
+    }
     return true;
 }
