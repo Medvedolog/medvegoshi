@@ -376,6 +376,35 @@ int main(void)
     assert(old_frost_at==2759);
     mock_us+=1000;tick(NULL);
     assert(old_frost_at==-1 && old_frost_phase==-1);
+    reaction_until=0;
+    brain_result=(medve_zoo_companion_result_t){.timestamp=uptime_ms(),.ok=true,
+        .cue={.started=true,.action=3,.motion=MEDVE_COMP_SCAN}};
+    has_result=true;tick(NULL);
+    assert(companion_motion==MEDVE_VIDA_CUE_LOOK && old_sx==1000 && !old_flip);
+    mock_us+=540000;tick(NULL);
+    assert(old_sx==1000 && !old_flip);
+    mock_us+=1000;tick(NULL);
+    assert(old_sx==940 && old_flip && old_pose==MEDVE_ZOO_ART_SURPRISED);
+    mock_us+=UINT64_C(1259000);tick(NULL);
+    assert(old_sx==940 && !old_flip);
+    mock_us+=UINT64_C(1260000);tick(NULL);
+    assert(old_sx==1000 && !old_flip);
+    /* Pick one reproducible RNG draw from the source's quiet scan range. */
+    mock_us+=UINT64_C(541000);tick(NULL);
+    uint32_t previous=active->rng, scan_seed=0;
+    for (uint32_t seed=1;seed<100000;++seed) {
+        active->rng=seed;
+        const double chance=unit(active);
+        if (chance>=0.35 && chance<0.5) {scan_seed=seed;break;}
+    }
+    active->rng=previous;
+    assert(scan_seed);
+    active->rng=scan_seed;
+    companion_idle_after=0;
+    brain_result=(medve_zoo_companion_result_t){.timestamp=uptime_ms(),.ok=true,
+        .cue={.started=true,.action=MEDVE_SNN_ACTION_QUIET,.motion=MEDVE_COMP_NONE}};
+    has_result=true;tick(NULL);
+    assert(companion_motion==MEDVE_VIDA_CUE_LOOK && companion_motion_at==uptime_ms());
     tap(ACT_BACK);
     assert(!companion_running);
     assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_OK&&controls[ACT_MODE]->hidden);

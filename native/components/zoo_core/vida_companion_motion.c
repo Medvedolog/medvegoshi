@@ -1,4 +1,4 @@
-/* Sprite geometry from the six corresponding vida.py::MOVES functions. */
+/* Sprite geometry from the corresponding vida.py::MOVES functions. */
 #include "vida_companion_motion.h"
 #include <math.h>
 #include <limits.h>
@@ -11,7 +11,7 @@ static double seg(double u,double a,double b)
 }
 unsigned medve_vida_cue_duration(medve_vida_cue_t motion)
 {
-    static const unsigned d[]={2460,4200,1800,2600,3000,2600};
+    static const unsigned d[]={2460,4200,1800,2600,3000,2600,3600};
     return (unsigned)motion<MEDVE_VIDA_CUE_COUNT?d[motion]:0;
 }
 bool medve_vida_cue_pose(medve_vida_cue_t motion,int64_t elapsed,
@@ -58,6 +58,14 @@ bool medve_vida_cue_pose(medve_vida_cue_t motion,int64_t elapsed,
     case MEDVE_VIDA_CUE_LAUGH:
         if (u<0.9) {p.dy=-fabs(sin(ms/85))*3;p.sx=1+0.04*sin(ms/85);}
         break;
+    case MEDVE_VIDA_CUE_LOOK: {
+        const bool left=u>0.15 && u<0.5;
+        const bool right=u>=0.5 && u<0.85;
+        p.dx=left?-2:right?2:0;
+        p.sx=left||right?0.94:1;
+        p.flip=left;
+        break;
+    }
     default: return false;
     }
     *out=p;

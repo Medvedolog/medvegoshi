@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare geometry of the six rendered autonomous moves with source Vida."""
+"""Compare geometry of the rendered autonomous moves with source Vida."""
 from pathlib import Path
 import ctypes as C
 import ast
@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory() as d:
     lib.medve_vida_cue_duration.argtypes=[C.c_int]
     lib.medve_vida_cue_duration.restype=C.c_uint
     total=0
-    for i,name in enumerate(("pular","dancar","girar","comemorar","tremer","rir")):
+    for i,name in enumerate(("pular","dancar","girar","comemorar","tremer","rir","olhar")):
         duration, original=vida.MOVES[name]
         assert lib.medve_vida_cue_duration(i)==duration
         p=Pose()
@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory() as d:
             assert p.flip==(o.get("flip",1)<0),(name,ms,"flip")
             total+=1
         assert not lib.medve_vida_cue_pose(i,duration+1,C.byref(p))
-    print(f"Zoo 'Сам' movement geometry: {total} source-matched time points, 6 motions")
+    print(f"Zoo 'Сам' movement geometry: {total} source-matched time points, 7 motions")
 
     # Execute the real MicroPython confetti branch with a framebuffer sink.
     # Palette and drawing code come from source, not a second hand-written formula.

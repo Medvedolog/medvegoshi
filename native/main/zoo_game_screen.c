@@ -140,7 +140,11 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
         y+=(int)(m.dy>=0?m.dy+0.5:m.dy-0.5);
         sx=(unsigned)(m.sx*1000+0.5);sy=(unsigned)(m.sy*1000+0.5);
         flip=m.flip;
-        if (now>=reaction_until) pose=companion_motion_face;
+        /* olhar has a round mouth only while turning; these sprites combine
+         * eyes and mouth, so use the existing open-mouth pose in that phase. */
+        if (companion_motion==MEDVE_VIDA_CUE_LOOK) {
+            if (m.dx!=0) pose=MEDVE_ZOO_ART_SURPRISED;
+        } else if (now>=reaction_until) pose=companion_motion_face;
     }
     if (stationary) { x=DEFAULT_X; y=FEET; }
     if (x<44) x=44;
@@ -310,7 +314,11 @@ static void companion_update(int64_t now)
             medve_vida_random_t rng=vida_rng();
             (void)medve_vida_walk_start(&active->vida,now,
                 medve_zoo_life_stage(&active->life)==MEDVE_ZOO_LIFE_ELDER,&rng);
-        } else if (chance<0.5) say(NULL,MEDVE_ZOO_ART_SURPRISED,now+600);
+        } else if (chance<0.5) {
+            companion_motion=MEDVE_VIDA_CUE_LOOK;
+            companion_motion_at=now;
+            return; /* No competing pose or speech for the quiet decision. */
+        }
     }
     if (!r.cue.started) return;
     medve_zoo_art_pose_t pose=MEDVE_ZOO_ART_IDLE;
@@ -335,6 +343,7 @@ static void companion_update(int64_t now)
     case MEDVE_COMP_HAPPY: pose=MEDVE_ZOO_ART_HAPPY; break;
     case MEDVE_COMP_SAD: pose=MEDVE_ZOO_ART_SAD; break;
     case MEDVE_COMP_LOOK: pose=MEDVE_ZOO_ART_SURPRISED; break;
+    case MEDVE_COMP_SCAN: move=MEDVE_VIDA_CUE_LOOK;break;
     case MEDVE_COMP_EAT: pose=MEDVE_ZOO_ART_EAT; break;
     case MEDVE_COMP_JUMP: move=MEDVE_VIDA_CUE_JUMP;pose=MEDVE_ZOO_ART_HAPPY;break;
     case MEDVE_COMP_DANCE: move=MEDVE_VIDA_CUE_DANCE;pose=MEDVE_ZOO_ART_HAPPY;break;
