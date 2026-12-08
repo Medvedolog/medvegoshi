@@ -28,6 +28,7 @@
 #include "freertos/task.h"
 #include "voice.h"
 #include "audio_playback_tail.h"
+#include "zoo_sfx.h"
 
 #if CONFIG_MEDVE_NATIVE_PIP_AUDIO || CONFIG_MEDVE_NATIVE_MIC_LAB
 static const char *TAG = "medve_pip_audio";
@@ -237,7 +238,27 @@ static bool send_pcm(pip_audio_session_t *s, const int16_t *mono)
     return true;
 }
 
-static bool play_voice(pip_audio_session_t *s, int sound)
+#if !CONFIG_MEDVE_NATIVE_MIC_LAB
+enum { ZOO_SFX_TAG=0x1000 };
+_Static_assert((int)VOICE_COUNT < ZOO_SFX_TAG,"voice IDs must not collide with Zoo SFX");
+static bool play_zoo_clips(pip_audio_session_t *s,unsigned events,int16_t *mono)
+{
+    medve_zoo_clip_t clips[2];
+    const size_t count=medve_zoo_sfx_clips(events,clips);
+    if (!count) return false;
+    for (size_t c=0;c<count;++c)
+        for (size_t i=0;i<clips[c].frames;i+=FRAMES) {
+            const size_t remaining=clips[c].frames-i;
+            const size_t take=remaining<FRAMES?remaining:FRAMES;
+            memcpy(mono,clips[c].samples+i,take*sizeof *mono);
+            memset(mono+take,0,(FRAMES-take)*sizeof *mono);
+            if (!send_pcm(s,mono)) return false;
+        }
+    return true;
+}
+#endif
+
+static bool play_event(pip_audio_session_t *s, int sound)
 {
     int16_t mono[FRAMES] = {0};
     gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF);
@@ -253,16 +274,23 @@ static bool play_voice(pip_audio_session_t *s, int sound)
     if (ok) ok = send_pcm(s, mono);
     if (!ok) goto finish;
 
-    voice_init(BOARD_AUDIO_SAMPLE_RATE);
-    voice_set_volume(0.20f);
-    voice_say(sound);
-    gpio_set_level(BOARD_AUDIO_PA, 0); /* active low, only while playing */
-
-    for (int i = 0; i < MAX_BLOCKS; ++i) {
-        memset(mono, 0, sizeof(mono));
-        (void)voice_render(mono, FRAMES);
-        if (!send_pcm(s, mono)) { ok = false; break; }
-        if (!voice_busy()) break;
+#if !CONFIG_MEDVE_NATIVE_MIC_LAB
+    if (sound&ZOO_SFX_TAG) {
+        gpio_set_level(BOARD_AUDIO_PA, 0);
+        ok=play_zoo_clips(s,(unsigned)(sound&~ZOO_SFX_TAG),mono);
+    } else
+#endif
+    {
+        voice_init(BOARD_AUDIO_SAMPLE_RATE);
+        voice_set_volume(0.20f);
+        voice_say(sound);
+        gpio_set_level(BOARD_AUDIO_PA, 0); /* active low, only while playing */
+        for (int i = 0; i < MAX_BLOCKS; ++i) {
+            memset(mono, 0, sizeof(mono));
+            (void)voice_render(mono, FRAMES);
+            if (!send_pcm(s, mono)) { ok = false; break; }
+            if (!voice_busy()) break;
+        }
     }
     /* Successful writes enqueue samples. In speaker-only mode, send at
      * least a full I2S ring of silence to drain voice before PA/TX off.
@@ -373,7 +401,7 @@ static void pip_audio_task(void *ctx)
 #endif
         if(xQueueReceive(s->events,&sound,delay)==pdTRUE){
 #if CONFIG_MEDVE_NATIVE_PIP_AUDIO
-            if(!play_voice(s,sound)){
+            if(!play_event(s,sound)){
                 s->ready=false;
                 s->failed=true;
                 gpio_set_level(BOARD_AUDIO_PA,BOARD_AUDIO_PA_OFF);
@@ -410,16 +438,18 @@ bool medve_audio_pip_start(i2c_master_bus_handle_t bus)
 }
 
 #if CONFIG_MEDVE_NATIVE_PIP_AUDIO
-bool medve_audio_pip_enqueue(int sound)
+static bool enqueue_audio(int sound)
 {
-    if (sound < 0 || sound >= VOICE_COUNT || !session.ready || session.failed) {
-        return false;
-    }
+    if (!session.ready || session.failed) return false;
     if (xQueueSend(session.events, &sound, 0) != pdTRUE) {
         ++session.dropped;
         return false;
     }
     return true;
+}
+bool medve_audio_pip_enqueue(int sound)
+{
+    return sound>=0 && sound<VOICE_COUNT && enqueue_audio(sound);
 }
 #else
 bool medve_audio_pip_enqueue(int sound){(void)sound;return false;}
@@ -477,3 +507,14 @@ bool medve_audio_mic_latest(int64_t now_ms,
     (void)now_ms;(void)out;return false;
 }
 #endif
+
+
+bool medve_audio_zoo_enqueue(unsigned events)
+{
+#if CONFIG_MEDVE_NATIVE_PIP_AUDIO && !CONFIG_MEDVE_NATIVE_MIC_LAB
+    return medve_zoo_sfx_valid(events) && enqueue_audio(ZOO_SFX_TAG|(int)events);
+#else
+    (void)events;
+    return false;
+#endif
+}

@@ -133,6 +133,10 @@ jobs:
             -lm -o build/pip-host/zoo-wall-clock
           build/pip-host/zoo-wall-clock
           python3 native/tools/test_zoo_explore_parity.py
+          python3 native/tools/gen_zoo_sfx.py build/pip-host/zoo_sfx_data.inc
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I native/main -I native/components/zoo_core -I build/pip-host \
+            native/tests/test_zoo_sfx.c native/main/zoo_sfx.c -o build/pip-host/zoo-sfx
+          build/pip-host/zoo-sfx
       - name: Replay C Zoo walk and sleep against original Vida (N3)
         shell: bash
         run: |
@@ -598,7 +602,7 @@ jobs:
           cp build/partition_table/partition-table.bin "$kit/partition-table.reference.bin"
           cp sdkconfig "$kit/"
           printf '%s\n' "firmware_commit=$GITHUB_SHA" 'board=lcdwiki-es3c28p' 'profile=fresh-dual-ota-littlefs-16m' 'status=LAB_ONLY_UNTESTED' 'automatic_flash_allowed=false' > "$kit/BUILD-PROFILE.txt"
-          printf '%s\n' 'LAB ONLY: speaker playback on an already verified fresh-layout LCDWIKI ES3C28P (16 MiB flash).' 'This is an app-only diagnostic: no bootloader, installer, flashing commands or partition changes.' 'The partition table is a REFERENCE ONLY. Do not write it.' 'Pip voice on. Microphone, SNN, startup sine and LittleFS provisioning off.' 'Never apply on MicroPython/legacy layout; validate the board, layout, active OTA slot and backup first.' > "$kit/READ-ME-FIRST.txt"
+          printf '%s\n' 'LAB ONLY: speaker playback on an already verified fresh-layout LCDWIKI ES3C28P (16 MiB flash).' 'This is an app-only diagnostic: no bootloader, installer, flashing commands or partition changes.' 'The partition table is a REFERENCE ONLY. Do not write it.' 'Pip voice and Zoo Explore sounds on. Microphone, SNN, startup sine and LittleFS provisioning off.' 'Never apply on MicroPython/legacy layout; validate the board, layout, active OTA slot and backup first.' > "$kit/READ-ME-FIRST.txt"
           (cd "$kit" && sha256sum medvegoshi_native.bin partition-table.reference.bin sdkconfig BUILD-PROFILE.txt READ-ME-FIRST.txt > SHA256SUMS && sha256sum --check SHA256SUMS)
       - name: Archive fresh-layout speaker-only APP bench (not factory)
         uses: actions/upload-artifact@v4

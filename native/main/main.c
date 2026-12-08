@@ -18,6 +18,7 @@
 #include "driver/spi_master.h"
 #include "esp_err.h"
 #include "esp_heap_caps.h"
+#include "bench_heap.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -252,9 +253,7 @@ void app_main(void)
 {
     ESP_LOGI(TAG, "MedveGoshi Native N0 / ES3C28P / ESP-IDF; no Python runtime");
     ESP_LOGW(TAG, "EXPERIMENTAL: LAB BUILD: HARDWARE ACCEPTANCE PENDING, NO SAVE MIGRATION");
-    ESP_LOGI(TAG, "Internal heap=%u, PSRAM free=%u",
-             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    medve_bench_heap_log(TAG,"boot");
 
     /* PA is active-LOW: hold disabled before any peripheral initialization.
        N0 does not enable DAC, start I2S or write ES8311 registers. */

@@ -28,6 +28,14 @@ unsigned medve_zoo_calendar_month_days(int year,int month)
     return year==2028?29:28;
 }
 static bool fail_save;
+static unsigned zoo_sound_count,zoo_sound_bits;
+bool medve_audio_zoo_enqueue(unsigned mask)
+{
+    assert(mask);
+    zoo_sound_bits=mask;
+    ++zoo_sound_count;
+    return false; /* emulate a full queue; rendering and collection continue */
+}
 static medve_zoo_wall_clock_t mock_wall;
 medve_zoo_wall_clock_t medve_zoo_wall_clock_read(void){return mock_wall;}
 bool medve_zoo_epoch_usable(uint64_t e){return e>=UINT64_C(1704067200)&&e<UINT64_C(4102444800);}
@@ -316,6 +324,16 @@ int main(void)
     finger.code=LV_EVENT_RELEASED;roam_contact(&finger);
     mock_us+=350000;tick(NULL);
     assert(active->roam.jump_at==uptime_ms() && active->roam.offset==offset);
+    assert(zoo_sound_bits==MEDVE_EXPLORE_JUMP);
+    const unsigned sound_count=zoo_sound_count;
+    const int32_t coins=active->roam.coins;
+    active->roam.offset=active->roam.world[0]-110; /* exact arrival with the next gesture */
+    finger.code=LV_EVENT_PRESSED;roam_contact(&finger);
+    finger.code=LV_EVENT_RELEASED;roam_contact(&finger);
+    mock_us+=350000;tick(NULL);
+    assert(zoo_sound_count==sound_count+1);
+    assert(zoo_sound_bits==(MEDVE_EXPLORE_JUMP|MEDVE_EXPLORE_COIN));
+    assert(active->roam.coins==coins+1);
     assert(strstr(message->text,"Монеты")!=NULL);
     tap(ACT_BACK);
     assert(!roaming && visible==page && !controls[ACT_FEED]->hidden);

@@ -14,6 +14,7 @@
 
 #include "driver/gpio.h"
 #include "esp_heap_caps.h"
+#include "bench_heap.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -797,6 +798,7 @@ void medve_native_ui_run(spi_device_handle_t spi,
                      (unsigned long)flushes, (unsigned long)flush_pixels,
                      (unsigned long)touch_reads_ok,
                      (unsigned long)touch_reads_failed);
+            medve_bench_heap_log(TAG,"UI");
             next_log = flushes;
         }
         if (sleep_ms < 5) sleep_ms = 5;

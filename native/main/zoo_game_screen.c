@@ -7,6 +7,7 @@
 #include "zoo_art.h"
 #include "zoo_care.h"
 #include "zoo_explore.h"
+#include "zoo_sfx.h"
 #include "zoo_nvs.h"
 #include "zoo_wall_clock.h"
 #include "zoo_companion_service.h"
@@ -317,6 +318,7 @@ static void paint_roam(int64_t now,medve_zoo_life_stage_t stage)
     roam_touch.awake=!sleeping();
     unsigned events;
     if (!medve_explore_step(&active->roam,now,&roam_touch,roam_gap,active,&events)) return;
+    if (events) (void)medve_audio_zoo_enqueue(events);
     medve_explore_t *r=&active->roam;
     const medve_scene_phase_t phase=life_clock()==MEDVE_ZOO_CLOCK_NIGHT?
         MEDVE_SCENE_NIGHT:life_clock()==MEDVE_ZOO_CLOCK_DAY?MEDVE_SCENE_DAY:medve_scene_current();

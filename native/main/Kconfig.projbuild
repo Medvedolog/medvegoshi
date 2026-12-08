@@ -87,7 +87,8 @@ menu "MedveGoshi Native diagnostics"
         help
             This enables an ESP-IDF task with a bounded FreeRTOS queue
             receiving Pip UI events and rendering the upstream pure-C
-            voice synthesizer through ES8311/I2S. Audio is OFF in CI.
+            voice synthesizer through ES8311/I2S. Speaker-only builds
+            also play Zoo Explore clips; default firmware stays silent.
             Do not enable without verifying the ES3C28P PA pin polarity
             and speaker circuitry. No recording or network access.
 
