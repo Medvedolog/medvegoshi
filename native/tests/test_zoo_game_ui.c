@@ -364,6 +364,18 @@ int main(void)
     assert(old_notes_at==4199);
     mock_us+=1000;tick(NULL);
     assert(old_notes_at==-1);
+    reaction_until=0;
+    brain_result=(medve_zoo_companion_result_t){.timestamp=uptime_ms(),.ok=true,
+        .cue={.started=true,.action=3,.motion=MEDVE_COMP_TREMBLE}};
+    has_result=true;tick(NULL);
+    assert(companion_motion==MEDVE_VIDA_CUE_TREMBLE && old_frost_at==0);
+    const int frost_phase=old_frost_phase;
+    mock_us+=150000;tick(NULL);
+    assert(old_frost_at==150 && old_frost_phase==1-frost_phase);
+    mock_us+=UINT64_C(2609000);tick(NULL);
+    assert(old_frost_at==2759);
+    mock_us+=1000;tick(NULL);
+    assert(old_frost_at==-1 && old_frost_phase==-1);
     tap(ACT_BACK);
     assert(!companion_running);
     assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_OK&&controls[ACT_MODE]->hidden);

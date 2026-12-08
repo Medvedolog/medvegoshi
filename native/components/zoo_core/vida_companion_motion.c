@@ -53,7 +53,7 @@ bool medve_vida_cue_pose(medve_vida_cue_t motion,int64_t elapsed,
         break;
     }
     case MEDVE_VIDA_CUE_TREMBLE:
-        if (u<0.92) {p.dx=(elapsed/45)%2?1.5:-1.5;p.sx=1.03;p.sy=0.95;}
+        if (elapsed<MEDVE_VIDA_COLD_END_MS) {p.dx=(elapsed/45)%2?1.5:-1.5;p.sx=1.03;p.sy=0.95;}
         break;
     case MEDVE_VIDA_CUE_LAUGH:
         if (u<0.9) {p.dy=-fabs(sin(ms/85))*3;p.sx=1+0.04*sin(ms/85);}
@@ -139,6 +139,37 @@ bool medve_vida_dance_notes(uint16_t *pixels,size_t w,size_t h,int cx,int top,
         const int64_t y=(int64_t)top+(int64_t)floor(12-q*26+0.5);
         fx_note(pixels,w,h,x+1,y+1,UINT16_C(0x28e5));
         fx_note(pixels,w,h,x,y,UINT16_C(0xffbd));
+    }
+    return true;
+}
+
+bool medve_vida_tremble_frost(uint16_t *pixels,size_t w,size_t h,int cx,double head,
+                              double half,int64_t clock_ms,int64_t elapsed)
+{
+    if (!fx_surface(pixels,w,h) || !(half>=0 && half<=INT_MAX) ||
+        !(head>=INT_MIN && head<=INT_MAX) || clock_ms<0 ||
+        elapsed<0 || elapsed>=MEDVE_VIDA_COLD_END_MS) return false;
+    /* desenho.py _fx_depois('frio'): alternating dashes and one rising puff.
+     * Animation clock drives the dashes; motion elapsed drives the puff. */
+    for (int side=-1;side<=1;side+=2)
+        for (int j=0;j<3;++j) if ((clock_ms/150+j)%2) {
+            const int64_t x=(int64_t)cx+(int64_t)floor(side*(half+4+j*3)+0.5)-(side<0?3:0);
+            const int64_t y=(int64_t)floor(head-4+j*8+0.5);
+            fx_rect(pixels,w,h,x,y,3,1,UINT16_C(0xa69f));
+        }
+
+    const double q=(elapsed%1100)/1100.0;
+    if (q<0.6) {
+        const int rx=(int)floor(2+q*4+0.5),ry=(int)floor(1.5+q*2.5+0.5);
+        /* Symmetric MicroPython framebuffer fill masks for the only four radii. */
+        static const int spans[4][4]={{2,2,1,0},{3,3,1,0},{4,3,2,0},{4,4,3,2}};
+        const int *row=spans[rx-2+(ry==3)];
+        const int64_t x=(int64_t)cx+(int)floor(6+q*10+0.5);
+        const int64_t y=(int64_t)floor(head+10-q*8+0.5);
+        for (int j=-ry;j<=ry;++j) {
+            const int r=row[j<0?-j:j];
+            fx_rect(pixels,w,h,x-r,y+j,2*r+1,1,UINT16_C(0xefbf));
+        }
     }
     return true;
 }

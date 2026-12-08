@@ -74,8 +74,8 @@ static bool old_cracked;
 static bool old_flip;
 static unsigned old_sx=1000,old_sy=1000;
 static medve_vida_cue_t companion_motion=MEDVE_VIDA_CUE_COUNT;
-static int64_t companion_motion_at, old_confetti_at=-1, old_notes_at=-1;
-static int old_sparkle_phase=-1;
+static int64_t companion_motion_at, old_confetti_at=-1, old_notes_at=-1, old_frost_at=-1;
+static int old_sparkle_phase=-1, old_frost_phase=-1;
 static medve_zoo_art_pose_t companion_motion_face;
 static action_t action_args[ACT_COUNT] = {
     ACT_FEED, ACT_AFFECTION, ACT_BATH, ACT_MEDICINE,
@@ -122,8 +122,8 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
     int x=(int)(frame->x+0.5), y=FEET+(int)frame->dy;
     unsigned sx=1000,sy=1000;
     medve_vida_cue_pose_t m;
-    int64_t confetti_at=-1, notes_at=-1;
-    int sparkle_phase=-1;
+    int64_t confetti_at=-1, notes_at=-1, frost_at=-1;
+    int sparkle_phase=-1, frost_phase=-1;
     const int64_t elapsed=now-companion_motion_at;
     if (!stationary && !frame->asleep && !active->manual_sleep && !companion_sleep &&
         medve_vida_cue_pose(companion_motion,elapsed,&m)) {
@@ -132,6 +132,10 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
             elapsed<medve_vida_cue_duration(MEDVE_VIDA_CUE_DANCE)) notes_at=elapsed;
         if (companion_motion==MEDVE_VIDA_CUE_SPIN && elapsed>=MEDVE_VIDA_SPARKLE_START_MS)
             sparkle_phase=(int)((now/120)%2);
+        if (companion_motion==MEDVE_VIDA_CUE_TREMBLE && elapsed<MEDVE_VIDA_COLD_END_MS) {
+            frost_at=elapsed;
+            frost_phase=(int)((now/150)%2);
+        }
         x+=(int)(m.dx>=0?m.dx+0.5:m.dx-0.5);
         y+=(int)(m.dy>=0?m.dy+0.5:m.dy-0.5);
         sx=(unsigned)(m.sx*1000+0.5);sy=(unsigned)(m.sy*1000+0.5);
@@ -146,7 +150,8 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
     if (x==old_x && y==old_y && (int)pose==old_pose &&
         old_flip==flip && old_scene==(int)scene && old_stage==(int)stage && old_cracked==cracked &&
         old_sx==sx && old_sy==sy && old_confetti_at==confetti_at &&
-        old_sparkle_phase==sparkle_phase && old_notes_at==notes_at) return;
+        old_sparkle_phase==sparkle_phase && old_notes_at==notes_at &&
+        old_frost_at==frost_at && old_frost_phase==frost_phase) return;
     if (!medve_scene_render(pixels,W,H,scene,0)) return;
     if (!medve_zoo_art_blit_scaled(pixels,W,H,actor->id,stage,pose,cracked,x,y,flip,sx,sy)) return;
     int top_offset;
@@ -157,6 +162,15 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
         if (sparkle_phase>=0) (void)medve_vida_spin_sparkles(pixels,W,H,x,y+top_offset,half,now,elapsed);
         if (notes_at>=0) (void)medve_vida_dance_notes(pixels,W,H,x,y+top_offset,half,notes_at);
     }
+    if (frost_at>=0) {
+        /* Only Karamelka can get this cue. Use her procedural head centre
+         * and half width, scaled for the juvenile sprite and tremble pose. */
+        const double scale=0.74*(stage==MEDVE_ZOO_LIFE_JUVENILE?0.62:1.0);
+        (void)medve_vida_tremble_frost(pixels,W,H,x,y-76*scale*sy/1000.0,
+                                      38*scale*sx/1000.0,now,frost_at);
+    }
+    old_frost_at=frost_at;
+    old_frost_phase=frost_phase;
     old_confetti_at=confetti_at;
     old_sparkle_phase=sparkle_phase;
     old_notes_at=notes_at;

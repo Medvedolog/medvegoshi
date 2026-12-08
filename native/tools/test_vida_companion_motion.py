@@ -132,3 +132,33 @@ with tempfile.TemporaryDirectory() as d:
             assert buf[1:-1]==want,(cx,top,half,ms)
             checked+=1
     print(f"Dance notes: {checked} original frames, pixel shapes and clipping cases")
+
+    frost=lib.medve_vida_tremble_frost
+    frost.argtypes=[C.POINTER(C.c_uint16),C.c_size_t,C.c_size_t,C.c_int,C.c_double,
+                    C.c_double,C.c_int64,C.c_int64]
+    frost.restype=C.c_bool
+    duration,tremble=vida.MOVES["tremer"]
+    # Independent row masks derived from v1.28 framebuf_ellipse fills.
+    masks={(2,2):(3,5,5,5,3), (3,2):(3,7,7,7,3),
+           (4,2):(5,7,9,7,5), (4,3):(5,7,9,9,9,7,5)}
+    def puff(x,y,rx,ry,c):
+        x,y,rx,ry=map(scope["ri"],(x,y,rx,ry))
+        for j,rw in enumerate(masks[rx,ry]):
+            rect(x-rw//2,y+j-ry,rw,1,c)
+    scope["ell"]=puff
+    checked=0
+    for cx,head,half,step in ((43,19.2,28.96,1),(3,3,7.5,17),(79,64.5,7.5,17),(36,-8,2.1,19)):
+        for ms in sorted(set(range(0,duration+2,step)) | {659,660,2759,2760,duration,duration+1}):
+            for clock in (ms,ms+150):
+                want=[0]*(w*h)
+                active=ms<=duration and "frio" in tremble(ms/duration,ms).get("fx",())
+                if active:
+                    scope["_fx_depois"]("frio",dict(cx=cx,top=0,head=head,half=half),clock,ms,0)
+                buf=(C.c_uint16*(w*h+2))()
+                buf[0]=0x1234; buf[-1]=0x5678
+                ptr=C.cast(C.byref(buf,2),C.POINTER(C.c_uint16))
+                assert frost(ptr,w,h,cx,head,half,clock,ms)==active,(cx,head,half,clock,ms)
+                assert [buf[0],buf[-1]]==[0x1234,0x5678]
+                assert buf[1:-1]==want,(cx,head,half,clock,ms)
+                checked+=1
+    print(f"Tremble frost: {checked} original frames, phase and clipping cases")
