@@ -43,11 +43,11 @@ with tempfile.TemporaryDirectory() as d:
     # Palette and drawing code come from source, not a second hand-written formula.
     source=ast.parse((ROOT/"desenho.py").read_text())
     scope={"math":math}
-    targets={"VERMELHO","AMARELO","STAT"}
+    targets={"VERMELHO","AMARELO","STAT","BRANCO"}
     items=[n for n in source.body if
            (isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id in targets
                                             for t in n.targets)) or
-           (isinstance(n,ast.FunctionDef) and n.name in ("ri","_fx_depois"))]
+           (isinstance(n,ast.FunctionDef) and n.name in ("ri","_fx_depois","_estrela4"))]
     exec(compile(ast.Module(body=items,type_ignores=[]),"desenho.py","exec"),scope)
     fx=lib.medve_vida_party_confetti
     fx.argtypes=[C.POINTER(C.c_uint16),C.c_size_t,C.c_size_t,C.c_int,C.c_int,C.c_int64]
@@ -76,3 +76,27 @@ with tempfile.TemporaryDirectory() as d:
             assert buf[1:-1]==want,(cx,top,ms)
             checked+=1
     print(f"Party confetti: {checked} original framebuffer frames and clipping cases")
+
+    sparkle=lib.medve_vida_spin_sparkles
+    sparkle.argtypes=[C.POINTER(C.c_uint16),C.c_size_t,C.c_size_t,C.c_int,C.c_int,
+                      C.c_double,C.c_int64,C.c_int64]
+    sparkle.restype=C.c_bool
+    duration,spin=vida.MOVES["girar"]
+    cases=0
+    for cx,top,half,step in ((40,14,14.25,1),(3,3,7.5,7),(79,64,7.5,7),(36,-8,2.1,13)):
+        # Include the onset, final frame, and the first out-of-range frame.
+        for ms in sorted(set(range(0,duration+2,step)) | {1260,1261,duration,duration+1}):
+            for clock in (ms,ms+120):
+                want=[0]*(w*h)
+                active=ms<=duration and "brilho" in spin(ms/duration,ms).get("fx",())
+                if active:
+                    scope["_fx_depois"]("brilho",
+                        dict(cx=cx,top=top,head=0,half=half),clock,ms,0)
+                buf=(C.c_uint16*(w*h+2))()
+                buf[0]=0x1234; buf[-1]=0x5678
+                ptr=C.cast(C.byref(buf,2),C.POINTER(C.c_uint16))
+                assert sparkle(ptr,w,h,cx,top,half,clock,ms)==active,(cx,top,half,clock,ms)
+                assert buf[0]==0x1234 and buf[-1]==0x5678
+                assert buf[1:-1]==want,(cx,top,half,clock,ms)
+                cases+=1
+    print(f"Spin sparkles: {cases} original frames, phase and clipping cases")

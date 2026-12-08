@@ -66,12 +66,14 @@ static int64_t unscale_at(int64_t p,unsigned scale)
     /* Last source cell whose floor-scaled start is at most p. */
     return scale==1000?p:-floor_div(-(p+1)*1000,scale)-1;
 }
-bool medve_zoo_art_top_offset(const char *id,medve_zoo_life_stage_t stage,
-                              medve_zoo_art_pose_t pose,unsigned sy,int *offset)
+bool medve_zoo_art_effect_anchor(const char *id,medve_zoo_life_stage_t stage,
+                              medve_zoo_art_pose_t pose,unsigned sx,unsigned sy,
+                              int *top,double *half)
 {
     const medve_zoo_art_frame_t *frame=frame_for(id,stage,pose,false);
-    if (!frame || !offset || !scale_ok(1000,sy)) return false;
-    *offset=(int)scale_at(frame->y,sy);
+    if (!frame || !top || !half || !scale_ok(sx,sy)) return false;
+    *top=(int)scale_at(frame->y,sy);
+    *half=(double)frame->w*sx/2000.0;
     return true;
 }
 

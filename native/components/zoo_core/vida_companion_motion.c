@@ -64,12 +64,25 @@ bool medve_vida_cue_pose(medve_vida_cue_t motion,int64_t elapsed,
     return true;
 }
 
+static bool fx_surface(const uint16_t *pixels,size_t w,size_t h)
+{
+    return pixels && w && h && w<=INT_MAX && h<=INT_MAX && w<=(SIZE_MAX/sizeof *pixels)/h;
+}
+
+static void fx_rect(uint16_t *pixels,size_t w,size_t h,int64_t x,int64_t y,
+                    int rw,int rh,uint16_t rgb)
+{
+    for (int j=0;j<rh;++j) for (int k=0;k<rw;++k) {
+        if (x+k>=0 && x+k<(int64_t)w && y+j>=0 && y+j<(int64_t)h)
+            pixels[(size_t)(y+j)*w+(size_t)(x+k)]=rgb;
+    }
+}
+
 bool medve_vida_party_confetti(uint16_t *pixels,size_t w,size_t h,int cx,int top,int64_t elapsed)
 {
     /* vida.py m_comemorar emits confetti through 95% of the move;
      * desenho.py _fx_depois('confete') specifies its palette and motion. */
-    if (!pixels || !w || !h || w>INT_MAX || h>INT_MAX ||
-        w>(SIZE_MAX/sizeof *pixels)/h || elapsed<0 || elapsed>=MEDVE_VIDA_CONFETTI_END_MS) return false;
+    if (!fx_surface(pixels,w,h) || elapsed<0 || elapsed>=MEDVE_VIDA_CONFETTI_END_MS) return false;
 #define RGB565(r,g,b) ((uint16_t)(((r)>>3)<<11 | ((g)>>2)<<5 | ((b)>>3)))
     static const uint16_t colors[]={RGB565(226,75,74),RGB565(255,200,32),
         RGB565(58,138,232),RGB565(46,176,96),RGB565(226,80,138)};
@@ -78,10 +91,27 @@ bool medve_vida_party_confetti(uint16_t *pixels,size_t w,size_t h,int cx,int top
         const double q=fmod((double)elapsed/1300+i*0.1,1);
         const int64_t x=(int64_t)cx+(int)floor((i*37)%64-32+sin(q*6+i)*4+0.5);
         const int64_t y=(int64_t)top+(int)floor(-24+q*60+0.5);
-        for (int j=0;j<2;++j) for (int k=0;k<3;++k) {
-            if (x+k>=0 && x+k<(int64_t)w && y+j>=0 && y+j<(int64_t)h)
-                pixels[(size_t)(y+j)*w+(size_t)(x+k)]=colors[i%5];
-        }
+        fx_rect(pixels,w,h,x,y,3,2,colors[i%5]);
+    }
+    return true;
+}
+
+bool medve_vida_spin_sparkles(uint16_t *pixels,size_t w,size_t h,int cx,int top,
+                             double half,int64_t clock_ms,int64_t elapsed)
+{
+    /* Vida's m_girar turns brilho on only after 70%; desenho.py uses
+     * the animation clock (not movement elapsed) for 120 ms alternation. */
+    if (!fx_surface(pixels,w,h) || !(half>=0 && half<=INT_MAX) || clock_ms<0 ||
+        elapsed<MEDVE_VIDA_SPARKLE_START_MS || elapsed>medve_vida_cue_duration(MEDVE_VIDA_CUE_SPIN))
+        return false;
+    const unsigned phase=(unsigned)((clock_ms/120)%2);
+    for (unsigned i=0;i<4;++i) {
+        if (!((phase+i)%2)) continue;
+        const double a=i*1.57+0.6;
+        const int64_t x=(int64_t)cx+(int64_t)floor(cos(a)*(half+8)+0.5);
+        const int64_t y=(int64_t)top+(int64_t)floor(24+sin(a)*(half+4)+0.5);
+        fx_rect(pixels,w,h,x-1,y-3,2,6,UINT16_C(0xffff));
+        fx_rect(pixels,w,h,x-3,y-1,6,2,UINT16_C(0xffff));
     }
     return true;
 }

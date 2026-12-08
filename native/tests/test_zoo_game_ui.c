@@ -339,10 +339,26 @@ int main(void)
     tap(ACT_MODE);
     assert(!companion_running && companion_motion==MEDVE_VIDA_CUE_COUNT &&
            old_sy==1000 && old_confetti_at==-1);
+    tap(ACT_MODE);
+    assert(companion_running);
+    reaction_until=0;
+    brain_result=(medve_zoo_companion_result_t){.timestamp=uptime_ms(),.ok=true,
+        .cue={.started=true,.action=3,.motion=MEDVE_COMP_SPIN}};
+    has_result=true;tick(NULL);
+    assert(companion_motion==MEDVE_VIDA_CUE_SPIN && old_sparkle_phase==-1);
+    mock_us+=UINT64_C(1260000);tick(NULL);
+    assert(old_sparkle_phase==-1);
+    mock_us+=1000;tick(NULL);
+    assert(old_sparkle_phase>=0);
+    const int first_phase=old_sparkle_phase;
+    mock_us+=120000;tick(NULL);
+    assert(old_sparkle_phase==1-first_phase);
+    mock_us+=420000;tick(NULL);
+    assert(old_sparkle_phase==-1);
     tap(ACT_BACK);
     assert(!companion_running);
     assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_OK&&controls[ACT_MODE]->hidden);
-    tap(ACT_MODE);assert(brain_starts==1&&!companion_running);
+    tap(ACT_MODE);assert(brain_starts==2&&!companion_running);
     assert(!controls[ACT_EXPLORE]->disabled);
     if (sleeping()) tap(ACT_BED);
     assert(!sleeping());
