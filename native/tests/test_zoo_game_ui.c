@@ -157,19 +157,32 @@ static size_t index_of(const char *id)
 }
 static medve_zoo_care_t stored[MEDVE_ZOO_PET_COUNT];
 static bool saved[MEDVE_ZOO_PET_COUNT];
+static uint8_t persisted[MEDVE_ZOO_PET_COUNT][MEDVE_ZOO_TIMED_WIRE_BYTES];
 static uint64_t saved_time[MEDVE_ZOO_PET_COUNT];
 static medve_zoo_life_t saved_life[MEDVE_ZOO_PET_COUNT];
 medve_zoo_save_status_t medve_zoo_nvs_load_status(const char *id,medve_zoo_care_t *out,medve_zoo_life_t *life,uint64_t *epoch)
 {
     size_t i=index_of(id);
     if (!saved[i]) return MEDVE_ZOO_SAVE_EMPTY;
-    *out=stored[i];*life=saved_life[i];*epoch=saved_time[i];return MEDVE_ZOO_SAVE_VALID;
+    return medve_zoo_timed_decode(id,persisted[i],sizeof persisted[i],out,life,epoch)
+        ? MEDVE_ZOO_SAVE_VALID : MEDVE_ZOO_SAVE_INVALID;
 }
 bool medve_zoo_nvs_save(const char *id,const medve_zoo_care_t *state,const medve_zoo_life_t *life,uint64_t epoch)
 {
     size_t i=index_of(id);assert(!medve_zoo_at(i)->playable);
     if (fail_save) return false;
-    stored[i]=*state;saved_life[i]=*life;saved_time[i]=epoch;saved[i]=true;++write_count;return true;
+    if (medve_zoo_timed_encode(id,state,life,epoch,persisted[i],sizeof persisted[i])
+        != sizeof persisted[i]) return false;
+    assert(medve_zoo_timed_decode(id,persisted[i],sizeof persisted[i],
+                                &stored[i],&saved_life[i],&saved_time[i]));
+    saved[i]=true;++write_count;return true;
+}
+static void mock_set_saved_epoch(size_t i,uint64_t epoch)
+{
+    assert(saved[i]);
+    assert(medve_zoo_timed_encode(medve_zoo_at(i)->id,&stored[i],&saved_life[i],epoch,
+                                persisted[i],sizeof persisted[i])==sizeof persisted[i]);
+    saved_time[i]=epoch;
 }
 /* The shared sheet already has its own LVGL wiring; here exercise
  * the real Zoo controller behind its pause/continue/leave contract. */
@@ -281,6 +294,15 @@ int main(void)
         tap(ACT_BED);
         tap(ACT_BACK);
         assert(!stored[i].asleep&&stored[i].happiness==100);
+        /* Simulate RAM loss but keep the exact saved MGZ3 bytes for every resident. */
+        const size_t writes=write_count;
+        memset(&residents[i],0,sizeof residents[i]);
+        assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_OK);
+        assert(old_stage==MEDVE_ZOO_LIFE_JUVENILE && active->care.happiness==100);
+        assert(active->life.age_minutes==saved_life[i].age_minutes);
+        tap(ACT_BACK);
+        assert(write_count==writes);
+
     }
     assert(adult==12&&dedicated==2&&allocations==1&&write_count==36&&invalidations>adult);
     const medve_zoo_pet_t *p=medve_zoo_at(0);
@@ -587,7 +609,7 @@ int main(void)
      * attempts and elapsed uptime. After setting it, recover once from UTC. */
     memset(&residents[0],0,sizeof residents[0]);
     assert(saved[0] && medve_zoo_epoch_usable(UINT64_C(1796716800)));
-    saved_time[0]=UINT64_C(1796716800);
+    mock_set_saved_epoch(0,UINT64_C(1796716800));
     const double guard_age=saved_life[0].age_minutes;
     const size_t guard_writes=write_count;
     mock_wall=(medve_zoo_wall_clock_t){0};
@@ -614,7 +636,7 @@ int main(void)
     tap(ACT_BACK);
     /* An untimed older save is still playable after a cold start. */
     memset(&residents[0],0,sizeof residents[0]);
-    saved_time[0]=0;
+    mock_set_saved_epoch(0,0);
     mock_wall=(medve_zoo_wall_clock_t){0};
     choose_animal(&choice);
     assert(visible==page && active->life.age_minutes==guard_age+3 && write_count==guard_writes+1);

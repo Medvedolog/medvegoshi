@@ -137,7 +137,7 @@ jobs:
             native/components/zoo_core/zoo_catalog.c native/components/zoo_core/zoo_art.c \
             native/components/zoo_core/zoo_care.c native/components/zoo_core/vida_walk_sleep.c native/components/zoo_core/vida_companion_motion.c \
             native/components/zoo_core/game_scene.c native/components/zoo_core/zoo_lifecycle.c native/components/zoo_core/zoo_explore.c \
-            -lm -o build/pip-host/zoo-ui-test
+            native/components/zoo_core/zoo_save.c -lm -o build/pip-host/zoo-ui-test
           build/pip-host/zoo-ui-test
           cc -std=c11 -O2 -Wall -Wextra -Werror -I native/components/zoo_core \
             native/tests/test_zoo_companion_touch.c -o build/pip-host/zoo-teach-test
