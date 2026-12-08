@@ -302,6 +302,16 @@ int main(void)
         .cue={.started=true,.action=10,.motion=MEDVE_COMP_SLEEP}};
     has_result=true;tick(NULL);
     assert(!companion_sleep && active->care.happiness==stats_before);
+    reaction_until=0;
+    brain_result=(medve_zoo_companion_result_t){.timestamp=uptime_ms(),.ok=true,
+        .cue={.started=true,.action=34,.motion=MEDVE_COMP_JUMP}};
+    has_result=true;tick(NULL);
+    assert(companion_motion==MEDVE_VIDA_CUE_JUMP);
+    const int initial_y=old_y;
+    mock_us+=400000;tick(NULL);
+    assert(old_y<initial_y-15 && old_sy>1000);
+    tap(ACT_MODE);
+    assert(!companion_running && companion_motion==MEDVE_VIDA_CUE_COUNT && old_sy==1000);
     tap(ACT_BACK);
     assert(!companion_running);
     assert(medve_zoo_game_open(p,&home)&&controls[ACT_MODE]->hidden);

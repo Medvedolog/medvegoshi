@@ -45,7 +45,7 @@ def run_test(driver, clock_known):
     assert driver.medve_companion_init(C.byref(s),C.byref(ctl),0)
     # The source constraints are fed in the reference through availability
     # adapters only: mask unimplemented effects and unobserved board sensors.
-    assert sum(s.allowed)==23
+    assert sum(s.allowed)==31
     original_available=py.acoes.disponiveis
     original_encode=py.cod.codificar
     original_execute=py._executar

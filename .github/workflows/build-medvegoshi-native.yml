@@ -123,7 +123,7 @@ jobs:
             -I native/components/snn_core \
             native/tests/test_zoo_game_ui.c \
             native/components/zoo_core/zoo_catalog.c native/components/zoo_core/zoo_art.c \
-            native/components/zoo_core/zoo_care.c native/components/zoo_core/vida_walk_sleep.c \
+            native/components/zoo_core/zoo_care.c native/components/zoo_core/vida_walk_sleep.c native/components/zoo_core/vida_companion_motion.c \
             native/components/zoo_core/game_scene.c native/components/zoo_core/zoo_lifecycle.c native/components/zoo_core/zoo_explore.c \
             -lm -o build/pip-host/zoo-ui-test
           build/pip-host/zoo-ui-test
@@ -141,6 +141,7 @@ jobs:
         shell: bash
         run: |
           python3 native/tools/test_vida_walk_sleep_parity.py
+          python3 native/tools/test_vida_companion_motion.py
           python3 native/tools/test_zoo_lifecycle_parity.py
           python3 native/tools/test_zoo_companion.py
           python3 native/tools/test_zoo_companion_reference.py

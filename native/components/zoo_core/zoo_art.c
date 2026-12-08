@@ -49,12 +49,29 @@ static const medve_zoo_art_frame_t *frame_for(const char *id,
     }
 }
 
-bool medve_zoo_art_blit_stage(uint16_t *pixels, size_t width, size_t height,
+static bool scale_ok(unsigned sx,unsigned sy)
+{
+    return sx>=100 && sx<=1800 && sy>=100 && sy<=1800;
+}
+static int64_t floor_div(int64_t x,unsigned d)
+{
+    return x>=0?x/d:-((-x+d-1)/d);
+}
+static int64_t scale_at(int64_t v,unsigned scale)
+{
+    return scale==1000?v:floor_div(v*scale,1000);
+}
+static int64_t unscale_at(int64_t p,unsigned scale)
+{
+    /* Last source cell whose floor-scaled start is at most p. */
+    return scale==1000?p:-floor_div(-(p+1)*1000,scale)-1;
+}
+bool medve_zoo_art_blit_scaled(uint16_t *pixels, size_t width, size_t height,
                        const char *id, medve_zoo_life_stage_t stage,
                        medve_zoo_art_pose_t pose, bool cracked,
-                       int center_x, int feet_y, bool flip_x)
+                       int center_x, int feet_y, bool flip_x,unsigned sx,unsigned sy)
 {
-    if (!pixels || !width || !height || width > INT_MAX || height > INT_MAX ||
+    if (!scale_ok(sx,sy) || !pixels || !width || !height || width > INT_MAX || height > INT_MAX ||
         width > (SIZE_MAX / sizeof *pixels) / height) return false;
     const medve_zoo_art_frame_t *frame = frame_for(id,stage,pose,cracked);
     if (!frame) return false;
@@ -84,19 +101,22 @@ bool medve_zoo_art_blit_stage(uint16_t *pixels, size_t width, size_t height,
             const size_t row = pixel / frame->w;
             const size_t room = frame->w - col;
             const size_t n = remain < room ? remain : room;
-            const int64_t y = (int64_t)feet_y + frame->y + (int64_t)row;
-            const int64_t dx = (int64_t)frame->x + (int64_t)col;
-            const int64_t x = (int64_t)center_x + (flip_x ? -dx : dx);
-            if (y >= 0 && y < (int64_t)height) {
-                int64_t first = flip_x ? x - (int64_t)n + 1 : x;
-                int64_t last = first + (int64_t)n;
-                if (first < 0) first = 0;
-                if (last > (int64_t)width) last = (int64_t)width;
-                if (first < last) {
-                    uint16_t *p = pixels + (size_t)y * width + (size_t)first;
-                    for (int64_t i = first; i < last; ++i) *p++ = color;
+            const int64_t dy=frame->y+(int64_t)row;
+            const int64_t dx=frame->x+(int64_t)col;
+            int64_t y=(int64_t)feet_y+scale_at(dy,sy);
+            int64_t y_end=(int64_t)feet_y+scale_at(dy+1,sy);
+            const int64_t left_at=scale_at(dx,sx),right_at=scale_at(dx+(int64_t)n,sx);
+            int64_t first=(int64_t)center_x+(flip_x?1-right_at:left_at);
+            int64_t last=(int64_t)center_x+(flip_x?1-left_at:right_at);
+            if (first<0) first=0;
+            if (last>(int64_t)width) last=(int64_t)width;
+            if (y<0) y=0;
+            if (y_end>(int64_t)height) y_end=(int64_t)height;
+            if (first<last)
+                for (;y<y_end;++y) {
+                    uint16_t *p=pixels+(size_t)y*width+(size_t)first;
+                    for (int64_t i=first;i<last;++i) *p++=color;
                 }
-            }
             remain -= n;
             pixel += n;
         }
@@ -104,15 +124,23 @@ bool medve_zoo_art_blit_stage(uint16_t *pixels, size_t width, size_t height,
     return pixel == count;
 }
 
-bool medve_zoo_art_hit_stage(const char *id, medve_zoo_life_stage_t stage,
-                      medve_zoo_art_pose_t pose, int center_x, int feet_y,
-                      bool flip_x, int x, int y)
+bool medve_zoo_art_blit_stage(uint16_t *pixels,size_t width,size_t height,const char *id,
+                         medve_zoo_life_stage_t stage,medve_zoo_art_pose_t pose,bool cracked,
+                         int center_x,int feet_y,bool flip_x)
 {
-    if (stage==MEDVE_ZOO_LIFE_STAR) return false;
+    return medve_zoo_art_blit_scaled(pixels,width,height,id,stage,pose,cracked,
+                                     center_x,feet_y,flip_x,1000,1000);
+}
+
+bool medve_zoo_art_hit_scaled(const char *id, medve_zoo_life_stage_t stage,
+                      medve_zoo_art_pose_t pose, int center_x, int feet_y,
+                      bool flip_x, int x, int y,unsigned sx,unsigned sy)
+{
+    if (!scale_ok(sx,sy) || stage==MEDVE_ZOO_LIFE_STAR) return false;
     const medve_zoo_art_frame_t *frame=frame_for(id,stage,pose,false);
     if (!frame) return false;
     const int64_t dx=flip_x?(int64_t)center_x-x:(int64_t)x-center_x;
-    const int64_t col=dx-frame->x, row=(int64_t)y-feet_y-frame->y;
+    const int64_t col=unscale_at(dx,sx)-frame->x, row=unscale_at((int64_t)y-feet_y,sy)-frame->y;
     if (col<0 || row<0 || col>=frame->w || row>=frame->h ||
         frame->offset>=sizeof zoo_art_rle ||
         frame->packed>sizeof zoo_art_rle-frame->offset) return false;
@@ -132,6 +160,12 @@ bool medve_zoo_art_hit_stage(const char *id, medve_zoo_life_stage_t stage,
     return false;
 }
 
+
+bool medve_zoo_art_hit_stage(const char *id,medve_zoo_life_stage_t stage,
+                          medve_zoo_art_pose_t pose,int cx,int feet,bool flip,int x,int y)
+{
+    return medve_zoo_art_hit_scaled(id,stage,pose,cx,feet,flip,x,y,1000,1000);
+}
 
 bool medve_zoo_art_blit(uint16_t *pixels, size_t width, size_t height,
                        const char *id, medve_zoo_art_pose_t pose,

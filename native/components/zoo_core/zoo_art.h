@@ -38,4 +38,12 @@ bool medve_zoo_art_blit_stage(uint16_t *pixels, size_t width, size_t height,
 bool medve_zoo_art_hit_stage(const char *id, medve_zoo_life_stage_t stage,
                         medve_zoo_art_pose_t pose, int center_x, int feet_y,
                         bool flip_x, int x, int y);
+/* RLE runs scale about the feet with no scratch image; 1000 = identity. */
+bool medve_zoo_art_blit_scaled(uint16_t *pixels,size_t width,size_t height,
+                         const char *id,medve_zoo_life_stage_t stage,
+                         medve_zoo_art_pose_t pose,bool cracked,int center_x,int feet_y,
+                         bool flip_x,unsigned sx,unsigned sy);
+bool medve_zoo_art_hit_scaled(const char *id,medve_zoo_life_stage_t stage,
+                         medve_zoo_art_pose_t pose,int center_x,int feet_y,bool flip_x,
+                         int x,int y,unsigned sx,unsigned sy);
 #endif

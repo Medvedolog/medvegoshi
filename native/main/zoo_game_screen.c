@@ -4,6 +4,7 @@
 #include "zoo_game_screen.h"
 #include "game_scene.h"
 #include "vida_walk_sleep.h"
+#include "vida_companion_motion.h"
 #include "zoo_art.h"
 #include "zoo_care.h"
 #include "zoo_explore.h"
@@ -71,6 +72,10 @@ static void leave_roam(int64_t now);
 static int old_x, old_y, old_pose, old_scene, old_stage;
 static bool old_cracked;
 static bool old_flip;
+static unsigned old_sx=1000,old_sy=1000;
+static medve_vida_cue_t companion_motion=MEDVE_VIDA_CUE_COUNT;
+static int64_t companion_motion_at;
+static medve_zoo_art_pose_t companion_motion_face;
 static action_t action_args[ACT_COUNT] = {
     ACT_FEED, ACT_AFFECTION, ACT_BATH, ACT_MEDICINE,
     ACT_WALK, ACT_BED, ACT_TOUCH, ACT_BACK, ACT_CLOCK, ACT_MODE, ACT_EXPLORE,
@@ -112,18 +117,29 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
     const medve_zoo_life_stage_t stage=medve_zoo_life_stage(&active->life);
     const bool stationary=stage==MEDVE_ZOO_LIFE_EGG || stage==MEDVE_ZOO_LIFE_STAR;
     const bool cracked=stage==MEDVE_ZOO_LIFE_EGG && active->life.age_minutes>=720;
-    const bool flip=!stationary &&(frame->fields&MEDVE_VIDA_POSE_FLIP) && frame->flip<0;
+    bool flip=!stationary &&(frame->fields&MEDVE_VIDA_POSE_FLIP) && frame->flip<0;
     int x=(int)(frame->x+0.5), y=FEET+(int)frame->dy;
+    unsigned sx=1000,sy=1000;
+    medve_vida_cue_pose_t m;
+    if (!stationary && !frame->asleep && !active->manual_sleep && !companion_sleep &&
+        medve_vida_cue_pose(companion_motion,now-companion_motion_at,&m)) {
+        x+=(int)(m.dx>=0?m.dx+0.5:m.dx-0.5);
+        y+=(int)(m.dy>=0?m.dy+0.5:m.dy-0.5);
+        sx=(unsigned)(m.sx*1000+0.5);sy=(unsigned)(m.sy*1000+0.5);
+        flip=m.flip;
+        if (now>=reaction_until) pose=companion_motion_face;
+    }
     if (stationary) { x=DEFAULT_X; y=FEET; }
     if (x<44) x=44;
     if (x>W-45) x=W-45;
     const medve_scene_phase_t scene=stage==MEDVE_ZOO_LIFE_STAR || life_clock()==MEDVE_ZOO_CLOCK_NIGHT ?
         MEDVE_SCENE_NIGHT : life_clock()==MEDVE_ZOO_CLOCK_DAY ? MEDVE_SCENE_DAY : medve_scene_current();
     if (x==old_x && y==old_y && (int)pose==old_pose &&
-        old_flip==flip && old_scene==(int)scene && old_stage==(int)stage && old_cracked==cracked) return;
+        old_flip==flip && old_scene==(int)scene && old_stage==(int)stage && old_cracked==cracked &&
+        old_sx==sx && old_sy==sy) return;
     if (!medve_scene_render(pixels,W,H,scene,0)) return;
-    if (!medve_zoo_art_blit_stage(pixels,W,H,actor->id,stage,pose,cracked,x,y,flip)) return;
-    old_x=x; old_y=y; old_pose=pose; old_flip=flip; old_scene=(int)scene;
+    if (!medve_zoo_art_blit_scaled(pixels,W,H,actor->id,stage,pose,cracked,x,y,flip,sx,sy)) return;
+    old_x=x; old_y=y; old_pose=pose;old_sx=sx;old_sy=sy; old_flip=flip; old_scene=(int)scene;
     old_stage=stage; old_cracked=cracked;
     lv_obj_invalidate(canvas);
 }
@@ -217,6 +233,7 @@ static void companion_stop(void)
 {
     medve_zoo_companion_stop();
     companion_sleep=false;
+    companion_motion=MEDVE_VIDA_CUE_COUNT;
 }
 static const char *companion_plain_speech(const char *line)
 {
@@ -243,7 +260,11 @@ static void companion_update(int64_t now)
         now-r.timestamp>1800 || !companion_allowed()) return;
     /* Source main.py::ocioso_cerebro, separate from the brain's own
        RNG: quiet decisions permit occasional idle walk/look. */
-    if (r.cue.action==MEDVE_SNN_ACTION_QUIET && now>=companion_idle_after &&
+    if (companion_motion!=MEDVE_VIDA_CUE_COUNT &&
+        now-companion_motion_at>medve_vida_cue_duration(companion_motion))
+        companion_motion=MEDVE_VIDA_CUE_COUNT;
+    if (r.cue.action==MEDVE_SNN_ACTION_QUIET && companion_motion==MEDVE_VIDA_CUE_COUNT &&
+        now>=companion_idle_after &&
         now>=reaction_until && !sleeping() && active->vida.move==MEDVE_VIDA_NONE) {
         companion_idle_after=now+2000;
         const double chance=unit(active);
@@ -255,9 +276,11 @@ static void companion_update(int64_t now)
     }
     if (!r.cue.started) return;
     medve_zoo_art_pose_t pose=MEDVE_ZOO_ART_IDLE;
+    medve_vida_cue_t move=MEDVE_VIDA_CUE_COUNT;
     switch (r.cue.motion) {
     case MEDVE_COMP_SLEEP:
         companion_sleep=true;
+        companion_motion=MEDVE_VIDA_CUE_COUNT;
         (void)medve_vida_allow_sleep(&active->vida,now);
         break;
     case MEDVE_COMP_WAKE:
@@ -275,11 +298,24 @@ static void companion_update(int64_t now)
     case MEDVE_COMP_SAD: pose=MEDVE_ZOO_ART_SAD; break;
     case MEDVE_COMP_LOOK: pose=MEDVE_ZOO_ART_SURPRISED; break;
     case MEDVE_COMP_EAT: pose=MEDVE_ZOO_ART_EAT; break;
+    case MEDVE_COMP_JUMP: move=MEDVE_VIDA_CUE_JUMP;pose=MEDVE_ZOO_ART_HAPPY;break;
+    case MEDVE_COMP_DANCE: move=MEDVE_VIDA_CUE_DANCE;pose=MEDVE_ZOO_ART_HAPPY;break;
+    case MEDVE_COMP_SPIN: move=MEDVE_VIDA_CUE_SPIN;pose=MEDVE_ZOO_ART_HAPPY;break;
+    case MEDVE_COMP_PARTY: move=MEDVE_VIDA_CUE_PARTY;pose=MEDVE_ZOO_ART_HAPPY;break;
+    case MEDVE_COMP_TREMBLE: move=MEDVE_VIDA_CUE_TREMBLE;pose=MEDVE_ZOO_ART_SURPRISED;break;
+    case MEDVE_COMP_LAUGH: move=MEDVE_VIDA_CUE_LAUGH;pose=MEDVE_ZOO_ART_HAPPY;break;
     default: break;
     }
     /* Preserve manual reaction priority; the brain does not edit care stats. */
-    if (!sleeping() && now>=reaction_until && (r.cue.speech || pose!=MEDVE_ZOO_ART_IDLE))
-        say(companion_plain_speech(r.cue.speech),pose,now+1800);
+    if (!sleeping() && now>=reaction_until) {
+        companion_motion=move;
+        if (move!=MEDVE_VIDA_CUE_COUNT) {
+            companion_motion_at=now;
+            companion_motion_face=pose;
+        }
+        if (r.cue.speech || pose!=MEDVE_ZOO_ART_IDLE)
+            say(companion_plain_speech(r.cue.speech),pose,now+1800);
+    }
 }
 
 static unsigned roam_gap(void *ctx)
@@ -586,9 +622,9 @@ static void clicked(lv_event_t *event)
             lv_point_t point;
             lv_obj_get_coords(canvas,&region);
             lv_indev_get_point(indev,&point);
-            if (!medve_zoo_art_hit_stage(actor->id,stage,(medve_zoo_art_pose_t)old_pose,
+            if (!medve_zoo_art_hit_scaled(actor->id,stage,(medve_zoo_art_pose_t)old_pose,
                                    old_x,old_y,old_flip,
-                                   point.x-region.x1,point.y-region.y1)) return;
+                                   point.x-region.x1,point.y-region.y1,old_sx,old_sy)) return;
         }
         static const medve_zoo_care_action_t mapping[] = {
             [ACT_FEED]=MEDVE_ZOO_CARE_FEED,[ACT_AFFECTION]=MEDVE_ZOO_CARE_AFFECTION,
@@ -600,6 +636,7 @@ static void clicked(lv_event_t *event)
             medve_zoo_care_apply(&active->care,mapping[*arg],sleeping());
         if (result==MEDVE_ZOO_CARE_APPLIED) {
             action_changed(now);
+            companion_motion=MEDVE_VIDA_CUE_COUNT;
             if (*arg==ACT_FEED) (void)medve_zoo_companion_event(MEDVE_EVENT_COMIDA,now);
             else if (*arg==ACT_TOUCH || *arg==ACT_AFFECTION)
                 (void)medve_zoo_companion_event(MEDVE_EVENT_CARINHO,now);

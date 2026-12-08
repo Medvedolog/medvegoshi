@@ -102,6 +102,24 @@ int main(void)
         assert(digest(canvas)==zoo_art_special_hashes[i]);
         ++checks;
     }
+    const unsigned scales[][2]={{140,1000},{580,1280},{1080,880},{1800,1800}};
+    for (unsigned i=0;i<sizeof scales/sizeof scales[0];++i) for (unsigned f=0;f<2;++f) {
+        reset(canvas,W,H);
+        const int cx=i==3?15:CX,feet=i==3?60:FEET;
+        const unsigned sx=scales[i][0],sy=scales[i][1];
+        assert(medve_zoo_art_blit_scaled(canvas,W,H,"cachorro",MEDVE_ZOO_LIFE_ADULT,
+            MEDVE_ZOO_ART_HAPPY,false,cx,feet,f,sx,sy));
+        unsigned drawn=0;
+        for(int y=0;y<H;++y) for(int x=0;x<W;++x) {
+            const bool hit=medve_zoo_art_hit_scaled("cachorro",MEDVE_ZOO_LIFE_ADULT,
+                MEDVE_ZOO_ART_HAPPY,cx,feet,f,x,y,sx,sy);
+            assert(hit==(canvas[y*W+x]!=BG));
+            drawn+=hit;
+        }
+        assert(drawn>10);
+    }
+    assert(!medve_zoo_art_blit_scaled(canvas,W,H,"cachorro",MEDVE_ZOO_LIFE_ADULT,
+        MEDVE_ZOO_ART_HAPPY,false,CX,FEET,false,0,1000));
     printf("Zoo source art: %u source frames verified; mirror/clip checked on adult poses\n", checks);
     return 0;
 }
