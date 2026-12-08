@@ -132,8 +132,8 @@ jobs:
           build/pip-host/zoo-nvs-test
           cc -std=c11 -O2 -Wall -Wextra -Werror \
             -I native/tests/fake_zoo_ui -I native/tests/fake_idf -I native/main -I native/components/zoo_core \
-            -I native/components/snn_core \
-            native/tests/test_zoo_game_ui.c \
+            -I native/components/snn_core -I native/tests/fake_zoo_companion \
+            native/tests/test_zoo_game_ui.c native/main/arcade_screen.c \
             native/components/zoo_core/zoo_catalog.c native/components/zoo_core/zoo_art.c \
             native/components/zoo_core/zoo_care.c native/components/zoo_core/vida_walk_sleep.c native/components/zoo_core/vida_companion_motion.c \
             native/components/zoo_core/game_scene.c native/components/zoo_core/zoo_lifecycle.c native/components/zoo_core/zoo_explore.c \
@@ -152,6 +152,9 @@ jobs:
           cc -std=c11 -O2 -Wall -Wextra -Werror -I native/main -I native/components/zoo_core -I build/pip-host \
             native/tests/test_zoo_sfx.c native/main/zoo_sfx.c -o build/pip-host/zoo-sfx
           build/pip-host/zoo-sfx
+      - name: Replay both native arcade games against MicroPython
+        shell: bash
+        run: python3 native/tools/test_arcade_parity.py
       - name: Verify Zoo carry, drop and original landing geometry
         shell: bash
         run: |

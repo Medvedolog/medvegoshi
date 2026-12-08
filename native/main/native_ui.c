@@ -6,6 +6,7 @@
  * that Zoo/Pip/CatWalk have already been ported.
  */
 #include "native_ui.h"
+#include "arcade_screen.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -251,6 +252,11 @@ static void back_cb(lv_event_t *event)
     medve_ui_home();
 }
 
+static void arcade_cb(lv_event_t *event)
+{
+    (void)event;
+    medve_arcade_open(screen_home);
+}
 static void diag_cb(lv_event_t *event)
 {
     (void)event;
@@ -663,6 +669,7 @@ static void create_pages(void)
     for (unsigned i = 0; i < sizeof(labels) / sizeof(labels[0]); ++i) {
         if (i == 0) add_menu_button(list, labels[i], pip_cb, pip_ready);
         else if (i == 1) add_menu_button(list, labels[i], zoo_cb, zoo_ready);
+        else if (i == 2) add_menu_button(list, labels[i], arcade_cb, true);
         else add_menu_button(list, labels[i], diag_cb, i == 4);
     }
 #if CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING

@@ -6,9 +6,10 @@
 #include <string.h>
 #include "../main/zoo_game_screen.c"
 #include "../main/zoo_ui.c"
+#include "arcade_screen.h"
 
 const lv_font_t medve_ru_font={0};
-static lv_obj_t objects[147], *visible;
+static lv_obj_t objects[189], *visible;
 static size_t objects_used, write_count, invalidations, allocations;
 static int64_t mock_us;
 static unsigned time_applied, pip_routes, ryska_routes;
@@ -69,10 +70,10 @@ STUB3(lv_obj_set_style_border_width,lv_obj_t *,int,int)
 void lv_obj_set_size(lv_obj_t *o,int w,int h){o->w=w;o->h=h;}
 STUB2(lv_obj_set_width,lv_obj_t *,int)
 void lv_obj_remove_flag(lv_obj_t *o,int flag)
-{ if (flag==LV_OBJ_FLAG_HIDDEN) o->hidden=false; if (flag==LV_OBJ_FLAG_PRESS_LOCK) o->press_lock=false; }
+{ if (flag&LV_OBJ_FLAG_HIDDEN) o->hidden=false; if (flag&LV_OBJ_FLAG_PRESS_LOCK) o->press_lock=false; }
 void lv_obj_add_flag(lv_obj_t *o,int flag)
-{ if (flag==LV_OBJ_FLAG_HIDDEN) o->hidden=true; if (flag==LV_OBJ_FLAG_PRESS_LOCK) o->press_lock=true; }
-bool lv_obj_has_flag(const lv_obj_t *o,int flag){return flag==LV_OBJ_FLAG_PRESS_LOCK && o->press_lock;}
+{ if (flag&LV_OBJ_FLAG_HIDDEN) o->hidden=true; if (flag&LV_OBJ_FLAG_PRESS_LOCK) o->press_lock=true; }
+bool lv_obj_has_flag(const lv_obj_t *o,int flag){return (flag&LV_OBJ_FLAG_PRESS_LOCK) && o->press_lock;}
 STUB1(lv_obj_center,lv_obj_t *)
 STUB2(lv_label_set_long_mode,lv_obj_t *,int)
 STUB3(lv_obj_set_style_radius,lv_obj_t *,int,int)
@@ -84,8 +85,38 @@ void lv_obj_align(lv_obj_t *o,int mode,int x,int y){(void)mode;lv_obj_set_pos(o,
 void lv_obj_add_state(lv_obj_t *o,int state){assert(state==LV_STATE_DISABLED);o->disabled=true;}
 void lv_obj_remove_state(lv_obj_t *o,int state){assert(state==LV_STATE_DISABLED);o->disabled=false;}
 void lv_obj_set_pos(lv_obj_t *o,int x,int y){o->x=x;o->y=y;}
+static unsigned event_slot(int kind)
+{
+    assert(kind==LV_EVENT_CLICKED || (kind>=LV_EVENT_PRESSED && kind<=LV_EVENT_PRESS_LOST));
+    return kind==LV_EVENT_CLICKED?0u:(unsigned)(kind-LV_EVENT_PRESSED+1);
+}
 void lv_obj_add_event_cb(lv_obj_t *o,lv_event_cb_t cb,int kind,void *arg)
-{ (void)arg; assert(o&&cb&&(kind==LV_EVENT_CLICKED || (kind>=LV_EVENT_PRESSED && kind<=LV_EVENT_PRESS_LOST))); }
+{
+    assert(o&&cb);
+    o->events[event_slot(kind)]=(event_sink_t){.call=cb,.ctx=arg};
+}
+static void fire(lv_obj_t *o,int kind)
+{
+    const event_sink_t sink=o->events[event_slot(kind)];
+    assert(sink.call);
+    lv_event_t event={.user_data=sink.ctx,.code=kind};
+    sink.call(&event);
+}
+static lv_obj_t *button_text(lv_obj_t *owner,const char *label)
+{
+    for(size_t i=0;i<objects_used;++i)
+        if(objects[i].parent==owner && objects[i].events[0].call) {
+            lv_obj_t *caption=lv_obj_get_child(&objects[i],0);
+            if(caption && !strcmp(caption->text,label))return &objects[i];
+        }
+    return NULL;
+}
+static lv_obj_t *child_width(lv_obj_t *owner,int width)
+{
+    for(size_t i=0;i<objects_used;++i)
+        if(objects[i].parent==owner && objects[i].w==width)return &objects[i];
+    return NULL;
+}
 void lv_obj_get_coords(const lv_obj_t *o,lv_area_t *a)
 { *a=(lv_area_t){.x1=o->x,.y1=o->y}; }
 void lv_obj_invalidate(lv_obj_t *o){assert(o->canvas);++invalidations;}
@@ -96,8 +127,19 @@ void lv_label_set_text(lv_obj_t *o,const char *s)
 const char *lv_label_get_text(const lv_obj_t *o){return o->text;}
 lv_obj_t *lv_screen_active(void){return visible;}
 void lv_screen_load(lv_obj_t *o){visible=o;}
+static lv_timer_cb_t arcade_tick;
 lv_timer_t *lv_timer_create(lv_timer_cb_t cb,uint32_t period,void *ctx)
-{ static lv_timer_t timer;assert(cb&&(period==80||period==300)&&!ctx);return &timer; }
+{
+    static lv_timer_t timer;
+    assert(cb&&(period==20||period==80||period==300)&&!ctx);
+    if(period==20)arcade_tick=cb;
+    return &timer;
+}
+uint32_t esp_random(void)
+{
+    static uint32_t v=41;
+    return 11u*(++v);
+}
 lv_indev_t *lv_indev_active(void){return &input;}
 void lv_indev_get_point(const lv_indev_t *i,lv_point_t *point){*point=i->point;}
 void *lv_event_get_user_data(lv_event_t *e){return e->user_data;}
@@ -708,6 +750,34 @@ int main(void)
     }
 
     tap(ACT_BACK);
+
+    const size_t saved_before_games=write_count;
+    medve_arcade_open(&home);
+    lv_obj_t *const games=visible;
+    assert(games!=&home && arcade_tick);
+    fire(button_text(games,"Лови звёзды"),LV_EVENT_CLICKED);
+    lv_obj_t *const playing=visible;
+    lv_obj_t *arena=child_width(playing,240);
+    lv_obj_t *marker=child_width(arena,20);
+    assert(marker && arena->press_lock);
+    input.point=(lv_point_t){.x=marker->x+10,.y=marker->y+10};
+    fire(arena,LV_EVENT_PRESSED);
+    fire(arena,LV_EVENT_RELEASED);
+    lv_obj_t *score_label=lv_obj_get_child(arena,2);
+    assert(score_label&&!strcmp(score_label->text,"Очки: 1"));
+    fire(button_text(playing,"Заново"),LV_EVENT_CLICKED);
+    assert(!strcmp(score_label->text,"Очки: 0"));
+    fire(button_text(playing,"Назад"),LV_EVENT_CLICKED);
+    assert(visible==games);
+    fire(button_text(games,"Ловкие лапы"),LV_EVENT_CLICKED);
+    assert(visible==playing && child_width(arena,26)==marker);
+    mock_us+=UINT64_C(3501000);arcade_tick(NULL);assert(marker->y+13>=65);
+    fire(button_text(playing,"Назад"),LV_EVENT_CLICKED);
+    fire(button_text(games,"Назад"),LV_EVENT_CLICKED);
+    assert(visible==&home && write_count==saved_before_games);
+    medve_arcade_open(&home);
+    fire(button_text(games,"Гуляшки: выбрать зверя"),LV_EVENT_CLICKED);
+    assert(visible==zoo_list_page && write_count==saved_before_games);
 
     free(pixels);
     puts("Zoo UI host: 12 hatch/care/save routes, all five life stages, cold resume, date setup and failed rebirth; 2 dedicated routes unchanged");
