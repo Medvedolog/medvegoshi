@@ -274,6 +274,15 @@ jobs:
           python3 native/tools/gen_snn_lab_birth.py \
             --seed 1337 --symbol medve_snn_lab_birth_ryska \
             --output /tmp/medve-snn-ryska-1337.inc --check
+      - name: Verify native board diagnostics match the MicroPython menu
+        shell: bash
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I native/main -I native/tests/fake_board_diag \
+            native/tests/test_board_diag.c native/main/board_sd_diag.c -o build/pip-host/board-diag-test
+          build/pip-host/board-diag-test
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I native/main \
+            native/tests/test_board_diag_ui.c -o build/pip-host/board-diag-ui-test
+          build/pip-host/board-diag-ui-test
       - name: Validate real GPIO9 calibrated ADC voltage conversion
         shell: bash
         run: |

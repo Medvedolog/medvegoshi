@@ -1,7 +1,7 @@
 /* ES3C28P battery input: ADC1_CH8/GPIO9, 200k/200k divider.
  * Voltage reading only. Never infer Li-ion state-of-charge or charging
  * from voltage without a board-calibrated fuel gauge and load state.
- * No ADC access in default builds.
+ * No automatic sampling in default builds.
  */
 #pragma once
 #include <stdbool.h>

@@ -16,6 +16,8 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdatomic.h>
+#include "diag_tone.h"
 #include <string.h>
 
 #include "driver/gpio.h"
@@ -56,6 +58,11 @@ typedef struct {
 } pip_audio_session_t;
 
 static pip_audio_session_t session;
+#if CONFIG_MEDVE_NATIVE_PIP_AUDIO
+static _Atomic int tone_status=MEDVE_DIAG_AUDIO_OFF;
+enum { DIAG_TONE_TAG=0x2000 };
+_Static_assert(BOARD_AUDIO_SAMPLE_RATE==16000,"Diagnostics requires 16 kHz audio");
+#endif
 #if CONFIG_MEDVE_NATIVE_MIC_LAB
 static portMUX_TYPE mic_lock=portMUX_INITIALIZER_UNLOCKED;
 static medve_mic_consent_t mic_consent; /* lock-protected */
@@ -274,6 +281,13 @@ static bool play_event(pip_audio_session_t *s, int sound)
     if (ok) ok = send_pcm(s, mono);
     if (!ok) goto finish;
 
+    if (sound==DIAG_TONE_TAG) {
+        gpio_set_level(BOARD_AUDIO_PA, 0);
+        for (unsigned base=0;ok && base<MEDVE_DIAG_TONE_FRAMES;base+=FRAMES) {
+            for (unsigned i=0;i<FRAMES;++i) mono[i]=medve_diag_tone(base+i);
+            ok=send_pcm(s,mono);
+        }
+    } else
 #if !CONFIG_MEDVE_NATIVE_MIC_LAB
     if (sound&ZOO_SFX_TAG) {
         gpio_set_level(BOARD_AUDIO_PA, 0);
@@ -385,12 +399,18 @@ static void pip_audio_task(void *ctx)
     if (!session_open(s)) {
         gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF);
         s->failed = true;
+#if CONFIG_MEDVE_NATIVE_PIP_AUDIO
+        atomic_store(&tone_status,MEDVE_DIAG_AUDIO_ERROR);
+#endif
         ESP_LOGE(TAG, "Failed to initialize persistent ES8311 session; audio disabled");
         vTaskDelete(NULL);
         return;
     }
 
     s->ready = true;
+#if CONFIG_MEDVE_NATIVE_PIP_AUDIO
+    atomic_store(&tone_status,MEDVE_DIAG_AUDIO_READY);
+#endif
     ESP_LOGI(TAG, "ES8311 audio owner ready; shared I2S0, PA remains off");
     for (;;) {
         int sound=-1;
@@ -404,6 +424,7 @@ static void pip_audio_task(void *ctx)
             if(!play_event(s,sound)){
                 s->ready=false;
                 s->failed=true;
+                atomic_store(&tone_status,MEDVE_DIAG_AUDIO_ERROR);
                 gpio_set_level(BOARD_AUDIO_PA,BOARD_AUDIO_PA_OFF);
 #if CONFIG_MEDVE_NATIVE_MIC_LAB
                 (void)mic_stop(s);
@@ -412,6 +433,7 @@ static void pip_audio_task(void *ctx)
                 vTaskDelete(NULL);
                 return;
             }
+            if (sound==DIAG_TONE_TAG) atomic_store(&tone_status,MEDVE_DIAG_AUDIO_SENT);
             ++s->played;
 #else
             (void)sound;
@@ -517,4 +539,26 @@ bool medve_audio_zoo_enqueue(unsigned events)
     (void)events;
     return false;
 #endif
+}
+
+medve_diag_audio_t medve_audio_diag_state(void)
+{
+#if CONFIG_MEDVE_NATIVE_PIP_AUDIO
+    return (medve_diag_audio_t)atomic_load(&tone_status);
+#else
+    return MEDVE_DIAG_AUDIO_OFF;
+#endif
+}
+bool medve_audio_diag_start(void)
+{
+#if CONFIG_MEDVE_NATIVE_PIP_AUDIO
+    int prior=atomic_load(&tone_status);
+    if ((prior!=MEDVE_DIAG_AUDIO_READY && prior!=MEDVE_DIAG_AUDIO_SENT) ||
+        !atomic_compare_exchange_strong(&tone_status,&prior,MEDVE_DIAG_AUDIO_BUSY))
+        return false;
+    if (enqueue_audio(DIAG_TONE_TAG)) return true;
+    int busy=MEDVE_DIAG_AUDIO_BUSY;
+    (void)atomic_compare_exchange_strong(&tone_status,&busy,prior);
+#endif
+    return false;
 }

@@ -23,6 +23,7 @@
 
 #include "board_es3c28p.h"
 #include "board_battery.h"
+#include "board_sd_diag.h"
 #include "pip_screen.h"
 #include "zoo_ui.h"
 #include "ryska_screen.h"
@@ -49,8 +50,12 @@ static lv_obj_t *storage_label;
 static lv_obj_t *storage_confirm_button;
 static bool storage_armed;
 #endif
-static lv_obj_t *label_diag;
+#if !CONFIG_MEDVE_NATIVE_SNN_LAB
+static bool diag_touch_mode,diag_touch_down,diag_touch_mirror;
+static int32_t diag_touch_x,diag_touch_y;
+#endif
 #if CONFIG_MEDVE_NATIVE_SNN_LAB
+static lv_obj_t *label_diag;
 static lv_obj_t *lab_label;
 static lv_obj_t *lab_button;
 #if CONFIG_MEDVE_NATIVE_MIC_LAB
@@ -182,13 +187,22 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     x = ((raw[1] & 15) << 8) | raw[2];
     y = ((raw[3] & 15) << 8) | raw[4];
     /* Board reference TOUCH_MIRROR_X true; verify on real hardware. */
-    x = BOARD_LCD_WIDTH - 1 - x;
+#if !CONFIG_MEDVE_NATIVE_SNN_LAB
+    if(!diag_touch_mode || !diag_touch_mirror)
+#endif
+        x = BOARD_LCD_WIDTH - 1 - x;
     if (x < 0 || x >= BOARD_LCD_WIDTH || y < 0 || y >= BOARD_LCD_HEIGHT)
         goto report;
     data->state = LV_INDEV_STATE_PRESSED;
     data->point.x = x;
     data->point.y = y;
 report: {
+#if !CONFIG_MEDVE_NATIVE_SNN_LAB
+    if(diag_touch_mode) {
+        diag_touch_down=data->state==LV_INDEV_STATE_PRESSED;
+        if(diag_touch_down) {diag_touch_x=x;diag_touch_y=y;}
+    }
+#endif
     /* Same LVGL task reads FT6336 and records contacts; no concurrent
        I2C bus reads. The neural worker gets a COPY through its queue. */
     medve_snn_pet_source_t visible_pet=MEDVE_SNN_PET_NONE;
@@ -617,6 +631,10 @@ static void add_menu_button(lv_obj_t *list, const char *text,
     }
 }
 
+#if !CONFIG_MEDVE_NATIVE_SNN_LAB
+#include "board_diag_ui.inc"
+#endif
+
 static void create_pages(void)
 {
     static const char *const labels[] = {
@@ -674,10 +692,10 @@ static void create_pages(void)
     lv_obj_align(foot, LV_ALIGN_BOTTOM_MID, 0, -2);
 
     screen_diag = make_page();
+#if CONFIG_MEDVE_NATIVE_SNN_LAB
     lv_obj_t *title = make_label(screen_diag, "Диагностика", 220);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 4);
-    label_diag = make_label(screen_diag, "ES8311: тест\nЗвук выключен\nLCD и тач: тест", 220);
-#if CONFIG_MEDVE_NATIVE_SNN_LAB
+    label_diag = make_label(screen_diag, "Нейро LAB · ES8311", 220);
     lv_obj_align(label_diag, LV_ALIGN_TOP_MID, 0, 24);
     lv_obj_t *lab_panel=lv_obj_create(screen_diag);
     lv_obj_set_size(lab_panel,224,184);
@@ -733,9 +751,6 @@ static void create_pages(void)
     lv_obj_center(sound_caption);
     lv_obj_add_event_cb(sound_preview,lab_preview_sound_cb,LV_EVENT_CLICKED,NULL);
 #endif
-#else
-    lv_obj_align(label_diag, LV_ALIGN_CENTER, 0, -10);
-#endif
     lv_obj_t *back = lv_button_create(screen_diag);
     lv_obj_set_size(back, 200, 43);
     lv_obj_align(back, LV_ALIGN_BOTTOM_MID, 0, -12);
@@ -743,6 +758,9 @@ static void create_pages(void)
     lv_obj_t *back_label = make_label(back, "Назад", 170);
     lv_obj_center(back_label);
     lv_obj_add_event_cb(back, back_cb, LV_EVENT_CLICKED, NULL);
+#else
+    diag_pages();
+#endif
     /* Pip is the welcoming character; HOME is one tap away.
        Fall back to the menu if the face canvas could not allocate. */
     if (pip_ready) medve_pip_screen_open();
@@ -792,6 +810,8 @@ void medve_native_ui_run(spi_device_handle_t spi,
         uint32_t sleep_ms = lv_timer_handler();
 #if CONFIG_MEDVE_NATIVE_SNN_LAB
         lab_poll();
+#else
+        diag_poll();
 #endif
         if (flushes >= next_log + 200) {
             ESP_LOGI(TAG, "flushes=%lu pixels=%lu touch_ok=%lu touch_err=%lu",

@@ -13,6 +13,13 @@ esp_err_t medve_es8311_play_smoke(i2c_master_bus_handle_t bus);
  */
 bool medve_audio_pip_start(i2c_master_bus_handle_t bus);
 bool medve_audio_pip_enqueue(int sound);
+typedef enum {
+    MEDVE_DIAG_AUDIO_OFF, MEDVE_DIAG_AUDIO_READY, MEDVE_DIAG_AUDIO_BUSY,
+    MEDVE_DIAG_AUDIO_SENT, MEDVE_DIAG_AUDIO_ERROR
+} medve_diag_audio_t;
+bool medve_audio_diag_start(void);
+medve_diag_audio_t medve_audio_diag_state(void);
+
 
 /* N4F3 experimental ES8311 microphone. Single audio task owns I2S0
  * RX and TX. No raw PCM or speech is stored, sent over network or

@@ -32,3 +32,11 @@
 #define BOARD_AUDIO_SAMPLE_RATE 16000
 /* On-board battery resistor divider 200k/200k; ADC1 channel 8. */
 #define BOARD_BATTERY_ADC_GPIO GPIO_NUM_9
+
+/* Original ports/es3c28p.py read-only 4-bit SDMMC slot. */
+#define BOARD_SD_CLK GPIO_NUM_38
+#define BOARD_SD_CMD GPIO_NUM_40
+#define BOARD_SD_D0  GPIO_NUM_39
+#define BOARD_SD_D1  GPIO_NUM_41
+#define BOARD_SD_D2  GPIO_NUM_48
+#define BOARD_SD_D3  GPIO_NUM_47

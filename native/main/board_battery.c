@@ -1,12 +1,10 @@
 /* N4F2: REAL, calibrated ES3C28P GPIO9 voltage telemetry.
- * The ESP-IDF ADC1 oneshot driver is only initialized in a LAB build.
+ * The ESP-IDF ADC1 oneshot driver is initialized on an explicit diagnostic tap or in a LAB build.
  * eFuse-backed curve fitting is mandatory; no guessed raw-to-voltage
  * multiplier is permitted. ADC1 is independent of the shared I2C bus.
  */
 #include "board_battery.h"
-#include "sdkconfig.h"
 
-#if CONFIG_MEDVE_NATIVE_BATTERY_ADC_LAB
 #include "esp_adc/adc_oneshot.h"
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
@@ -67,11 +65,3 @@ bool medve_board_battery_read(medve_board_battery_t *out)
     *out=measured;
     return true;
 }
-#else
-bool medve_board_battery_init(void){return false;}
-bool medve_board_battery_read(medve_board_battery_t *out)
-{
-    (void)out;
-    return false;
-}
-#endif
