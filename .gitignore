@@ -42,4 +42,5 @@ native/components/snn_core/snn_actions_catalog.inc
 # N3F2 generated from original companion/expressao.py and snn.py
 native/components/snn_core/snn_expression_catalog.inc
 native/main/snn_lab_birth.inc
+native/main/snn_zoo_karamelka_birth.inc
 native/components/zoo_core/zoo_art_data.inc

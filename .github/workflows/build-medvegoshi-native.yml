@@ -119,7 +119,8 @@ jobs:
             -lm -o build/pip-host/zoo-nvs-test
           build/pip-host/zoo-nvs-test
           cc -std=c11 -O2 -Wall -Wextra -Werror \
-            -I native/tests/fake_zoo_ui -I native/main -I native/components/zoo_core \
+            -I native/tests/fake_zoo_ui -I native/tests/fake_idf -I native/main -I native/components/zoo_core \
+            -I native/components/snn_core \
             native/tests/test_zoo_game_ui.c \
             native/components/zoo_core/zoo_catalog.c native/components/zoo_core/zoo_art.c \
             native/components/zoo_core/zoo_care.c native/components/zoo_core/vida_walk_sleep.c \
@@ -131,6 +132,8 @@ jobs:
         run: |
           python3 native/tools/test_vida_walk_sleep_parity.py
           python3 native/tools/test_zoo_lifecycle_parity.py
+          python3 native/tools/test_zoo_companion.py
+          python3 native/tools/test_zoo_companion_reference.py
       - name: Verify the speaker-only DMA drain bound
         shell: bash
         run: |
@@ -534,7 +537,7 @@ jobs:
           grep -q '^CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM=y$' sdkconfig
           grep -q '^CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING=y$' sdkconfig
           grep -q '^# CONFIG_MEDVE_NATIVE_STORE_EXPERIMENTAL is not set$' sdkconfig
-          if grep -Eq '^CONFIG_MEDVE_NATIVE_(PIP_AUDIO|MIC_LAB|SNN_LAB|SNN_VISUAL_AUTO|SNN_DUAL_PET_LAB|AUDIO_SMOKE)=y$' sdkconfig; then
+          if grep -Eq '^CONFIG_MEDVE_NATIVE_(PIP_AUDIO|MIC_LAB|SNN_LAB|SNN_VISUAL_AUTO|SNN_DUAL_PET_LAB|AUDIO_SMOKE|ZOO_COMPANION)=y$' sdkconfig; then
             echo 'The clean UI/storage build must be silent and non-neural' >&2
             exit 1
           fi
@@ -571,7 +574,7 @@ jobs:
           idf.py build
           grep -q '^CONFIG_MEDVE_NATIVE_PIP_AUDIO=y$' sdkconfig
           grep -q '^CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM=y$' sdkconfig
-          if grep -Eq '^CONFIG_MEDVE_NATIVE_(MIC_LAB|SNN_LAB|SNN_VISUAL_AUTO|SNN_DUAL_PET_LAB|AUDIO_SMOKE|STORE_EXPERIMENTAL|FRESH_PROVISIONING)=y$' sdkconfig; then
+          if grep -Eq '^CONFIG_MEDVE_NATIVE_(MIC_LAB|SNN_LAB|SNN_VISUAL_AUTO|SNN_DUAL_PET_LAB|AUDIO_SMOKE|STORE_EXPERIMENTAL|FRESH_PROVISIONING|ZOO_COMPANION)=y$' sdkconfig; then
             echo 'Unexpected feature enabled in speaker-only bench' >&2
             exit 1
           fi
@@ -596,5 +599,39 @@ jobs:
         with:
           name: medvegoshi-es3c28p-FRESH-SPEAKER-APP-BENCH-UNTESTED
           path: native/build/fresh-speaker-bench/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Build opt-in Zoo Companion app (fresh silent bench)
+        shell: bash
+        run: |
+          cd native
+          . /opt/esp/idf/export.sh
+          grep -q '^CONFIG_MEDVE_NATIVE_PIP_AUDIO=y$' sdkconfig
+          sed -i -e 's/^CONFIG_MEDVE_NATIVE_PIP_AUDIO=y$/# CONFIG_MEDVE_NATIVE_PIP_AUDIO is not set/'                  -e '/^# CONFIG_MEDVE_NATIVE_ZOO_COMPANION is not set$/d' sdkconfig
+          printf '%s\n' 'CONFIG_MEDVE_NATIVE_ZOO_COMPANION=y' >> sdkconfig
+          idf.py reconfigure
+          idf.py build
+          grep -q '^CONFIG_MEDVE_NATIVE_ZOO_COMPANION=y$' sdkconfig
+          grep -q '^CONFIG_MEDVE_NATIVE_FRESH_FILESYSTEM=y$' sdkconfig
+          if grep -Eq '^CONFIG_MEDVE_NATIVE_(MIC_LAB|SNN_LAB|SNN_VISUAL_AUTO|SNN_DUAL_PET_LAB|AUDIO_SMOKE|PIP_AUDIO|FRESH_PROVISIONING)=y$' sdkconfig; then
+            echo 'Unexpected feature enabled in Zoo Companion bench' >&2
+            exit 1
+          fi
+          cmp build/partition_table/partition-table.bin build/fresh-lab-kit/partition-table.bin
+          test -s build/medvegoshi_native.bin
+          test "$(stat -c%s build/medvegoshi_native.bin)" -lt $((0x300000))
+          kit=build/fresh-zoo-companion-bench
+          mkdir "$kit"
+          cp build/medvegoshi_native.bin "$kit/"
+          cp build/partition_table/partition-table.bin "$kit/partition-table.reference.bin"
+          cp sdkconfig "$kit/"
+          printf '%s\n' "firmware_commit=$GITHUB_SHA" 'board=lcdwiki-es3c28p' 'profile=fresh-dual-ota-littlefs-16m' 'status=LAB_ONLY_UNTESTED' 'automatic_flash_allowed=false' > "$kit/BUILD-PROFILE.txt"
+          printf '%s\n' 'LAB ONLY: Karamelka interactive Companion, already provisioned fresh-layout ES3C28P.' 'Application ONLY: partition-table.reference.bin is NOT to be flashed.' 'Only an explicit in-game button starts the silent local brain; no microphone, audio or auto-format.' 'Never apply on MicroPython layout. Verify partition table, active slot, and backup first.' > "$kit/READ-ME-FIRST.txt"
+          (cd "$kit" && sha256sum medvegoshi_native.bin partition-table.reference.bin sdkconfig BUILD-PROFILE.txt READ-ME-FIRST.txt > SHA256SUMS && sha256sum --check SHA256SUMS)
+      - name: Archive Zoo Companion APP bench (not factory)
+        uses: actions/upload-artifact@v4
+        with:
+          name: medvegoshi-es3c28p-FRESH-ZOO-COMPANION-APP-UNTESTED
+          path: native/build/fresh-zoo-companion-bench/
           if-no-files-found: error
           retention-days: 14

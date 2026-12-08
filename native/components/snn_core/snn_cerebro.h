@@ -82,3 +82,14 @@ bool medve_snn_cerebro_second(medve_snn_cerebro_t *c,
                               int64_t now_ms,
                               const medve_snn_random_t *random,
                               uint16_t *output_action);
+
+
+/* Optional real-game restrictions; original host parity uses the unchanged
+ * entrypoint above. allowed is an array of exactly 100 entries. */
+typedef struct {
+    const uint8_t *allowed;
+    bool clock_known; /* genuine local minute, not a cosmetic day/night theme */
+} medve_snn_game_policy_t;
+bool medve_snn_cerebro_game_second(medve_snn_cerebro_t *c,
+    const medve_snn_sample_t *sample,int64_t now_ms,const medve_snn_random_t *random,
+    uint16_t *output_action,const medve_snn_game_policy_t *policy);

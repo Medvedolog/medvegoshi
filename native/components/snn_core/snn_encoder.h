@@ -69,3 +69,7 @@ bool medve_snn_encoder_spikes(medve_snn_encoder_t *encoder,
                               uint16_t *out, size_t out_capacity,
                               medve_snn_draw8_fn draw8, void *context,
                               size_t *spike_count);
+
+/* Companion on ES3C28P without calibrated sensors. Remove both population
+ * activity and pending bursts rather than feed fabricated zero readings. */
+void medve_snn_encoder_mask_minimal_game(medve_snn_encoder_t *encoder,bool clock_known);

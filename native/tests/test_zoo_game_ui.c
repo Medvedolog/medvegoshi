@@ -7,7 +7,7 @@
 #include "../main/zoo_game_screen.c"
 
 const lv_font_t medve_ru_font={0};
-static lv_obj_t objects[32], *visible;
+static lv_obj_t objects[36], *visible;
 static size_t objects_used, write_count, invalidations, allocations;
 static int64_t mock_us;
 static bool fail_save;
@@ -34,8 +34,10 @@ STUB3(lv_obj_set_style_pad_all,lv_obj_t *,int,int)
 STUB3(lv_obj_set_style_border_width,lv_obj_t *,int,int)
 STUB3(lv_obj_set_size,lv_obj_t *,int,int)
 STUB2(lv_obj_set_width,lv_obj_t *,int)
-STUB2(lv_obj_remove_flag,lv_obj_t *,int)
-STUB2(lv_obj_add_flag,lv_obj_t *,int)
+void lv_obj_remove_flag(lv_obj_t *o,int flag)
+{ if (flag==LV_OBJ_FLAG_HIDDEN) o->hidden=false; }
+void lv_obj_add_flag(lv_obj_t *o,int flag)
+{ if (flag==LV_OBJ_FLAG_HIDDEN) o->hidden=true; }
 STUB1(lv_obj_center,lv_obj_t *)
 void lv_obj_add_state(lv_obj_t *o,int state){assert(state==LV_STATE_DISABLED);o->disabled=true;}
 void lv_obj_remove_state(lv_obj_t *o,int state){assert(state==LV_STATE_DISABLED);o->disabled=false;}
@@ -82,6 +84,29 @@ bool medve_zoo_nvs_save(const char *id,const medve_zoo_care_t *state,const medve
     size_t i=index_of(id);assert(!medve_zoo_at(i)->playable);
     if (fail_save) return false;
     stored[i]=*state;saved_life[i]=*life;saved[i]=true;++write_count;return true;
+}
+static bool companion_ready, companion_running, has_result;
+static unsigned brain_events, brain_starts;
+static medve_zoo_companion_result_t brain_result;
+bool medve_zoo_companion_available(void){return companion_ready;}
+bool medve_zoo_companion_start(void){++brain_starts;return companion_running=true;}
+void medve_zoo_companion_stop(void){companion_running=false;}
+void medve_zoo_companion_idle(void){}
+bool medve_zoo_companion_active(void){return companion_running;}
+bool medve_zoo_companion_event(medve_reward_event_t e,int64_t t)
+{
+    assert(t==uptime_ms());
+    if (!companion_running) return false;
+    assert(e==MEDVE_EVENT_CARINHO || e==MEDVE_EVENT_COMIDA);
+    ++brain_events;
+    return true;
+}
+void medve_zoo_companion_tick(int64_t t,bool night){(void)t;(void)night;}
+bool medve_zoo_companion_take(medve_zoo_companion_result_t *out)
+{
+    if (!has_result) return false;
+    has_result=false;
+    *out=brain_result;return true;
 }
 static void tap(action_t action)
 {
@@ -174,6 +199,29 @@ int main(void)
         tick(NULL);
     }
     assert(old_stage==MEDVE_ZOO_LIFE_JUVENILE);
+    tap(ACT_BACK);
+    companion_ready=true;
+    const medve_zoo_pet_t *dog=medve_zoo_at(index_of("cachorro"));
+    assert(medve_zoo_game_open(dog,&home));
+    assert(!controls[ACT_MODE]->hidden && !strcmp(mode_label->text,"Сам"));
+    tap(ACT_MODE);
+    assert(companion_running && brain_starts==1 && !strcmp(mode_label->text,"Стоп"));
+    reaction_until=0;
+    brain_result=(medve_zoo_companion_result_t){.timestamp=uptime_ms(),.ok=true,
+        .cue={.started=true,.action=54,.motion=MEDVE_COMP_LOOK,.speech="Погладь|меня!"}};
+    has_result=true;tick(NULL);
+    assert(!strcmp(message->text,"Погладь меня!"));
+    tap(ACT_AFFECTION);
+    assert(brain_events==1);
+    const double stats_before=active->care.happiness;
+    brain_result=(medve_zoo_companion_result_t){.timestamp=uptime_ms()-6000,.ok=true,
+        .cue={.started=true,.action=10,.motion=MEDVE_COMP_SLEEP}};
+    has_result=true;tick(NULL);
+    assert(!companion_sleep && active->care.happiness==stats_before);
+    tap(ACT_BACK);
+    assert(!companion_running);
+    assert(medve_zoo_game_open(p,&home)&&controls[ACT_MODE]->hidden);
+    tap(ACT_MODE);assert(brain_starts==1&&!companion_running);
     free(pixels);
     puts("Zoo UI host: 12 hatch/care/save routes, all five life stages, cold resume and failed rebirth; 2 dedicated routes unchanged");
     return 0;

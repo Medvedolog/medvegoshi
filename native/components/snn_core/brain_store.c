@@ -19,9 +19,10 @@ static bool paths(const char *root, medve_brain_pet_t pet,
                   const char *suffix, char *out, size_t size)
 {
     if (!root || !root[0] || !suffix ||
-        (pet != MEDVE_BRAIN_PIP && pet != MEDVE_BRAIN_RYSKA))
+        (pet != MEDVE_BRAIN_PIP && pet != MEDVE_BRAIN_RYSKA && pet != MEDVE_BRAIN_KARAMELKA))
         return false;
-    const char *pet_name = pet == MEDVE_BRAIN_PIP ? "pip" : "ryska";
+    const char *pet_name = pet == MEDVE_BRAIN_PIP ? "pip" :
+        pet == MEDVE_BRAIN_RYSKA ? "ryska" : "cachorro";
     const int n = snprintf(out, size, "%s/%s/%s",
                            root, pet_name, suffix);
     return n > 0 && (size_t)n < size;

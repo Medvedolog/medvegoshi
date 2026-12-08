@@ -147,7 +147,8 @@ static bool apply_reward(medve_snn_cerebro_t *c,int32_t R,
                   strcmp(reason,"som_sem_resposta")==0))
         if(!medve_snn_learning_delayed_reward(c->learn,action,R,eta))
             return false;
-    if(!medve_snn_clock_reward(c->clock,R,action,
+    if(c->action_minute[action]!=UINT16_MAX &&
+       !medve_snn_clock_reward(c->clock,R,action,
                                c->action_minute[action],eta))return false;
     medve_snn_drives_reward(&c->drives,R);
     stamp(c,R>0?T_REWARD:T_PUNISH,now);
@@ -216,7 +217,7 @@ static void wake_up(medve_snn_cerebro_t *c,int64_t now)
 }
 static bool execute(medve_snn_cerebro_t *c,size_t action,
                      const medve_snn_sample_t *s,int64_t now,
-                     uint16_t *out)
+                     uint16_t *out,const medve_snn_game_policy_t *policy)
 {
     uint8_t cost=0;
     if(!medve_snn_actions_execute(&c->actions,action,now/1000,&cost))
@@ -225,11 +226,11 @@ static bool execute(medve_snn_cerebro_t *c,size_t action,
                          -(int32_t)cost*10);
     if(action==c->action_sleep)c->drives.sleeping=true;
     c->last_action=(uint16_t)action;
-    c->action_minute[action]=(uint16_t)s->senses.minute;
+    c->action_minute[action]=policy&&!policy->clock_known ? UINT16_MAX : (uint16_t)s->senses.minute;
     if(is_request(action) && !medve_snn_learning_mark(c->learn,action))
         return false;
-    const bool silent=s->senses.minute/60>=22 ||
-                      s->senses.minute/60<8;
+    const bool silent=policy&&!policy->clock_known ? s->senses.night :
+        s->senses.minute/60>=22 || s->senses.minute/60<8;
     int32_t cost_reward=0;
     if(!medve_snn_reward_started(&c->rewards,action,now,silent,
                                  &cost_reward) ||
@@ -246,13 +247,22 @@ static uint8_t draw8(void *context)
 }
 static bool decide(medve_snn_cerebro_t *c,
                     const medve_snn_sample_t *s,int64_t now,
-                    const medve_snn_random_t *random,uint16_t *out)
+                    const medve_snn_random_t *random,uint16_t *out,const medve_snn_game_policy_t *policy)
 {
     medve_snn_action_context_t context;
     build_context(c,s,now,&context);
+    if(policy){
+        context_set(&context,"imu",0);
+        context_set(&context,"mic",0);
+    }
     c->strong_stimulus=false;
     if(!medve_snn_actions_available(&c->actions,&context,
                                     now/1000,c->mask))return false;
+    if(policy) {
+        for(size_t a=0;a<MEDVE_SNN_ACTIONS;++a)
+            if(!policy->allowed[a]) c->mask[a]=0;
+        c->mask[MEDVE_SNN_ACTION_QUIET]=1;
+    }
     const int32_t amplitude=
         c->drives.values[MEDVE_DRIVE_AFFECTION]>600 ?
         NOISE_ADULT:NOISE_YOUNG;
@@ -268,7 +278,7 @@ static bool decide(medve_snn_cerebro_t *c,
     }
     int16_t *direct=c->net->direct;
     memset(direct,0,MEDVE_SNN_ACTIONS*sizeof(*direct));
-    if(!medve_snn_clock_current(c->clock,s->senses.minute,direct))
+    if((!policy||policy->clock_known) && !medve_snn_clock_current(c->clock,s->senses.minute,direct))
         return false;
     if(c->drives.values[MEDVE_DRIVE_HUNGER]>ENERGY_LIMIT_DIRECT)
         direct[c->request_food]=500;
@@ -285,6 +295,7 @@ static bool decide(medve_snn_cerebro_t *c,
     encoded.response=c->pending_response;
     c->pending_response=-1;
     if(!medve_snn_encoder_encode(c->encoder,&encoded))return false;
+    if(policy) medve_snn_encoder_mask_minimal_game(c->encoder,policy->clock_known);
 
     memset(c->net->count_o,0,MEDVE_SNN_ACTIONS*sizeof(uint16_t));
     uint16_t spikes[MEDVE_SNN_N_IN];
@@ -302,18 +313,18 @@ static bool decide(medve_snn_cerebro_t *c,
     c->executed_neural_ticks+=MEDVE_CEREBRO_TICKS_PER_SECOND;
     const size_t action=medve_snn_actions_choose(c->net->count_o,
                                                 c->mask,c->net->voltage_o);
-    return execute(c,action,s,now,out);
+    return execute(c,action,s,now,out,policy);
 }
-bool medve_snn_cerebro_second(medve_snn_cerebro_t *c,
+bool medve_snn_cerebro_game_second(medve_snn_cerebro_t *c,
                               const medve_snn_sample_t *s,
                               int64_t now,const medve_snn_random_t *random,
-                              uint16_t *out)
+                              uint16_t *out,const medve_snn_game_policy_t *policy)
 {
     if(!c||!c->ready||!s||!out||!random||!random->get_bits||
        now<0 || now%1000!=0 || now<=c->last_second_ms ||
        c->age_seconds==UINT32_MAX ||
        c->net->tick>INT32_MAX-MEDVE_CEREBRO_TICKS_PER_SECOND ||
-       s->senses.minute<0||s->senses.minute>1440)return false;
+       (policy&&!policy->allowed) || s->senses.minute<0||s->senses.minute>1440)return false;
     c->age_seconds++;
     c->minute=s->senses.minute;
     const int64_t second=now/1000;
@@ -328,7 +339,7 @@ bool medve_snn_cerebro_second(medve_snn_cerebro_t *c,
         if(!medve_snn_reward_habituation(&c->rewards))return false;
     if(second%86400==0){
         if(!medve_snn_learning_forget(c->learn) ||
-           !medve_snn_clock_forget(c->clock))return false;
+           ((!policy||policy->clock_known) && !medve_snn_clock_forget(c->clock)))return false;
         memcpy(c->yesterday,c->today,sizeof(c->today));
         memset(c->today,0,sizeof(c->today));
     }
@@ -342,7 +353,7 @@ bool medve_snn_cerebro_second(medve_snn_cerebro_t *c,
        c->drives.values[MEDVE_DRIVE_ENERGY]>=ENERGY_FORCE_SLEEP){
         wake_up(c,now);
         c->strong_stimulus=false;
-        return execute(c,c->action_wake,s,now,out);
+        return execute(c,c->action_wake,s,now,out,policy);
     }
     if(c->drives.sleeping)c->strong_stimulus=false;
     if(medve_snn_actions_locked(&c->actions,second) &&
@@ -352,6 +363,14 @@ bool medve_snn_cerebro_second(medve_snn_cerebro_t *c,
         return true;
     }
     if(c->drives.values[MEDVE_DRIVE_ENERGY]<ENERGY_FORCE_SLEEP)
-        return execute(c,c->action_sleep,s,now,out);
-    return decide(c,s,now,random,out);
+        return execute(c,c->action_sleep,s,now,out,policy);
+    return decide(c,s,now,random,out,policy);
+}
+
+
+bool medve_snn_cerebro_second(medve_snn_cerebro_t *c,
+                              const medve_snn_sample_t *s,int64_t now,
+                              const medve_snn_random_t *random,uint16_t *out)
+{
+    return medve_snn_cerebro_game_second(c,s,now,random,out,NULL);
 }

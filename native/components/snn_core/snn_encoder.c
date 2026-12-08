@@ -191,3 +191,18 @@ bool medve_snn_encoder_spikes(medve_snn_encoder_t *e,
     *spike_count = n;
     return true;
 }
+
+static void clear_inputs(medve_snn_encoder_t *e,size_t start,size_t end)
+{
+    memset(e->activation+start,0,(end-start)*sizeof(e->activation[0]));
+    memset(e->burst+start,0,(end-start)*sizeof(e->burst[0]));
+}
+void medve_snn_encoder_mask_minimal_game(medve_snn_encoder_t *e,bool clock_known)
+{
+    if (!e) return;
+    if (!clock_known) clear_inputs(e,BASE_HOUR,BASE_TOUCH_REGION);
+    clear_inputs(e,BASE_MOVEMENT,BASE_LIGHT);
+    /* Ambient light, battery, proximity and novelty are not measured. */
+    clear_inputs(e,BASE_LIGHT,BASE_DRIVES);
+    clear_inputs(e,BASE_WEATHER,END_INPUTS);
+}

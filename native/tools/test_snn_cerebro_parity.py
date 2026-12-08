@@ -104,7 +104,7 @@ class NativeCerebro(ct.Structure):
     ]
 
 
-def library(tempdir):
+def library(tempdir, *, game=False):
     source=ROOT/"native/components/snn_core"
     generator=str(ROOT/"native/tools/gen_snn_actions_catalog.py")
     subprocess.run([sys.executable,generator],check=True)
@@ -113,6 +113,9 @@ def library(tempdir):
     files=("snn_kernel.c","snn_runtime.c","snn_encoder.c",
            "snn_learning.c","snn_actions.c","snn_clock.c",
            "snn_reward.c","snn_drives.c","snn_cerebro.c")
+    if game:
+        subprocess.run([sys.executable,str(ROOT/"native/tools/gen_snn_expression.py")],check=True)
+        files+=("snn_expression.c","snn_zoo_companion.c")
     subprocess.run([
         "cc","-std=c11","-O2","-Wall","-Wextra","-Werror",
         "-fPIC","-shared","-I",str(source),

@@ -18,7 +18,8 @@
 
 typedef enum {
     MEDVE_BRAIN_PIP = 0,
-    MEDVE_BRAIN_RYSKA = 1
+    MEDVE_BRAIN_RYSKA = 1,
+    MEDVE_BRAIN_KARAMELKA = 2
 } medve_brain_pet_t;
 
 typedef enum {

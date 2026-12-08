@@ -1,0 +1,17 @@
+/* One opt-in Karamelka brain. All callers run on the LVGL task. */
+#pragma once
+#include "snn_zoo_companion.h"
+typedef struct {
+    medve_companion_cue_t cue;
+    int64_t timestamp;
+    bool ok;
+    bool checkpoint_warning;
+} medve_zoo_companion_result_t;
+bool medve_zoo_companion_available(void);
+bool medve_zoo_companion_start(void);
+void medve_zoo_companion_stop(void);
+void medve_zoo_companion_idle(void); /* retry queued stop if needed */
+bool medve_zoo_companion_active(void);
+bool medve_zoo_companion_event(medve_reward_event_t event,int64_t now);
+void medve_zoo_companion_tick(int64_t now,bool night);
+bool medve_zoo_companion_take(medve_zoo_companion_result_t *out);

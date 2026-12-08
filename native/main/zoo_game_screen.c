@@ -7,6 +7,7 @@
 #include "zoo_art.h"
 #include "zoo_care.h"
 #include "zoo_nvs.h"
+#include "zoo_companion_service.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include <stdio.h>
@@ -15,7 +16,7 @@
 extern const lv_font_t medve_ru_font;
 enum { W = 240, H = 116, FEET = 104, DEFAULT_X = 120 };
 typedef enum { ACT_FEED, ACT_AFFECTION, ACT_BATH, ACT_MEDICINE,
-               ACT_WALK, ACT_BED, ACT_TOUCH, ACT_BACK, ACT_CLOCK, ACT_COUNT } action_t;
+               ACT_WALK, ACT_BED, ACT_TOUCH, ACT_BACK, ACT_CLOCK, ACT_MODE, ACT_COUNT } action_t;
 
 typedef struct {
     medve_zoo_care_t care;
@@ -31,7 +32,7 @@ typedef struct {
 static resident_t residents[MEDVE_ZOO_PET_COUNT];
 static resident_t *active;
 static const medve_zoo_pet_t *actor;
-static lv_obj_t *page, *return_page, *canvas, *title, *message, *stats, *bed_label, *clock_label;
+static lv_obj_t *page, *return_page, *canvas, *title, *message, *stats, *bed_label, *clock_label, *mode_label;
 static lv_obj_t *controls[ACT_COUNT];
 static medve_zoo_life_clock_t zoo_clock;
 static uint16_t *pixels;
@@ -39,14 +40,18 @@ static medve_zoo_art_pose_t reaction;
 static int64_t reaction_until;
 static const char *feedback;
 static char stats_shown[120];
-static bool bed_shown;
+static bool bed_shown, companion_sleep, companion_warning;
+static int64_t companion_idle_after;
+static char companion_speech[96];
 static int stage_shown;
+static bool mode_shown;
+static lv_obj_t *walk_label;
 static int old_x, old_y, old_pose, old_scene, old_stage;
 static bool old_cracked;
 static bool old_flip;
 static action_t action_args[ACT_COUNT] = {
     ACT_FEED, ACT_AFFECTION, ACT_BATH, ACT_MEDICINE,
-    ACT_WALK, ACT_BED, ACT_TOUCH, ACT_BACK, ACT_CLOCK,
+    ACT_WALK, ACT_BED, ACT_TOUCH, ACT_BACK, ACT_CLOCK, ACT_MODE,
 };
 
 static uint32_t draw(void *ctx)
@@ -65,7 +70,7 @@ static medve_vida_random_t vida_rng(void)
 static int64_t uptime_ms(void) { return esp_timer_get_time()/1000; }
 static bool sleeping(void)
 {
-    return active->manual_sleep || active->care.asleep || active->care.nap;
+    return companion_sleep || active->manual_sleep || active->care.asleep || active->care.nap;
 }
 static void say(const char *text, medve_zoo_art_pose_t pose, int64_t until)
 {
@@ -178,6 +183,79 @@ static void rebirth(int64_t now)
     (void)medve_vida_init(&active->vida,now,DEFAULT_X);
     say("Новое яйцо!",MEDVE_ZOO_ART_IDLE,now+2000);
 }
+static bool companion_allowed(void)
+{
+    return actor && !strcmp(actor->id,"cachorro") && writable() &&
+           care_stage(medve_zoo_life_stage(&active->life)) &&
+           medve_zoo_companion_available();
+}
+static void companion_stop(void)
+{
+    medve_zoo_companion_stop();
+    companion_sleep=false;
+}
+static const char *companion_plain_speech(const char *line)
+{
+    if (!line || strlen(line)>=sizeof companion_speech) return NULL;
+    strcpy(companion_speech,line);
+    for (char *p=companion_speech;*p;++p) if (*p=='|') *p=' ';
+    return companion_speech;
+}
+static void companion_update(int64_t now)
+{
+    if (!companion_allowed() && medve_zoo_companion_active()) companion_stop();
+    medve_zoo_companion_tick(now,zoo_clock==MEDVE_ZOO_CLOCK_NIGHT);
+    medve_zoo_companion_result_t r;
+    if (!medve_zoo_companion_take(&r)) return;
+    companion_warning=r.checkpoint_warning;
+    if (!r.ok) {
+        companion_stop();
+        say("Мозг недоступен",MEDVE_ZOO_ART_SAD,now+2400);
+        return;
+    }
+    if (!medve_zoo_companion_active() || r.timestamp>now ||
+        now-r.timestamp>1800 || !companion_allowed()) return;
+    /* Source main.py::ocioso_cerebro, separate from the brain's own
+       RNG: quiet decisions permit occasional idle walk/look. */
+    if (r.cue.action==MEDVE_SNN_ACTION_QUIET && now>=companion_idle_after &&
+        now>=reaction_until && !sleeping() && active->vida.move==MEDVE_VIDA_NONE) {
+        companion_idle_after=now+2000;
+        const double chance=unit(active);
+        if (chance<0.35) {
+            medve_vida_random_t rng=vida_rng();
+            (void)medve_vida_walk_start(&active->vida,now,
+                medve_zoo_life_stage(&active->life)==MEDVE_ZOO_LIFE_ELDER,&rng);
+        } else if (chance<0.5) say(NULL,MEDVE_ZOO_ART_SURPRISED,now+600);
+    }
+    if (!r.cue.started) return;
+    medve_zoo_art_pose_t pose=MEDVE_ZOO_ART_IDLE;
+    switch (r.cue.motion) {
+    case MEDVE_COMP_SLEEP:
+        companion_sleep=true;
+        (void)medve_vida_allow_sleep(&active->vida,now);
+        break;
+    case MEDVE_COMP_WAKE:
+        companion_sleep=false;
+        if (!sleeping()) (void)medve_vida_wake(&active->vida,now);
+        break;
+    case MEDVE_COMP_WALK: {
+        medve_vida_random_t rng=vida_rng();
+        if (!sleeping() && now>=reaction_until)
+            (void)medve_vida_walk_start(&active->vida,now,
+                medve_zoo_life_stage(&active->life)==MEDVE_ZOO_LIFE_ELDER,&rng);
+        break;
+    }
+    case MEDVE_COMP_HAPPY: pose=MEDVE_ZOO_ART_HAPPY; break;
+    case MEDVE_COMP_SAD: pose=MEDVE_ZOO_ART_SAD; break;
+    case MEDVE_COMP_LOOK: pose=MEDVE_ZOO_ART_SURPRISED; break;
+    case MEDVE_COMP_EAT: pose=MEDVE_ZOO_ART_EAT; break;
+    default: break;
+    }
+    /* Preserve manual reaction priority; the brain does not edit care stats. */
+    if (!sleeping() && now>=reaction_until && (r.cue.speech || pose!=MEDVE_ZOO_ART_IDLE))
+        say(companion_plain_speech(r.cue.speech),pose,now+1800);
+}
+
 static void update_labels(const medve_vida_frame_t *frame, int64_t now)
 {
     char buf[120];
@@ -205,7 +283,8 @@ static void update_labels(const medve_vida_frame_t *frame, int64_t now)
         active->dirty ? "Не сохранено" :
         active->loaded==MEDVE_ZOO_SAVE_VALID ? "Сохранено" : "Новый питомец";
     char normal[120];
-    snprintf(normal,sizeof normal,"%s: %s",stages[stage],save_status);
+    snprintf(normal,sizeof normal,"%s: %s",stages[stage],companion_warning ?
+             "Проверь память" : medve_zoo_companion_active() ? "Режим «Сам»" : save_status);
     const char *line=care && frame->say ? frame->say :
         (now<reaction_until && feedback ? feedback : normal);
     const char *shown=lv_label_get_text(message);
@@ -213,6 +292,22 @@ static void update_labels(const medve_vida_frame_t *frame, int64_t now)
     const char *clock=zoo_clock==MEDVE_ZOO_CLOCK_UNKNOWN ? "Время" :
         zoo_clock==MEDVE_ZOO_CLOCK_DAY ? "День" : "Ночь";
     if (strcmp(lv_label_get_text(clock_label),clock)) lv_label_set_text(clock_label,clock);
+    const bool show_mode=companion_allowed();
+    if (show_mode!=mode_shown) {
+        mode_shown=show_mode;
+        if (show_mode) lv_obj_remove_flag(controls[ACT_MODE],LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(controls[ACT_MODE],LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_size(controls[ACT_WALK],show_mode?74:112,29);
+        lv_obj_set_size(controls[ACT_BED],show_mode?74:112,29);
+        lv_obj_set_width(walk_label,show_mode?70:108);
+        lv_obj_set_width(bed_label,show_mode?70:108);
+        lv_obj_set_pos(controls[ACT_BED],show_mode?161:123,283);
+        lv_obj_center(walk_label); lv_obj_center(bed_label);
+    }
+    if (show_mode) {
+        const char *mode=medve_zoo_companion_active() ? "Стоп" : "Сам";
+        if (strcmp(lv_label_get_text(mode_label),mode)) lv_label_set_text(mode_label,mode);
+    }
     const bool sleepy=sleeping();
     if (sleepy!=bed_shown) {
         bed_shown=sleepy;
@@ -222,6 +317,7 @@ static void update_labels(const medve_vida_frame_t *frame, int64_t now)
 static void tick(lv_timer_t *timer)
 {
     (void)timer;
+    medve_zoo_companion_idle();
     if (!active || lv_screen_active()!=page) return;
     const int64_t now=uptime_ms();
     const int64_t delta=now-active->last_tick;
@@ -251,6 +347,7 @@ static void tick(lv_timer_t *timer)
         if (now>=active->next_minute) active->next_minute=now+60000;
     }
     checkpoint(now,false);
+    companion_update(now);
     medve_vida_frame_t frame;
     medve_vida_random_t rng=vida_rng();
     if (care_stage(medve_zoo_life_stage(&active->life))) {
@@ -267,6 +364,7 @@ static void clicked(lv_event_t *event)
     if (!arg) return;
     if (*arg==ACT_BACK) {
         tick(NULL);
+        companion_stop();
         checkpoint(uptime_ms(),true);
         active=NULL;
         if (return_page) lv_screen_load(return_page);
@@ -274,6 +372,23 @@ static void clicked(lv_event_t *event)
     }
     tick(NULL); /* Settle time under the pre-click clock and lifecycle. */
     const int64_t now=uptime_ms();
+    if (*arg==ACT_MODE) {
+        if (medve_zoo_companion_active()) {
+            companion_stop();
+            if (!sleeping()) (void)medve_vida_wake(&active->vida,now);
+            say("Забота",MEDVE_ZOO_ART_IDLE,now+1000);
+        } else if (companion_allowed() && sleeping()) {
+            say("Сначала разбуди меня",MEDVE_ZOO_ART_ASLEEP,now+1800);
+        } else if (companion_allowed()) {
+            companion_idle_after=now+2000;
+            companion_warning=false;
+            if (medve_zoo_companion_start())
+                say("Теперь я сама",MEDVE_ZOO_ART_HAPPY,now+1000);
+            else say("Мозг занят",MEDVE_ZOO_ART_SAD,now+1600);
+        }
+        tick(NULL);
+        return;
+    }
     if (*arg==ACT_CLOCK) {
         zoo_clock=(medve_zoo_life_clock_t)((zoo_clock+1)%3);
         tick(NULL);
@@ -300,6 +415,7 @@ static void clicked(lv_event_t *event)
     }
     if (!care_stage(stage)) return;
     if (*arg==ACT_BED) {
+        if (medve_zoo_companion_active()) companion_stop();
         if (sleeping()) {
             active->manual_sleep=false;
             active->care.asleep=active->care.nap=false;
@@ -338,6 +454,9 @@ static void clicked(lv_event_t *event)
             medve_zoo_care_apply(&active->care,mapping[*arg],sleeping());
         if (result==MEDVE_ZOO_CARE_APPLIED) {
             action_changed(now);
+            if (*arg==ACT_FEED) (void)medve_zoo_companion_event(MEDVE_EVENT_COMIDA,now);
+            else if (*arg==ACT_TOUCH || *arg==ACT_AFFECTION)
+                (void)medve_zoo_companion_event(MEDVE_EVENT_CARINHO,now);
             if (*arg==ACT_TOUCH && sleeping()) {
                 active->manual_sleep=active->care.asleep=active->care.nap=false;
                 (void)medve_vida_wake(&active->vida,now);
@@ -401,8 +520,10 @@ static bool create(void)
     (void)button("Ласка",123,217,112,29,ACT_AFFECTION);
     (void)button("Купать",5,250,112,29,ACT_BATH);
     (void)button("Лечить",123,250,112,29,ACT_MEDICINE);
-    (void)button("Гулять",5,283,112,29,ACT_WALK);
+    walk_label=button("Гулять",5,283,112,29,ACT_WALK);
+    mode_label=button("Сам",83,283,74,29,ACT_MODE);
     bed_label=button("Спать",123,283,112,29,ACT_BED);
+    lv_obj_add_flag(controls[ACT_MODE],LV_OBJ_FLAG_HIDDEN);
     (void)lv_timer_create(tick,80,NULL);
     return true;
 }
@@ -416,6 +537,8 @@ bool medve_zoo_game_open(const medve_zoo_pet_t *animal,lv_obj_t *back)
     active=&residents[i];
     actor=animal;
     return_page=back;
+    companion_stop();
+    companion_warning=false;
     const int64_t now=uptime_ms();
     if (!active->initialized) {
         medve_zoo_care_init(&active->care);
