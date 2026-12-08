@@ -83,6 +83,33 @@ static void bed_and_recovery(void)
     puts("Pip N2: sleep/wake survives versioned CRC save and source time update");
 }
 
+static void sleeping_face_wake(void)
+{
+    const int moods[]={PIP_SURPRISED,PIP_ANNOYED,PIP_INDIGNANT};
+    for (unsigned i=0;i<sizeof moods/sizeof moods[0];++i) {
+        pet_t p={0};
+        pet_init(&p,INT64_C(1780000000),0,1234);
+        p.energy=i==1 ? 0.3f : 0.8f;
+        (void)pet_event(&p,PET_SLEEP);
+        /* Recent repeated wake is grumpy independently of current energy. */
+        if (i==2) p.woke_at=p.last-5;
+        const float love=p.love,annoy=p.annoy;
+        pet_t ref=p;
+        assert(pet_event(&ref,PET_WAKE)==moods[i]);
+        medve_pip_care_result_t r;
+        assert(medve_pip_care_apply(&p,MEDVE_PIP_CARE_WAKE,&r));
+        assert(r.changed && !r.asleep && !p.bedded && !p.asleep);
+        assert(r.mood==moods[i] && r.voice==(i ? VOICE_GROWL : VOICE_OH));
+        assert(p.love==love && p.annoy==annoy+1 && p.up_until==p.last+600);
+        assert(p.woke_at==ref.woke_at && p.up_until==ref.up_until);
+        /* Calling the one-way wake adapter on an awake Pip cannot poke or sleep. */
+        assert(medve_pip_care_apply(&p,MEDVE_PIP_CARE_WAKE,&r));
+        assert(!r.changed && !r.asleep && r.mood==-1 && r.voice==-1 && !p.bedded);
+        assert(p.love==love && p.annoy==annoy+1);
+    }
+    puts("Pip N2 sleeping face: one source wake, three moods, no poke");
+}
+
 static void maze_finish_after_clock_catchup(void)
 {
     const int64_t day=INT64_C(86400);
@@ -119,6 +146,7 @@ int main(void)
     feeding_and_exhaustion();
     bed_and_recovery();
     maze_finish_after_clock_catchup();
+    sleeping_face_wake();
     puts("Pip N2 source care: overfed, refused play, stroke, poke and bedtime OK");
     return 0;
 }

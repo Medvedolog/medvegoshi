@@ -7,11 +7,19 @@
 #include "moods.h"
 #include "voice.h"
 
+static void wake(pet_t *pet,medve_pip_care_result_t *next)
+{
+    if (!pet->asleep) { next->changed=false; return; }
+    next->mood=pet_event(pet,PET_WAKE);
+    next->voice=next->mood==PIP_INDIGNANT ||
+                next->mood==PIP_ANNOYED ? VOICE_GROWL : VOICE_OH;
+}
+
 bool medve_pip_care_apply(pet_t *pet, medve_pip_care_action_t action,
                           medve_pip_care_result_t *result)
 {
     if(!pet||!result||action<MEDVE_PIP_CARE_STROKE||
-       action>MEDVE_PIP_CARE_BED_TOGGLE)return false;
+       action>MEDVE_PIP_CARE_WAKE)return false;
     medve_pip_care_result_t next={.mood=-1,.voice=-1,
                                    .changed=true,.asleep=pet->asleep};
     switch(action){
@@ -43,15 +51,15 @@ bool medve_pip_care_apply(pet_t *pet, medve_pip_care_action_t action,
         next.voice=VOICE_POKE;
         break;
     case MEDVE_PIP_CARE_BED_TOGGLE:
-        if(pet->asleep){
-            next.mood=pet_event(pet,PET_WAKE);
-            next.voice=next.mood==PIP_INDIGNANT||
-                       next.mood==PIP_ANNOYED?VOICE_GROWL:VOICE_OH;
-        }else{
+        if(pet->asleep) wake(pet,&next);
+        else{
             (void)pet_event(pet,PET_SLEEP);
             next.mood=PIP_ASLEEP;
             next.voice=VOICE_YAWN;
         }
+        break;
+    case MEDVE_PIP_CARE_WAKE:
+        wake(pet,&next);
         break;
     default:
         return false;

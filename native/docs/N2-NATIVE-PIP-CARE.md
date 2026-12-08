@@ -20,6 +20,10 @@ the existing `voice.c` sound catalog:
   `pet_t.asleep` and `pet_t.bedded`. Sleep remains true while bedded,
   even as energy recovers. A wake adds the source's ten-minute
   `up_until` guard. The control is not a painted-only expression.
+- Like standalone Pip-KeyPet, tapping the face of sleeping Pip wakes
+  him once, with the original 2.5-second wake reaction, and is not
+  counted as a poke or its explicit `TOQUE` event. Awake taps and the
+  separate bed button retain their existing behavior.
 - Sleep/wake triggers a checkpoint using **existing** MGP1/CRC NVS
   path, only on the already approved fresh profile; corrupt or
   unreadable records continue to refuse writes. The portable

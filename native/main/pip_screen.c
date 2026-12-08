@@ -348,6 +348,15 @@ static void on_play(lv_event_t *event)
 static void on_face_tap(lv_event_t *event)
 {
     (void)event;
+    /* Standalone Pip-KeyPet treats the sleeping face tap only as wake.
+     * It must not also poke or emit the optional lab's TOQUE event. */
+    if(pet.asleep){
+        if(care_action(MEDVE_PIP_CARE_WAKE,INT64_C(2500000))){
+            save_checkpoint(esp_timer_get_time(),true);
+            update_save_label();
+        }
+        return;
+    }
     if(care_action(MEDVE_PIP_CARE_POKE,INT64_C(900000)))
         (void)medve_snn_lab_pet_event(
             MEDVE_SNN_PET_PIP,MEDVE_EVENT_TOQUE,
