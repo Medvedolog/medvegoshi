@@ -643,7 +643,7 @@ jobs:
           cp build/partition_table/partition-table.bin "$kit/partition-table.reference.bin"
           cp sdkconfig "$kit/"
           printf '%s\n' "firmware_commit=$GITHUB_SHA" 'board=lcdwiki-es3c28p' 'profile=fresh-dual-ota-littlefs-16m' 'status=LAB_ONLY_UNTESTED' 'automatic_flash_allowed=false' > "$kit/BUILD-PROFILE.txt"
-          printf '%s\n' 'LAB ONLY: Karamelka interactive Companion, already provisioned fresh-layout ES3C28P.' 'Application ONLY: partition-table.reference.bin is NOT to be flashed.' 'Only an explicit in-game button starts the silent local brain; no microphone, audio or auto-format.' 'Never apply on MicroPython layout. Verify partition table, active slot, and backup first.' > "$kit/READ-ME-FIRST.txt"
+          printf '%s\n' 'LAB ONLY: interactive Companion for the 12 shared Zoo residents, already provisioned fresh-layout ES3C28P.' 'Application ONLY: partition-table.reference.bin is NOT to be flashed.' 'Only an explicit in-game button starts the silent local brain; no microphone, audio or auto-format.' 'Never apply on MicroPython layout. Verify partition table, active slot, and backup first.' > "$kit/READ-ME-FIRST.txt"
           (cd "$kit" && sha256sum medvegoshi_native.bin partition-table.reference.bin sdkconfig BUILD-PROFILE.txt READ-ME-FIRST.txt > SHA256SUMS && sha256sum --check SHA256SUMS)
       - name: Archive Zoo Companion APP bench (not factory)
         uses: actions/upload-artifact@v4

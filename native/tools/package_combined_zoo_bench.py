@@ -40,7 +40,7 @@ automatic_flash_allowed=false
     instructions = """LAB ONLY: one app for an already provisioned 16 MiB LCDWIKI ES3C28P fresh layout.
 Application ONLY. Never flash the reference partition table. No bootloader or installer included.
 Verify the board, exact partition table, active OTA slot and backup before any manual application.
-Speaker playback covers Pip and Zoo Explore. Karamelka's local Companion starts only from the game.
+Speaker playback covers Pip and Zoo Explore. Companion for the 12 shared Zoo residents starts only from the game.
 Microphone, autonomous voice, neural shadow LAB, startup tone and provisioning are not enabled.
 Sound, touch and resource behavior still need a real-board test. Not for the legacy MicroPython layout.
 """

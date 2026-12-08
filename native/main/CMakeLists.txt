@@ -37,17 +37,19 @@ endif()
 if(CONFIG_MEDVE_NATIVE_ZOO_COMPANION)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     execute_process(COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_LIST_DIR}/../tools/gen_snn_lab_birth.py"
-        --seed 53129 --symbol medve_snn_zoo_karamelka_birth
-        --output "${CMAKE_CURRENT_LIST_DIR}/snn_zoo_karamelka_birth.inc"
+        "${CMAKE_CURRENT_LIST_DIR}/../tools/gen_zoo_companion_births.py"
+        --output "${CMAKE_CURRENT_BINARY_DIR}/snn_zoo_births.inc"
         WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}/../.."
-        RESULT_VARIABLE ZOO_BIRTH_RESULT)
+        RESULT_VARIABLE ZOO_BIRTH_RESULT ERROR_VARIABLE ZOO_BIRTH_ERROR)
     if(NOT ZOO_BIRTH_RESULT EQUAL 0)
-        message(FATAL_ERROR "Karamelka source birth generation failed")
+        message(FATAL_ERROR "Zoo source birth generation failed: ${ZOO_BIRTH_ERROR}")
     endif()
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_LIST_DIR}/../components/zoo_core/zoo_catalog.c"
+        "${CMAKE_CURRENT_LIST_DIR}/../../companion/actions.py"
         "${CMAKE_CURRENT_LIST_DIR}/../../companion/snn.py"
         "${CMAKE_CURRENT_LIST_DIR}/../../companion/config.py"
+        "${CMAKE_CURRENT_LIST_DIR}/../tools/gen_zoo_companion_births.py"
         "${CMAKE_CURRENT_LIST_DIR}/../tools/gen_snn_lab_birth.py"
         "${CMAKE_CURRENT_LIST_DIR}/../tools/gen_snn_birth.py")
 endif()

@@ -15,14 +15,37 @@ enum { PATH_CAPACITY = 320 };
 typedef enum { READ_IO = -1, READ_MISSING = 0, READ_VALID = 1,
                READ_CORRUPT = 2 } read_status_t;
 
+static const char *const pet_names[MEDVE_BRAIN_PET_COUNT] = {
+    [MEDVE_BRAIN_PIP]="pip", [MEDVE_BRAIN_RYSKA]="ryska",
+    [MEDVE_BRAIN_KARAMELKA]="cachorro", [MEDVE_BRAIN_CAPI]="capi",
+    [MEDVE_BRAIN_ELEFANTE]="elefante", [MEDVE_BRAIN_PATO]="pato",
+    [MEDVE_BRAIN_POLVO]="polvo", [MEDVE_BRAIN_CALOPSITA]="calopsita",
+    [MEDVE_BRAIN_GATO]="gato", [MEDVE_BRAIN_ET]="et",
+    [MEDVE_BRAIN_SAPINHO]="sapinho", [MEDVE_BRAIN_GIRAFA]="girafa",
+    [MEDVE_BRAIN_BJORNI]="bjorni", [MEDVE_BRAIN_FENNEC]="fennec",
+};
+
+const char *medve_brain_pet_name(medve_brain_pet_t pet)
+{
+    return (unsigned)pet<MEDVE_BRAIN_PET_COUNT ? pet_names[pet] : NULL;
+}
+
+bool medve_brain_pet_find(const char *id, medve_brain_pet_t *out)
+{
+    if (!id || !out) return false;
+    for (unsigned i=0;i<MEDVE_BRAIN_PET_COUNT;++i)
+        if (pet_names[i] && !strcmp(id,pet_names[i])) {
+            *out=(medve_brain_pet_t)i;
+            return true;
+        }
+    return false;
+}
+
 static bool paths(const char *root, medve_brain_pet_t pet,
                   const char *suffix, char *out, size_t size)
 {
-    if (!root || !root[0] || !suffix ||
-        (pet != MEDVE_BRAIN_PIP && pet != MEDVE_BRAIN_RYSKA && pet != MEDVE_BRAIN_KARAMELKA))
-        return false;
-    const char *pet_name = pet == MEDVE_BRAIN_PIP ? "pip" :
-        pet == MEDVE_BRAIN_RYSKA ? "ryska" : "cachorro";
+    const char *pet_name=medve_brain_pet_name(pet);
+    if (!root || !root[0] || !suffix || !pet_name) return false;
     const int n = snprintf(out, size, "%s/%s/%s",
                            root, pet_name, suffix);
     return n > 0 && (size_t)n < size;

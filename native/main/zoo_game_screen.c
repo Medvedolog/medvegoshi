@@ -275,9 +275,9 @@ static void rebirth(int64_t now)
 }
 static bool companion_allowed(void)
 {
-    return actor && !strcmp(actor->id,"cachorro") && writable() &&
+    return actor && !actor->playable && writable() &&
            care_stage(medve_zoo_life_stage(&active->life)) &&
-           medve_zoo_companion_available();
+           medve_zoo_companion_available(actor->id);
 }
 static void companion_stop(void)
 {
@@ -624,8 +624,8 @@ static void clicked(lv_event_t *event)
         } else if (companion_allowed()) {
             companion_idle_after=now+2000;
             companion_warning=false;
-            if (medve_zoo_companion_start())
-                say("Теперь я сама",MEDVE_ZOO_ART_HAPPY,now+1000);
+            if (medve_zoo_companion_start(actor->id))
+                say("Теперь мой ход!",MEDVE_ZOO_ART_HAPPY,now+1000);
             else say("Мозг занят",MEDVE_ZOO_ART_SAD,now+1600);
         }
         tick(NULL);

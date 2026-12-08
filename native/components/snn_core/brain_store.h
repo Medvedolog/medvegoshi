@@ -19,8 +19,16 @@
 typedef enum {
     MEDVE_BRAIN_PIP = 0,
     MEDVE_BRAIN_RYSKA = 1,
-    MEDVE_BRAIN_KARAMELKA = 2
+    MEDVE_BRAIN_KARAMELKA = 2,
+    MEDVE_BRAIN_CAPI, MEDVE_BRAIN_ELEFANTE, MEDVE_BRAIN_PATO,
+    MEDVE_BRAIN_POLVO, MEDVE_BRAIN_CALOPSITA, MEDVE_BRAIN_GATO,
+    MEDVE_BRAIN_ET, MEDVE_BRAIN_SAPINHO, MEDVE_BRAIN_GIRAFA,
+    MEDVE_BRAIN_BJORNI, MEDVE_BRAIN_FENNEC, MEDVE_BRAIN_PET_COUNT
 } medve_brain_pet_t;
+
+/* Exact canonical path component, never an arbitrary user-controlled path. */
+const char *medve_brain_pet_name(medve_brain_pet_t pet);
+bool medve_brain_pet_find(const char *id, medve_brain_pet_t *out);
 
 typedef enum {
     MEDVE_BRAIN_LOAD_IO_ERROR = 0,

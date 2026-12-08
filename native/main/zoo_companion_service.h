@@ -1,4 +1,4 @@
-/* One opt-in Karamelka brain. All callers run on the LVGL task. */
+/* One opt-in shared Zoo brain at a time. All callers run on the LVGL task. */
 #pragma once
 #include "snn_zoo_companion.h"
 typedef struct {
@@ -7,8 +7,8 @@ typedef struct {
     bool ok;
     bool checkpoint_warning;
 } medve_zoo_companion_result_t;
-bool medve_zoo_companion_available(void);
-bool medve_zoo_companion_start(void);
+bool medve_zoo_companion_available(const char *actor_id);
+bool medve_zoo_companion_start(const char *actor_id);
 void medve_zoo_companion_stop(void);
 void medve_zoo_companion_idle(void); /* retry queued stop if needed */
 bool medve_zoo_companion_active(void);

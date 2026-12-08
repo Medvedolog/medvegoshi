@@ -123,13 +123,13 @@ menu "MedveGoshi Native diagnostics"
             Does not add capture, hardware provisioning, or any autonomous audio.
 
     config MEDVE_NATIVE_ZOO_COMPANION
-        bool "Build the opt-in Karamelka Companion bench"
+        bool "Build the opt-in Zoo Companion bench"
         depends on MEDVE_NATIVE_FRESH_FILESYSTEM && !MEDVE_NATIVE_SNN_LAB
         depends on !MEDVE_NATIVE_PIP_AUDIO || MEDVE_NATIVE_ZOO_SPEAKER_BENCH
         default n
         help
-            One real source Cerebro for Karamelka, an explicit game button,
-            and separate CAPB on mounted fresh LittleFS. Silent unless the
+            One active source Cerebro for the selected shared Zoo resident,
+            an explicit game button and per-resident CAPB on fresh LittleFS. Silent unless the
             separate hardware bench is deliberately enabled at build time.
             Never starts the brain or microphone automatically.
 

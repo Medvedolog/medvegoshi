@@ -11,24 +11,43 @@
 #include "freertos/task.h"
 #include "native_storage.h"
 #include "snn_psram.h"
-#include "snn_zoo_karamelka_birth.inc"
+#include <stdio.h>
+#include <string.h>
 #include <errno.h>
 #include <sys/stat.h>
 
+#ifndef BRAIN_ROOT
 #define BRAIN_ROOT "/data/zoo-brains-native-v1"
+#endif
+typedef struct {
+    const char *id;
+    uint32_t seed;
+    const unsigned char *data;
+    size_t size;
+} zoo_birth_t;
+#include "snn_zoo_births.inc"
+static const zoo_birth_t *birth_for(const char *id)
+{
+    if (!id) return NULL;
+    for (size_t i=0;i<sizeof zoo_births/sizeof *zoo_births;++i)
+        if (!strcmp(zoo_births[i].id,id)) return &zoo_births[i];
+    return NULL;
+}
 enum { START, STOP, STEP, EVENT };
 typedef struct {
     unsigned kind;
     uint32_t generation;
+    medve_brain_pet_t pet;
     int64_t time;
     int16_t local_minute;
     bool weekend, night;
     medve_reward_event_t event;
 } command_t;
-typedef struct { uint32_t generation; medve_zoo_companion_result_t result; } publication_t;
+typedef struct { uint32_t generation; medve_brain_pet_t pet; medve_zoo_companion_result_t result; } publication_t;
 static QueueHandle_t input, output;
 static bool selected, stop_pending;
 static uint32_t generation;
+static medve_brain_pet_t selected_pet, owned_pet;
 static int64_t submitted;
 
 /* These buffers and brains are accessed only in the worker. */
@@ -67,15 +86,20 @@ static void release_owner(void)
     buffers=NULL;
     may_write=false;
 }
-static bool open_owner(int64_t now)
+static bool open_owner(medve_brain_pet_t pet,int64_t now)
 {
     if (!medve_storage_fresh_layout_valid() || !medve_storage_is_mounted()) return false;
-    owner=medve_native_snn_psram_create(medve_snn_zoo_karamelka_birth,sizeof medve_snn_zoo_karamelka_birth);
-    if (!owner) return false;
+    const zoo_birth_t *birth=birth_for(medve_brain_pet_name(pet));
+    if (!birth) return false;
+    owner=medve_native_snn_psram_create(birth->data,birth->size);
+    if (!owner || medve_snn_owner_seed(owner)!=birth->seed) return false;
     buffers=heap_caps_malloc(2*MEDVE_BRAIN_WIRE_BYTES,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
-    if (!buffers || !directory(BRAIN_ROOT) || !directory(BRAIN_ROOT "/cachorro")) return false;
+    char path[sizeof BRAIN_ROOT+32];
+    const int n=snprintf(path,sizeof path,"%s/%s",BRAIN_ROOT,birth->id);
+    if (!buffers || n<=0 || (size_t)n>=sizeof path ||
+        !directory(BRAIN_ROOT) || !directory(path)) return false;
     const medve_brain_load_result_t mode=medve_brain_store_load(
-        BRAIN_ROOT,MEDVE_BRAIN_KARAMELKA,buffers,MEDVE_BRAIN_WIRE_BYTES,
+        BRAIN_ROOT,pet,buffers,MEDVE_BRAIN_WIRE_BYTES,
         buffers+MEDVE_BRAIN_WIRE_BYTES,MEDVE_BRAIN_WIRE_BYTES);
     if (mode==MEDVE_BRAIN_LOAD_PRIMARY || mode==MEDVE_BRAIN_LOAD_BACKUP) {
         /* Directory is dedicated to this exact bundled Native seed/topology.
@@ -90,12 +114,12 @@ static bool save_owner(void)
 {
     if (!may_write || !medve_storage_fresh_layout_valid() || !medve_storage_is_mounted()) return false;
     const size_t n=medve_snn_owner_snapshot(owner,0,buffers,MEDVE_BRAIN_WIRE_BYTES);
-    return n && medve_brain_store_save(BRAIN_ROOT,MEDVE_BRAIN_KARAMELKA,buffers,n,
+    return n && medve_brain_store_save(BRAIN_ROOT,owned_pet,buffers,n,
                              buffers+MEDVE_BRAIN_WIRE_BYTES,MEDVE_BRAIN_WIRE_BYTES);
 }
 static void publish(const command_t *cmd, bool ok, bool warned,medve_companion_cue_t cue)
 {
-    const publication_t p={.generation=cmd->generation,
+    const publication_t p={.generation=cmd->generation,.pet=cmd->pet,
         .result={.cue=cue,.timestamp=cmd->time,.ok=ok,.checkpoint_warning=warned}};
     xQueueOverwrite(output,&p);
 }
@@ -110,18 +134,19 @@ static void worker(void *arg)
         if (xQueueReceive(input,&cmd,portMAX_DELAY)!=pdTRUE) continue;
         if (cmd.kind==START) {
             /* Queue orders STOP before NEXT START. Don't replace a live owner. */
-            if (owner || !open_owner(cmd.time)) {
+            if (owner || !open_owner(cmd.pet,cmd.time)) {
                 if (!owned_generation) release_owner();
                 publish(&cmd,false,true,(medve_companion_cue_t){0});
             } else {
                 owned_generation=cmd.generation;
+                owned_pet=cmd.pet;
                 learned_since_save=false;
                 save_warning=!may_write;
                 publish(&cmd,true,save_warning,(medve_companion_cue_t){0});
             }
             continue;
         }
-        if (!owner || cmd.generation!=owned_generation) continue;
+        if (!owner || cmd.generation!=owned_generation || cmd.pet!=owned_pet) continue;
         if (cmd.kind==STOP) {
             const bool ok=!learned_since_save || save_owner();
             release_owner();
@@ -151,9 +176,9 @@ static void worker(void *arg)
     }
 }
 
-bool medve_zoo_companion_available(void)
+bool medve_zoo_companion_available(const char *actor_id)
 {
-    return medve_storage_is_mounted();
+    return birth_for(actor_id) && medve_storage_is_mounted();
 }
 static bool ensure_task(void)
 {
@@ -168,7 +193,7 @@ static bool ensure_task(void)
 }
 static bool send(unsigned kind,int64_t time,int minute,bool weekend,bool night,medve_reward_event_t event)
 {
-    const command_t cmd={.kind=kind,.generation=generation,.time=time,.local_minute=(int16_t)minute,
+    const command_t cmd={.kind=kind,.generation=generation,.pet=selected_pet,.time=time,.local_minute=(int16_t)minute,
         .weekend=weekend,.night=night,.event=event};
     return input && xQueueSend(input,&cmd,0)==pdTRUE;
 }
@@ -176,10 +201,13 @@ void medve_zoo_companion_idle(void)
 {
     if (stop_pending && send(STOP,ms(),-1,false,false,0)) stop_pending=false;
 }
-bool medve_zoo_companion_start(void)
+bool medve_zoo_companion_start(const char *actor_id)
 {
     medve_zoo_companion_idle();
-    if (selected || stop_pending || !medve_zoo_companion_available() || !ensure_task()) return false;
+    medve_brain_pet_t pet;
+    if (selected || stop_pending || !medve_zoo_companion_available(actor_id) ||
+        !medve_brain_pet_find(actor_id,&pet) || !ensure_task()) return false;
+    selected_pet=pet;
     if (++generation==0) ++generation;
     submitted=ms()/1000;
     selected=send(START,ms(),-1,false,false,0);
@@ -206,7 +234,7 @@ void medve_zoo_companion_tick(int64_t now,int minute,bool weekend,bool night)
 bool medve_zoo_companion_take(medve_zoo_companion_result_t *out)
 {
     publication_t p;
-    if (!out || !output || xQueueReceive(output,&p,0)!=pdTRUE || p.generation!=generation)
+    if (!out || !output || xQueueReceive(output,&p,0)!=pdTRUE || (p.generation!=generation || p.pet!=selected_pet))
         return false;
     if (!selected) return false;
     *out=p.result;
@@ -214,8 +242,8 @@ bool medve_zoo_companion_take(medve_zoo_companion_result_t *out)
     return true;
 }
 #else
-bool medve_zoo_companion_available(void) { return false; }
-bool medve_zoo_companion_start(void) { return false; }
+bool medve_zoo_companion_available(const char *actor_id) { (void)actor_id;return false; }
+bool medve_zoo_companion_start(const char *actor_id) { (void)actor_id;return false; }
 void medve_zoo_companion_stop(void) {}
 void medve_zoo_companion_idle(void) {}
 bool medve_zoo_companion_active(void) { return false; }

@@ -124,9 +124,18 @@ bool medve_zoo_nvs_save(const char *id,const medve_zoo_care_t *state,const medve
 }
 static bool companion_ready, companion_running, has_result;
 static unsigned brain_events, brain_starts;
+static const char *last_brain_actor;
 static medve_zoo_companion_result_t brain_result;
-bool medve_zoo_companion_available(void){return companion_ready;}
-bool medve_zoo_companion_start(void){++brain_starts;return companion_running=true;}
+bool medve_zoo_companion_available(const char *id)
+{
+    const medve_zoo_pet_t *p=medve_zoo_find(id);
+    return companion_ready && p && !p->playable;
+}
+bool medve_zoo_companion_start(const char *id)
+{
+    assert(medve_zoo_companion_available(id));
+    last_brain_actor=id;++brain_starts;return companion_running=true;
+}
 void medve_zoo_companion_stop(void){companion_running=false;}
 void medve_zoo_companion_idle(void){}
 bool medve_zoo_companion_active(void){return companion_running;}
@@ -281,7 +290,7 @@ int main(void)
     assert(medve_zoo_game_open(dog,&home)==MEDVE_ZOO_OPEN_OK);
     assert(!controls[ACT_MODE]->hidden && !strcmp(mode_label->text,"Сам"));
     tap(ACT_MODE);
-    assert(companion_running && brain_starts==1 && !strcmp(mode_label->text,"Стоп"));
+    assert(companion_running && brain_starts==1 && !strcmp(last_brain_actor,"cachorro") && !strcmp(mode_label->text,"Стоп"));
     assert(brain_minute==-1 && !brain_weekend);
     mock_wall=(medve_zoo_wall_clock_t){.epoch=UINT64_C(1796716800),.hour=6,.minute=15,
         .phase=MEDVE_ZOO_CLOCK_DAY,.weekend=true};
@@ -437,8 +446,10 @@ int main(void)
     assert(old_sx==1000 && old_sy==1000 && old_y==approach_y);
     tap(ACT_BACK);
     assert(!companion_running);
-    assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_OK&&controls[ACT_MODE]->hidden);
-    tap(ACT_MODE);assert(brain_starts==2&&!companion_running);
+    assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_OK&&!controls[ACT_MODE]->hidden);
+    if (sleeping()) tap(ACT_BED);
+    tap(ACT_MODE);assert(brain_starts==3&&companion_running&&!strcmp(last_brain_actor,p->id));
+    tap(ACT_MODE);assert(brain_starts==3&&!companion_running);
     assert(!controls[ACT_EXPLORE]->disabled);
     if (sleeping()) tap(ACT_BED);
     assert(!sleeping());
@@ -530,6 +541,21 @@ int main(void)
     choose_animal(&choice);
     assert(visible==page && active->life.age_minutes==guard_age+3 && write_count==guard_writes+1);
     tap(ACT_BACK);
+    unsigned companion_count=0;
+    mock_wall.epoch=UINT64_C(1796716980);
+    for (size_t i=0;i<medve_zoo_count();++i) {
+        const medve_zoo_pet_t *entry=medve_zoo_at(i);
+        if (entry->playable) continue;
+        assert(medve_zoo_game_open(entry,&home)==MEDVE_ZOO_OPEN_OK);
+        if (sleeping()) tap(ACT_BED);
+        assert(!controls[ACT_MODE]->hidden && !companion_running);
+        tap(ACT_MODE);
+        assert(companion_running && !strcmp(last_brain_actor,entry->id));
+        ++companion_count;
+        tap(ACT_BACK);
+        assert(!companion_running);
+    }
+    assert(companion_count==12);
     free(pixels);
     puts("Zoo UI host: 12 hatch/care/save routes, all five life stages, cold resume, date setup and failed rebirth; 2 dedicated routes unchanged");
     return 0;
