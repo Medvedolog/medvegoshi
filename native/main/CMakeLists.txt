@@ -52,7 +52,7 @@ if(CONFIG_MEDVE_NATIVE_ZOO_COMPANION)
         "${CMAKE_CURRENT_LIST_DIR}/../tools/gen_snn_birth.py")
 endif()
 idf_component_register(
-    SRCS "main.c" "board_battery.c" "audio_es8311.c" "audio_pip_service.c" "native_ui.c" "zoo_ui.c" "zoo_game_screen.c" "zoo_nvs.c" "zoo_companion_service.c" "game_drawer.c" "game_hud.c" "ryska_screen.c" "ryska_nvs.c" "snn_brain_adapter.c" "snn_lab.c" "snn_psram.c" "medve_ru_font.c" "pip_probe.c" "pip_screen.c" "pip_maze_screen.c" "pip_flash_adapter.c" "native_storage.c" "pip_nvs.c"
+    SRCS "main.c" "board_battery.c" "audio_es8311.c" "audio_pip_service.c" "native_ui.c" "zoo_ui.c" "zoo_game_screen.c" "zoo_nvs.c" "zoo_wall_clock.c" "zoo_companion_service.c" "game_drawer.c" "game_hud.c" "ryska_screen.c" "ryska_nvs.c" "snn_brain_adapter.c" "snn_lab.c" "snn_psram.c" "medve_ru_font.c" "pip_probe.c" "pip_screen.c" "pip_maze_screen.c" "pip_flash_adapter.c" "native_storage.c" "pip_nvs.c"
     INCLUDE_DIRS "."
     REQUIRES esp_adc esp_driver_gpio esp_driver_spi esp_driver_i2c heap esp_system esp_codec_dev esp_driver_i2s esp_timer lvgl pip_core zoo_core snn_core spi_flash esp_partition littlefs nvs_flash
 )

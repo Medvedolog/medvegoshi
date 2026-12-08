@@ -166,3 +166,39 @@ bool medve_zoo_resident_decode(const char *id, const uint8_t *bytes,size_t n,
     *life=l;
     return true;
 }
+
+size_t medve_zoo_timed_encode(const char *id, const medve_zoo_care_t *care,
+    const medve_zoo_life_t *life, uint64_t epoch, uint8_t *out, size_t capacity)
+{
+    uint8_t record[MEDVE_ZOO_TIMED_WIRE_BYTES];
+    if (!out || capacity<sizeof record ||
+        !medve_zoo_resident_encode(id,care,life,record,sizeof record)) return 0;
+    record[3]='3';
+    record[4]=3;
+    write_le(record+68,8,epoch);
+    write_le(record+76,4,crc32(record,76));
+    memcpy(out,record,sizeof record);
+    return sizeof record;
+}
+
+bool medve_zoo_timed_decode(const char *id, const uint8_t *bytes,size_t n,
+    medve_zoo_care_t *care, medve_zoo_life_t *life, uint64_t *epoch)
+{
+    if (!bytes || !epoch) return false;
+    if (n!=MEDVE_ZOO_TIMED_WIRE_BYTES) {
+        if (!medve_zoo_resident_decode(id,bytes,n,care,life)) return false;
+        *epoch=0;
+        return true;
+    }
+    if (memcmp(bytes,"MGZ3",4) || bytes[4]!=3 ||
+        read_le(bytes+76,4)!=crc32(bytes,76)) return false;
+    uint8_t record[MEDVE_ZOO_RESIDENT_WIRE_BYTES];
+    memcpy(record,bytes,68);
+    record[3]='2';
+    record[4]=2;
+    write_le(record+68,4,crc32(record,68));
+    if (!medve_zoo_resident_decode(id,record,MEDVE_ZOO_RESIDENT_WIRE_BYTES,care,life))
+        return false;
+    *epoch=read_le(bytes+68,8);
+    return true;
+}

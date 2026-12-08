@@ -4,8 +4,10 @@
 #include "zoo_ui.h"
 #include "zoo_catalog.h"
 #include "zoo_game_screen.h"
+#include "zoo_wall_clock.h"
 #include "pip_screen.h"
 #include "ryska_screen.h"
+#include <stdio.h>
 #include <string.h>
 #include "lvgl.h"
 
@@ -66,6 +68,88 @@ static lv_obj_t *make_button(lv_obj_t *parent, const char *text,
     return button;
 }
 
+enum { CLOCK_FIELDS=6 };
+typedef struct { unsigned field; int direction; } clock_adjustment_t;
+static lv_obj_t *clock_page, *clock_status, *clock_fields[CLOCK_FIELDS];
+static medve_zoo_calendar_t clock_draft;
+static clock_adjustment_t clock_adjustments[CLOCK_FIELDS][2];
+static void show_clock_fields(void)
+{
+    const int o=clock_draft.utc_offset_min;
+    const unsigned mag=(unsigned)(o<0?-o:o);
+    char text[24];
+    const int fields[]={clock_draft.year,clock_draft.month,clock_draft.day,
+                        clock_draft.hour,clock_draft.minute};
+    for (unsigned i=0;i<5;++i) {
+        snprintf(text,sizeof text,"%02d",fields[i]);
+        lv_label_set_text(clock_fields[i],text);
+    }
+    snprintf(text,sizeof text,"UTC%c%02u:%02u",o<0?'-':'+',mag/60,mag%60);
+    lv_label_set_text(clock_fields[5],text);
+}
+static int step_wrap(int value,int step,int min,int max)
+{
+    value+=step;
+    return value<min ? max : value>max ? min : value;
+}
+static void adjust_clock(lv_event_t *event)
+{
+    const clock_adjustment_t *a=lv_event_get_user_data(event);
+    if (!a) return;
+    const int step=a->direction;
+    switch(a->field) {
+        case 0: clock_draft.year=step_wrap(clock_draft.year,step,2024,2099); break;
+        case 1: clock_draft.month=step_wrap(clock_draft.month,step,1,12); break;
+        case 2: clock_draft.day=step_wrap(clock_draft.day,step,1,
+            (int)medve_zoo_calendar_month_days(clock_draft.year,clock_draft.month)); break;
+        case 3: clock_draft.hour=step_wrap(clock_draft.hour,step,0,23); break;
+        case 4: clock_draft.minute=step_wrap(clock_draft.minute,step,0,59); break;
+        case 5: clock_draft.utc_offset_min=step_wrap(clock_draft.utc_offset_min,step*15,-720,840); break;
+        default: return;
+    }
+    const int last=(int)medve_zoo_calendar_month_days(clock_draft.year,clock_draft.month);
+    if (clock_draft.day>last) clock_draft.day=last;
+    lv_label_set_text(clock_status,"Время питомцев");
+    show_clock_fields();
+}
+static void apply_clock(lv_event_t *event)
+{
+    (void)event;
+    if (medve_zoo_wall_clock_set(&clock_draft)) lv_screen_load(zoo_list_page);
+    else lv_label_set_text(clock_status,"Часы не установлены");
+}
+static void open_clock(lv_event_t *event)
+{
+    (void)event;
+    if (!clock_page) {
+        static const char *names[]={"Год","Месяц","День","Часы","Минуты","Пояс"};
+        clock_page=make_page();
+        clock_status=make_label(clock_page,"Время питомцев",220);
+        lv_obj_align(clock_status,LV_ALIGN_TOP_MID,0,6);
+        for (unsigned i=0;i<CLOCK_FIELDS;++i) {
+            const int y=32+(int)i*36;
+            lv_obj_t *name=make_label(clock_page,names[i],64);
+            lv_obj_set_pos(name,1,y+7);
+            clock_fields[i]=make_label(clock_page,"",82);
+            lv_obj_set_pos(clock_fields[i],67,y+7);
+            for (unsigned j=0;j<2;++j) {
+                clock_adjustments[i][j]=(clock_adjustment_t){i,j?1:-1};
+                lv_obj_t *b=make_button(clock_page,j?"+":"-",35,33,adjust_clock,&clock_adjustments[i][j]);
+                lv_obj_set_pos(b,151+(int)j*38,y);
+            }
+        }
+        lv_obj_t *cancel=make_button(clock_page,"Отмена",102,39,back_to_list,NULL);
+        lv_obj_align(cancel,LV_ALIGN_BOTTOM_LEFT,0,-12);
+        lv_obj_t *apply=make_button(clock_page,"Установить",112,39,apply_clock,NULL);
+        lv_obj_align(apply,LV_ALIGN_BOTTOM_RIGHT,0,-12);
+    }
+    if (!medve_zoo_wall_clock_get(&clock_draft))
+        clock_draft=(medve_zoo_calendar_t){.year=2026,.month=1,.day=1,.hour=12};
+    lv_label_set_text(clock_status,"Время питомцев");
+    show_clock_fields();
+    lv_screen_load(clock_page);
+}
+
 static void choose_animal(lv_event_t *event)
 {
     const medve_zoo_pet_t *animal =
@@ -116,9 +200,10 @@ bool medve_zoo_ui_create(bool pip_available, bool ryska_available)
         if (!available)
             lv_obj_set_style_bg_color(item, lv_color_hex(0x374151), 0);
     }
-    lv_obj_t *home = make_button(zoo_list_page, "В меню", 202, 39,
-                                 back_home, NULL);
-    lv_obj_align(home, LV_ALIGN_BOTTOM_MID, 0, -4);
+    lv_obj_t *home=make_button(zoo_list_page,"В меню",102,39,back_home,NULL);
+    lv_obj_align(home,LV_ALIGN_BOTTOM_MID,-55,-4);
+    lv_obj_t *clock=make_button(zoo_list_page,"Часы",102,39,open_clock,NULL);
+    lv_obj_align(clock,LV_ALIGN_BOTTOM_MID,55,-4);
 
     zoo_detail_page = make_page();
     detail_name = make_label(zoo_detail_page, "", 220);

@@ -12,6 +12,6 @@ typedef enum {
 /* A corrupt, wrong-actor or unreadable record is not an empty slot.
  * Only VALID changes *state. Save rechecks prior state even if caller did not. */
 medve_zoo_save_status_t medve_zoo_nvs_load_status(const char *actor_id,
-                                                  medve_zoo_care_t *state, medve_zoo_life_t *life);
-bool medve_zoo_nvs_save(const char *actor_id,const medve_zoo_care_t *state, const medve_zoo_life_t *life);
+                                                  medve_zoo_care_t *state, medve_zoo_life_t *life, uint64_t *epoch);
+bool medve_zoo_nvs_save(const char *actor_id,const medve_zoo_care_t *state, const medve_zoo_life_t *life, uint64_t epoch);
 

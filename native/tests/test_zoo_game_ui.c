@@ -11,6 +11,9 @@ static lv_obj_t objects[36], *visible;
 static size_t objects_used, write_count, invalidations, allocations;
 static int64_t mock_us;
 static bool fail_save;
+static medve_zoo_wall_clock_t mock_wall;
+medve_zoo_wall_clock_t medve_zoo_wall_clock_read(void){return mock_wall;}
+bool medve_zoo_epoch_usable(uint64_t e){return e>=UINT64_C(1704067200)&&e<UINT64_C(4102444800);}
 static lv_indev_t input;
 static lv_obj_t *make(lv_obj_t *parent)
 {
@@ -72,18 +75,19 @@ static size_t index_of(const char *id)
 }
 static medve_zoo_care_t stored[MEDVE_ZOO_PET_COUNT];
 static bool saved[MEDVE_ZOO_PET_COUNT];
+static uint64_t saved_time[MEDVE_ZOO_PET_COUNT];
 static medve_zoo_life_t saved_life[MEDVE_ZOO_PET_COUNT];
-medve_zoo_save_status_t medve_zoo_nvs_load_status(const char *id,medve_zoo_care_t *out,medve_zoo_life_t *life)
+medve_zoo_save_status_t medve_zoo_nvs_load_status(const char *id,medve_zoo_care_t *out,medve_zoo_life_t *life,uint64_t *epoch)
 {
     size_t i=index_of(id);
     if (!saved[i]) return MEDVE_ZOO_SAVE_EMPTY;
-    *out=stored[i];*life=saved_life[i];return MEDVE_ZOO_SAVE_VALID;
+    *out=stored[i];*life=saved_life[i];*epoch=saved_time[i];return MEDVE_ZOO_SAVE_VALID;
 }
-bool medve_zoo_nvs_save(const char *id,const medve_zoo_care_t *state,const medve_zoo_life_t *life)
+bool medve_zoo_nvs_save(const char *id,const medve_zoo_care_t *state,const medve_zoo_life_t *life,uint64_t epoch)
 {
     size_t i=index_of(id);assert(!medve_zoo_at(i)->playable);
     if (fail_save) return false;
-    stored[i]=*state;saved_life[i]=*life;saved[i]=true;++write_count;return true;
+    stored[i]=*state;saved_life[i]=*life;saved_time[i]=epoch;saved[i]=true;++write_count;return true;
 }
 static bool companion_ready, companion_running, has_result;
 static unsigned brain_events, brain_starts;
@@ -200,6 +204,39 @@ int main(void)
     }
     assert(old_stage==MEDVE_ZOO_LIFE_JUVENILE);
     tap(ACT_BACK);
+    /* Time away while powered uses monotonic elapsed and cannot double replay. */
+    zoo_clock=MEDVE_ZOO_CLOCK_UNKNOWN;
+    const double pre=stored[0].satiety, a0=saved_life[0].age_minutes;
+    mock_us+=UINT64_C(180000000);
+    assert(medve_zoo_game_open(p,&home));
+    assert(active->life.age_minutes>=a0+3 && active->care.satiety<pre);
+    tap(ACT_BACK);
+    const double repeated=saved_life[0].age_minutes;
+    assert(medve_zoo_game_open(p,&home)&&active->life.age_minutes==repeated);
+    tap(ACT_BACK);
+
+    /* A cold reboot with valid epoch replays once and uses local day/night. */
+    mock_wall=(medve_zoo_wall_clock_t){.epoch=UINT64_C(1796716800),.hour=21,.minute=59,.phase=MEDVE_ZOO_CLOCK_DAY};
+    mock_us+=1000000;
+    assert(medve_zoo_game_open(p,&home));
+    action_changed(uptime_ms());
+    tap(ACT_BACK);
+    assert(saved_time[0]==mock_wall.epoch);
+    memset(&residents[0],0,sizeof residents[0]);
+    mock_wall.epoch+=180;mock_wall.hour=22;mock_wall.minute=2;mock_wall.phase=MEDVE_ZOO_CLOCK_NIGHT;
+    mock_us+=1000000;
+    assert(medve_zoo_game_open(p,&home)&&active->life.age_minutes>=repeated+3);
+    assert(active->care.asleep && !active->care.nap && !strcmp(clock_label->text,"22:02"));
+    assert(saved_time[0]==mock_wall.epoch);
+    tap(ACT_BACK);
+    const double cold=saved_life[0].age_minutes;
+    memset(&residents[0],0,sizeof residents[0]);
+    mock_wall.epoch-=3600;
+    mock_us+=1000000;
+    assert(medve_zoo_game_open(p,&home)&&active->life.age_minutes==cold);
+    tap(ACT_BACK);
+    mock_wall=(medve_zoo_wall_clock_t){0};
+    mock_us+=1000000;
     companion_ready=true;
     const medve_zoo_pet_t *dog=medve_zoo_at(index_of("cachorro"));
     assert(medve_zoo_game_open(dog,&home));

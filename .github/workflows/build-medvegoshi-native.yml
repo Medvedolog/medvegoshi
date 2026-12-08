@@ -127,6 +127,11 @@ jobs:
             native/components/zoo_core/game_scene.c native/components/zoo_core/zoo_lifecycle.c \
             -lm -o build/pip-host/zoo-ui-test
           build/pip-host/zoo-ui-test
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I native/main -I native/components/zoo_core \
+            native/tests/test_zoo_wall_clock.c native/main/zoo_wall_clock.c \
+            native/components/zoo_core/zoo_lifecycle.c -Wl,--wrap=time,--wrap=settimeofday \
+            -lm -o build/pip-host/zoo-wall-clock
+          build/pip-host/zoo-wall-clock
       - name: Replay C Zoo walk and sleep against original Vida (N3)
         shell: bash
         run: |

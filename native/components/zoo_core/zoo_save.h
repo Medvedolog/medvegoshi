@@ -23,3 +23,10 @@ size_t medve_zoo_resident_encode(const char *actor_id, const medve_zoo_care_t *c
                                const medve_zoo_life_t *life, uint8_t *out, size_t capacity);
 bool medve_zoo_resident_decode(const char *actor_id, const uint8_t *bytes, size_t length,
                               medve_zoo_care_t *care, medve_zoo_life_t *life);
+
+/* MGZ3 adds the UTC timestamp to the same atomic record. Zero means unknown. */
+enum { MEDVE_ZOO_TIMED_WIRE_BYTES = 80 };
+size_t medve_zoo_timed_encode(const char *id, const medve_zoo_care_t *care,
+    const medve_zoo_life_t *life, uint64_t epoch, uint8_t *out, size_t capacity);
+bool medve_zoo_timed_decode(const char *id, const uint8_t *bytes, size_t length,
+    medve_zoo_care_t *care, medve_zoo_life_t *life, uint64_t *epoch);

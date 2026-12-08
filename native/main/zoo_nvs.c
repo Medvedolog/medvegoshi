@@ -64,38 +64,39 @@ static bool setup(void)
     return true;
 }
 
-static medve_zoo_save_status_t load(const char *id, medve_zoo_care_t *state, medve_zoo_life_t *life)
+static medve_zoo_save_status_t load(const char *id, medve_zoo_care_t *state, medve_zoo_life_t *life, uint64_t *epoch)
 {
     nvs_handle_t handle;
     esp_err_t err=nvs_open(name_space,NVS_READONLY,&handle);
     if (err==ESP_ERR_NVS_NOT_FOUND) return MEDVE_ZOO_SAVE_EMPTY;
     if (err!=ESP_OK) return MEDVE_ZOO_SAVE_UNAVAILABLE;
-    uint8_t bytes[MEDVE_ZOO_RESIDENT_WIRE_BYTES];
+    uint8_t bytes[MEDVE_ZOO_TIMED_WIRE_BYTES];
     size_t size=sizeof bytes;
     err=nvs_get_blob(handle,id,bytes,&size);
     nvs_close(handle);
     if (err==ESP_ERR_NVS_NOT_FOUND) return MEDVE_ZOO_SAVE_EMPTY;
-    if (err!=ESP_OK || !medve_zoo_resident_decode(id,bytes,size,state,life))
+    if (err!=ESP_OK || !medve_zoo_timed_decode(id,bytes,size,state,life,epoch))
         return MEDVE_ZOO_SAVE_INVALID;
     return MEDVE_ZOO_SAVE_VALID;
 }
 
 medve_zoo_save_status_t medve_zoo_nvs_load_status(const char *id,
-                                                  medve_zoo_care_t *state, medve_zoo_life_t *life)
+                                                  medve_zoo_care_t *state, medve_zoo_life_t *life, uint64_t *epoch)
 {
-    if (!state || !life || !medve_zoo_save_actor_supported(id) || !setup())
+    if (!state || !life || !epoch || !medve_zoo_save_actor_supported(id) || !setup())
         return MEDVE_ZOO_SAVE_UNAVAILABLE;
-    return load(id,state,life);
+    return load(id,state,life,epoch);
 }
 
-bool medve_zoo_nvs_save(const char *id,const medve_zoo_care_t *state, const medve_zoo_life_t *life)
+bool medve_zoo_nvs_save(const char *id,const medve_zoo_care_t *state, const medve_zoo_life_t *life, uint64_t epoch)
 {
-    uint8_t bytes[MEDVE_ZOO_RESIDENT_WIRE_BYTES];
-    const size_t size=medve_zoo_resident_encode(id,state,life,bytes,sizeof bytes);
+    uint8_t bytes[MEDVE_ZOO_TIMED_WIRE_BYTES];
+    const size_t size=medve_zoo_timed_encode(id,state,life,epoch,bytes,sizeof bytes);
     if (!size || !setup()) return false;
     medve_zoo_care_t old;
     medve_zoo_life_t old_life;
-    const medve_zoo_save_status_t prior=load(id,&old,&old_life);
+    uint64_t old_epoch;
+    const medve_zoo_save_status_t prior=load(id,&old,&old_life,&old_epoch);
     if (prior!=MEDVE_ZOO_SAVE_VALID && prior!=MEDVE_ZOO_SAVE_EMPTY) return false;
     nvs_handle_t handle;
     if (nvs_open(name_space,NVS_READWRITE,&handle)!=ESP_OK) return false;
@@ -106,15 +107,15 @@ bool medve_zoo_nvs_save(const char *id,const medve_zoo_care_t *state, const medv
 }
 #else
 medve_zoo_save_status_t medve_zoo_nvs_load_status(const char *id,
-                                                  medve_zoo_care_t *state, medve_zoo_life_t *life)
+                                                  medve_zoo_care_t *state, medve_zoo_life_t *life, uint64_t *epoch)
 {
-    (void)id; (void)state; (void)life;
+    (void)id; (void)state; (void)life; (void)epoch;
     return MEDVE_ZOO_SAVE_UNAVAILABLE;
 }
 
-bool medve_zoo_nvs_save(const char *id,const medve_zoo_care_t *state, const medve_zoo_life_t *life)
+bool medve_zoo_nvs_save(const char *id,const medve_zoo_care_t *state, const medve_zoo_life_t *life, uint64_t epoch)
 {
-    (void)id; (void)state; (void)life;
+    (void)id; (void)state; (void)life; (void)epoch;
     return false;
 }
 #endif

@@ -1,12 +1,13 @@
 /* Native Zoo, independent from the dedicated Pip and Ryska profiles.
  * Original rasterized art, source care math and first Vida movements.
- * No trusted RTC, neural side effects or MicroPython save import. */
+ * No MicroPython save import; real calendar is optional. */
 #include "zoo_game_screen.h"
 #include "game_scene.h"
 #include "vida_walk_sleep.h"
 #include "zoo_art.h"
 #include "zoo_care.h"
 #include "zoo_nvs.h"
+#include "zoo_wall_clock.h"
 #include "zoo_companion_service.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
@@ -24,7 +25,9 @@ typedef struct {
     medve_zoo_life_t life;
     double saved_age;
     uint32_t rng;
-    int64_t next_minute, last_saved, action_due, retry_after, last_tick;
+    int64_t next_minute, last_saved, action_due, retry_after, last_tick, closed_at;
+    uint64_t saved_epoch;
+    bool closed;
     medve_zoo_save_status_t loaded;
     bool initialized, manual_sleep, dirty, failed;
 } resident_t;
@@ -35,6 +38,19 @@ static const medve_zoo_pet_t *actor;
 static lv_obj_t *page, *return_page, *canvas, *title, *message, *stats, *bed_label, *clock_label, *mode_label;
 static lv_obj_t *controls[ACT_COUNT];
 static medve_zoo_life_clock_t zoo_clock;
+static medve_zoo_wall_clock_t wall;
+static int64_t wall_checked=-1000;
+static void refresh_clock(int64_t now)
+{
+    if (now-wall_checked<1000) return;
+    wall=medve_zoo_wall_clock_read();
+    if (wall.epoch) zoo_clock=MEDVE_ZOO_CLOCK_UNKNOWN;
+    wall_checked=now;
+}
+static medve_zoo_life_clock_t life_clock(void)
+{
+    return wall.epoch ? wall.phase : zoo_clock;
+}
 static uint16_t *pixels;
 static medve_zoo_art_pose_t reaction;
 static int64_t reaction_until;
@@ -95,8 +111,8 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
     if (stationary) { x=DEFAULT_X; y=FEET; }
     if (x<44) x=44;
     if (x>W-45) x=W-45;
-    const medve_scene_phase_t scene=stage==MEDVE_ZOO_LIFE_STAR || zoo_clock==MEDVE_ZOO_CLOCK_NIGHT ?
-        MEDVE_SCENE_NIGHT : zoo_clock==MEDVE_ZOO_CLOCK_DAY ? MEDVE_SCENE_DAY : medve_scene_current();
+    const medve_scene_phase_t scene=stage==MEDVE_ZOO_LIFE_STAR || life_clock()==MEDVE_ZOO_CLOCK_NIGHT ?
+        MEDVE_SCENE_NIGHT : life_clock()==MEDVE_ZOO_CLOCK_DAY ? MEDVE_SCENE_DAY : medve_scene_current();
     if (x==old_x && y==old_y && (int)pose==old_pose &&
         old_flip==flip && old_scene==(int)scene && old_stage==(int)stage && old_cracked==cracked) return;
     if (!medve_scene_render(pixels,W,H,scene,0)) return;
@@ -115,11 +131,12 @@ static void checkpoint(int64_t now,bool force)
     if (!force && (now<active->retry_after ||
         !((active->action_due && now>=active->action_due) ||
             now-active->last_saved>=300000))) return;
-    if (medve_zoo_nvs_save(actor->id,&active->care,&active->life)) {
+    if (medve_zoo_nvs_save(actor->id,&active->care,&active->life,wall.epoch)) {
         active->loaded=MEDVE_ZOO_SAVE_VALID;
         active->dirty=active->failed=false;
         active->last_saved=now;
         active->saved_age=active->life.age_minutes;
+        active->saved_epoch=wall.epoch;
         active->action_due=active->retry_after=0;
     } else {
         active->failed=true;
@@ -164,9 +181,9 @@ static void rebirth(int64_t now)
     const uint32_t prior_rng=active->rng;
     medve_zoo_life_t candidate;
     medve_zoo_care_t care;
-    if (!medve_zoo_life_prepare_rebirth(&active->life,zoo_clock,false,adult_days(active),&candidate)) return;
+    if (!medve_zoo_life_prepare_rebirth(&active->life,life_clock(),false,adult_days(active),&candidate)) return;
     medve_zoo_care_init(&care);
-    if (writable() && !medve_zoo_nvs_save(actor->id,&care,&candidate)) {
+    if (writable() && !medve_zoo_nvs_save(actor->id,&care,&candidate,wall.epoch)) {
         active->rng=prior_rng;
         active->failed=true;
         active->retry_after=now+10000;
@@ -178,6 +195,7 @@ static void rebirth(int64_t now)
     active->manual_sleep=active->failed=active->dirty=false;
     active->last_saved=now;
     active->saved_age=0;
+    active->saved_epoch=wall.epoch;
     active->action_due=active->retry_after=0;
     active->next_minute=now+60000;
     (void)medve_vida_init(&active->vida,now,DEFAULT_X);
@@ -204,7 +222,7 @@ static const char *companion_plain_speech(const char *line)
 static void companion_update(int64_t now)
 {
     if (!companion_allowed() && medve_zoo_companion_active()) companion_stop();
-    medve_zoo_companion_tick(now,zoo_clock==MEDVE_ZOO_CLOCK_NIGHT);
+    medve_zoo_companion_tick(now,life_clock()==MEDVE_ZOO_CLOCK_NIGHT);
     medve_zoo_companion_result_t r;
     if (!medve_zoo_companion_take(&r)) return;
     companion_warning=r.checkpoint_warning;
@@ -289,8 +307,13 @@ static void update_labels(const medve_vida_frame_t *frame, int64_t now)
         (now<reaction_until && feedback ? feedback : normal);
     const char *shown=lv_label_get_text(message);
     if (strcmp(shown,line)!=0) lv_label_set_text(message,line);
+    char clock_text[16];
     const char *clock=zoo_clock==MEDVE_ZOO_CLOCK_UNKNOWN ? "Время" :
         zoo_clock==MEDVE_ZOO_CLOCK_DAY ? "День" : "Ночь";
+    if (wall.epoch) {
+        snprintf(clock_text,sizeof clock_text,"%02u:%02u",wall.hour,wall.minute);
+        clock=clock_text;
+    }
     if (strcmp(lv_label_get_text(clock_label),clock)) lv_label_set_text(clock_label,clock);
     const bool show_mode=companion_allowed();
     if (show_mode!=mode_shown) {
@@ -320,13 +343,14 @@ static void tick(lv_timer_t *timer)
     medve_zoo_companion_idle();
     if (!active || lv_screen_active()!=page) return;
     const int64_t now=uptime_ms();
+    refresh_clock(now);
     const int64_t delta=now-active->last_tick;
     active->last_tick=now;
     medve_zoo_life_event_t event=MEDVE_ZOO_LIFE_EVENT_NONE;
     if (delta>=0) {
         const uint32_t elapsed=delta>MEDVE_ZOO_LIFE_MAX_STEP_MS ?
             MEDVE_ZOO_LIFE_MAX_STEP_MS : (uint32_t)delta;
-        (void)medve_zoo_life_advance(&active->life,elapsed,1.0,zoo_clock,&event);
+        (void)medve_zoo_life_advance(&active->life,elapsed,1.0,life_clock(),&event);
     }
     const medve_zoo_life_stage_t stage=medve_zoo_life_stage(&active->life);
     if (event==MEDVE_ZOO_LIFE_EVENT_REBIRTH_READY) rebirth(now);
@@ -334,11 +358,11 @@ static void tick(lv_timer_t *timer)
     if (now-active->last_saved>=300000 && active->life.age_minutes!=active->saved_age)
         active->dirty=true;
     if (care_stage(stage) && now>=active->next_minute) {
-        /* No fabricated calendar or overnight drift. Work only while open. */
+        /* Normal minute ticks, bounded after an active UI stall. */
         const unsigned cap=2;
         for (unsigned i=0; i<cap && now>=active->next_minute; ++i) {
             unsigned events=0;
-            if (medve_zoo_care_tick_minute(&active->care,active->manual_sleep,false,
+            if (medve_zoo_care_tick_minute(&active->care,active->manual_sleep || (wall.epoch && wall.phase==MEDVE_ZOO_CLOCK_NIGHT),false,
                                            unit,active,&events)) active->dirty=true;
             active->next_minute+=60000;
             if (events&MEDVE_ZOO_CARE_EVENT_SICK)
@@ -366,6 +390,8 @@ static void clicked(lv_event_t *event)
         tick(NULL);
         companion_stop();
         checkpoint(uptime_ms(),true);
+        active->closed_at=uptime_ms();
+        active->closed=true;
         active=NULL;
         if (return_page) lv_screen_load(return_page);
         return;
@@ -390,7 +416,7 @@ static void clicked(lv_event_t *event)
         return;
     }
     if (*arg==ACT_CLOCK) {
-        zoo_clock=(medve_zoo_life_clock_t)((zoo_clock+1)%3);
+        if (!wall.epoch) zoo_clock=(medve_zoo_life_clock_t)((zoo_clock+1)%3);
         tick(NULL);
         return;
     }
@@ -527,6 +553,32 @@ static bool create(void)
     (void)lv_timer_create(tick,80,NULL);
     return true;
 }
+/* Recover only on entry. Same boot uses monotonic elapsed; a cold
+ * entry requires two plausible, increasing UTC timestamps. The source
+ * caps care catch-up at 480 ticks and never departs during catch-up. */
+static void recover(uint64_t seconds,int64_t now)
+{
+    if (seconds<60 || !writable()) return;
+    medve_zoo_life_offline_t plan;
+    const double age=active->life.age_minutes;
+    if (!medve_zoo_life_recover_offline(&active->life,1,1+seconds,true,&plan)) return;
+    if (active->life.age_minutes<age) active->life.age_minutes=age;
+    const medve_zoo_life_stage_t stage=medve_zoo_life_stage(&active->life);
+    if (care_stage(stage)) {
+        const bool night=wall.epoch && wall.phase==MEDVE_ZOO_CLOCK_NIGHT;
+        for (unsigned i=0;i<plan.care_minutes;++i)
+            (void)medve_zoo_care_tick_minute(&active->care,night,true,unit,active,NULL);
+        if (wall.epoch) {
+            active->care.asleep=night;
+            active->care.nap=false;
+            active->manual_sleep=false;
+        } else {
+            active->manual_sleep=active->manual_sleep && active->care.asleep;
+        }
+    }
+    action_changed(now);
+    active->action_due=now;
+}
 bool medve_zoo_game_open(const medve_zoo_pet_t *animal,lv_obj_t *back)
 {
     if (!animal || animal->playable || !medve_zoo_art_has(animal->id) || !back)
@@ -540,19 +592,29 @@ bool medve_zoo_game_open(const medve_zoo_pet_t *animal,lv_obj_t *back)
     companion_stop();
     companion_warning=false;
     const int64_t now=uptime_ms();
+    wall_checked=now-1000;
+    refresh_clock(now);
+    uint64_t away=0;
     if (!active->initialized) {
         medve_zoo_care_init(&active->care);
         active->rng=UINT32_C(0xA341316C)^(uint32_t)(i+1)^(uint32_t)now;
         if (!active->rng) active->rng=UINT32_C(0xA341316C);
         (void)medve_zoo_life_init(&active->life,adult_days(active));
-        active->loaded=medve_zoo_nvs_load_status(actor->id,&active->care,&active->life);
+        active->loaded=medve_zoo_nvs_load_status(actor->id,&active->care,&active->life,&active->saved_epoch);
         active->saved_age=active->life.age_minutes;
         if (active->loaded==MEDVE_ZOO_SAVE_EMPTY) action_changed(now);
-        active->manual_sleep=active->care.asleep&&!active->care.nap;
+        active->manual_sleep=!wall.epoch&&active->care.asleep&&!active->care.nap;
         active->last_saved=now;
         active->saved_age=active->life.age_minutes;
         active->initialized=true;
+        if (medve_zoo_epoch_usable(active->saved_epoch) && wall.epoch>active->saved_epoch &&
+            wall.epoch-active->saved_epoch<=UINT64_C(366)*86400)
+            away=wall.epoch-active->saved_epoch;
+    } else if (active->closed && now>active->closed_at) {
+        away=(uint64_t)(now-active->closed_at)/1000;
     }
+    active->closed=false;
+    recover(away,now);
     (void)medve_vida_init(&active->vida,now,DEFAULT_X);
     if (sleeping()) (void)medve_vida_restore_sleep(&active->vida,now);
     active->next_minute=now+60000;
