@@ -60,7 +60,7 @@ STUB3(lv_obj_set_style_bg_color,lv_obj_t *,uint32_t,int)
 STUB3(lv_obj_set_style_text_color,lv_obj_t *,uint32_t,int)
 STUB3(lv_obj_set_style_pad_all,lv_obj_t *,int,int)
 STUB3(lv_obj_set_style_border_width,lv_obj_t *,int,int)
-STUB3(lv_obj_set_size,lv_obj_t *,int,int)
+void lv_obj_set_size(lv_obj_t *o,int w,int h){o->w=w;o->h=h;}
 STUB2(lv_obj_set_width,lv_obj_t *,int)
 void lv_obj_remove_flag(lv_obj_t *o,int flag)
 { if (flag==LV_OBJ_FLAG_HIDDEN) o->hidden=false; }
@@ -124,6 +124,7 @@ bool medve_zoo_nvs_save(const char *id,const medve_zoo_care_t *state,const medve
 }
 static bool companion_ready, companion_running, has_result;
 static unsigned brain_events, brain_starts;
+static medve_reward_event_t last_event;
 static const char *last_brain_actor;
 static medve_zoo_companion_result_t brain_result;
 bool medve_zoo_companion_available(const char *id)
@@ -143,7 +144,7 @@ bool medve_zoo_companion_event(medve_reward_event_t e,int64_t t)
 {
     assert(t==uptime_ms());
     if (!companion_running) return false;
-    assert(e==MEDVE_EVENT_CARINHO || e==MEDVE_EVENT_COMIDA);
+    last_event=e;
     ++brain_events;
     return true;
 }
@@ -541,6 +542,53 @@ int main(void)
     choose_animal(&choice);
     assert(visible==page && active->life.age_minutes==guard_age+3 && write_count==guard_writes+1);
     tap(ACT_BACK);
+    mock_wall.epoch=UINT64_C(1796716980);
+    assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_OK);
+    if(sleeping())tap(ACT_BED);
+    tap(ACT_MODE);
+    assert(companion_running);
+    assert(controls[ACT_WALK]->x+controls[ACT_WALK]->w<=controls[ACT_EXPLORE]->x &&
+           controls[ACT_EXPLORE]->x+controls[ACT_EXPLORE]->w<=controls[ACT_MODE]->x &&
+           controls[ACT_MODE]->x+controls[ACT_MODE]->w<=controls[ACT_BED]->x);
+    lv_area_t region;lv_obj_get_coords(canvas,&region);
+    lv_point_t body={0};
+    for(int y=0;y<H&&!body.y;++y)for(int x=0;x<W;++x)
+        if(medve_zoo_art_hit_scaled(actor->id,medve_zoo_life_stage(&active->life),
+            (medve_zoo_art_pose_t)old_pose,old_x,old_y,old_flip,x,y,old_sx,old_sy)) {
+            body=(lv_point_t){region.x1+x,region.y1+y};break;
+        }
+    assert(body.y);
+    const unsigned start_events=brain_events;
+    lv_event_t te={.code=LV_EVENT_PRESSED};
+    input.point=body;teach_canvas(&te);
+    tap(ACT_TOUCH);assert(brain_events==start_events); /* LVGL CLICKED can occur first */
+    mock_us+=900000;
+    te.code=LV_EVENT_RELEASED;teach_canvas(&te);
+    assert(last_event==MEDVE_EVENT_ESTRELA&&brain_events==start_events+1 &&
+           companion_motion==MEDVE_VIDA_CUE_PARTY);
+    tap(ACT_TOUCH);assert(brain_events==start_events+1); /* no second reward after release */
+    input.point=(lv_point_t){region.x1+1,region.y1+1};
+    te.code=LV_EVENT_PRESSED;teach_canvas(&te);
+    mock_us+=899000;te.code=LV_EVENT_RELEASED;teach_canvas(&te);
+    assert(last_event==MEDVE_EVENT_TOQUE&&brain_events==start_events+2);
+    te.code=LV_EVENT_PRESSED;teach_canvas(&te);
+    mock_us+=900000;te.code=LV_EVENT_RELEASED;teach_canvas(&te);
+    assert(last_event==MEDVE_EVENT_SHH&&brain_events==start_events+3);
+    te.code=LV_EVENT_PRESSED;teach_canvas(&te);
+    ++input.point.y;input.point.x+=5;te.code=LV_EVENT_PRESSING;teach_canvas(&te);
+    te.code=LV_EVENT_RELEASED;teach_canvas(&te);
+    assert(brain_events==start_events+3);
+    input.point=body;te.code=LV_EVENT_PRESSED;teach_canvas(&te);
+    te.code=LV_EVENT_PRESS_LOST;teach_canvas(&te);
+    te.code=LV_EVENT_RELEASED;teach_canvas(&te);
+    assert(brain_events==start_events+3);
+    input.point=body;te.code=LV_EVENT_PRESSED;teach_canvas(&te);
+    const double happy=active->care.happiness;
+    mock_us+=100000;te.code=LV_EVENT_RELEASED;teach_canvas(&te);
+    assert(last_event==MEDVE_EVENT_CARINHO&&brain_events==start_events+4);
+    assert(active->care.happiness==(happy>97?100:happy+3));
+    tap(ACT_TOUCH);assert(brain_events==start_events+4);
+    tap(ACT_BACK);assert(!companion_running);
     unsigned companion_count=0;
     mock_wall.epoch=UINT64_C(1796716980);
     for (size_t i=0;i<medve_zoo_count();++i) {

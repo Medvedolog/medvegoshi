@@ -59,7 +59,7 @@ bool medve_companion_event(medve_companion_t *s,medve_reward_event_t event,int64
         now<0 || now>=INT64_MAX-60000) return false;
     if (event!=MEDVE_EVENT_CARINHO && event!=MEDVE_EVENT_TOQUE &&
         event!=MEDVE_EVENT_ESTRELA && event!=MEDVE_EVENT_COMIDA &&
-        event!=MEDVE_EVENT_JOGO_FIM) return false;
+        event!=MEDVE_EVENT_JOGO_FIM && event!=MEDVE_EVENT_SHH) return false;
     if (!medve_snn_cerebro_event(s->brain,event,now)) return false;
     s->last_event=now;
     if (event==MEDVE_EVENT_JOGO_FIM) return true;
@@ -69,8 +69,8 @@ bool medve_companion_event(medve_companion_t *s,medve_reward_event_t event,int64
     s->touch_next=(s->touch_next+1)%32;
     if (s->touch_count<32) ++s->touch_count;
     if (event!=MEDVE_EVENT_COMIDA) {
-        s->touch_type=event==MEDVE_EVENT_ESTRELA ? 1 : 0;
-        s->touch_region=event==MEDVE_EVENT_TOQUE ? 1 : 0;
+        s->touch_type=(event==MEDVE_EVENT_ESTRELA || event==MEDVE_EVENT_SHH) ? 1 : 0;
+        s->touch_region=(event==MEDVE_EVENT_TOQUE || event==MEDVE_EVENT_SHH) ? 1 : 0;
     }
     return true;
 }

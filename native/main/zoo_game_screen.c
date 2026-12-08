@@ -12,6 +12,7 @@
 #include "zoo_nvs.h"
 #include "zoo_wall_clock.h"
 #include "zoo_companion_service.h"
+#include "zoo_companion_touch.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include <stdio.h>
@@ -67,6 +68,8 @@ static int stage_shown;
 static bool mode_shown;
 static lv_obj_t *walk_label, *roam_label;
 static bool roaming;
+static medve_zoo_teach_contact_t teach_contact;
+static bool teach_suppress_click;
 static medve_explore_input_t roam_touch;
 static void leave_roam(int64_t now);
 static int old_x, old_y, old_pose, old_scene, old_stage;
@@ -281,6 +284,7 @@ static bool companion_allowed(void)
 }
 static void companion_stop(void)
 {
+    medve_zoo_teach_cancel(&teach_contact);
     medve_zoo_companion_stop();
     companion_sleep=false;
     companion_motion=MEDVE_VIDA_CUE_COUNT;
@@ -576,11 +580,87 @@ static void tick(lv_timer_t *timer)
     update_labels(&frame,now);
 }
 
+static void teach_wake(int64_t now)
+{
+    if(!sleeping())return;
+    companion_sleep=false;
+    active->manual_sleep=false;
+    active->care.asleep=active->care.nap=false;
+    (void)medve_vida_wake(&active->vida,now);
+    action_changed(now);
+}
+static void teach_canvas(lv_event_t *event)
+{
+    const lv_event_code_t code=lv_event_get_code(event);
+    if(code==LV_EVENT_PRESS_LOST || !active || lv_screen_active()!=page || roaming) {
+        medve_zoo_teach_cancel(&teach_contact);
+        return;
+    }
+    const bool enabled=medve_zoo_companion_active() && companion_allowed();
+    if(code==LV_EVENT_PRESSED)teach_suppress_click=enabled;
+    if(!enabled) {
+        medve_zoo_teach_cancel(&teach_contact);
+        return;
+    }
+    lv_indev_t *indev=lv_indev_active();
+    if(!indev) {
+        medve_zoo_teach_cancel(&teach_contact);
+        return;
+    }
+    lv_area_t region;
+    lv_point_t pt;
+    lv_obj_get_coords(canvas,&region);
+    lv_indev_get_point(indev,&pt);
+    const int16_t x=pt.x-region.x1,y=pt.y-region.y1;
+    const int64_t now=uptime_ms();
+    if(code==LV_EVENT_PRESSED) {
+        const bool body=medve_zoo_art_hit_scaled(actor->id,medve_zoo_life_stage(&active->life),
+            (medve_zoo_art_pose_t)old_pose,old_x,old_y,old_flip,x,y,old_sx,old_sy);
+        (void)medve_zoo_teach_press(&teach_contact,x,y,now,body);
+    } else if(code==LV_EVENT_PRESSING) {
+        medve_zoo_teach_move(&teach_contact,x,y);
+    } else if(code==LV_EVENT_RELEASED) {
+        switch(medve_zoo_teach_release(&teach_contact,x,y,now)) {
+        case MEDVE_ZOO_TEACH_AFFECTION:
+            if(!medve_zoo_companion_event(MEDVE_EVENT_CARINHO,now))break;
+            teach_wake(now);
+            if(medve_zoo_care_apply(&active->care,MEDVE_ZOO_CARE_BODY_TOUCH,false)==MEDVE_ZOO_CARE_APPLIED)
+                action_changed(now);
+            companion_motion=MEDVE_VIDA_CUE_COUNT;
+            say("Спасибо!",MEDVE_ZOO_ART_HAPPY,now+1700);
+            break;
+        case MEDVE_ZOO_TEACH_TOUCH:
+            if(!medve_zoo_companion_event(MEDVE_EVENT_TOQUE,now))break;
+            teach_wake(now);
+            if(active->vida.move==MEDVE_VIDA_NONE) {
+                companion_motion=MEDVE_VIDA_CUE_LOOK;
+                companion_motion_at=now;
+            }
+            break;
+        case MEDVE_ZOO_TEACH_PRAISE:
+            if(!medve_zoo_companion_event(MEDVE_EVENT_ESTRELA,now))break;
+            teach_wake(now);
+            companion_motion=MEDVE_VIDA_CUE_PARTY;
+            companion_motion_at=now;
+            companion_motion_face=MEDVE_ZOO_ART_HAPPY;
+            say("Звёздочка! Ура!",MEDVE_ZOO_ART_HAPPY,now+1700);
+            break;
+        case MEDVE_ZOO_TEACH_QUIET:
+            if(!medve_zoo_companion_event(MEDVE_EVENT_SHH,now))break;
+            companion_motion=MEDVE_VIDA_CUE_COUNT;
+            say("Тише…",MEDVE_ZOO_ART_SAD,now+1700);
+            break;
+        default: break;
+        }
+    }
+}
+
 static void clicked(lv_event_t *event)
 {
     if (!active || lv_screen_active()!=page) return;
     const action_t *arg=lv_event_get_user_data(event);
     if (!arg) return;
+    if (*arg==ACT_TOUCH && (teach_suppress_click || medve_zoo_companion_active())) return;
     if (*arg==ACT_BACK && roaming) {
         leave_roam(uptime_ms());
         tick(NULL);
@@ -757,6 +837,10 @@ static bool create(void)
     lv_canvas_set_buffer(canvas,pixels,W,H,LV_COLOR_FORMAT_RGB565);
     lv_obj_add_flag(canvas,LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(canvas,clicked,LV_EVENT_CLICKED,&action_args[ACT_TOUCH]);
+    lv_obj_add_event_cb(canvas,teach_canvas,LV_EVENT_PRESSED,NULL);
+    lv_obj_add_event_cb(canvas,teach_canvas,LV_EVENT_PRESSING,NULL);
+    lv_obj_add_event_cb(canvas,teach_canvas,LV_EVENT_RELEASED,NULL);
+    lv_obj_add_event_cb(canvas,teach_canvas,LV_EVENT_PRESS_LOST,NULL);
     lv_obj_add_event_cb(canvas,roam_contact,LV_EVENT_PRESSED,NULL);
     lv_obj_add_event_cb(canvas,roam_contact,LV_EVENT_PRESSING,NULL);
     lv_obj_add_event_cb(canvas,roam_contact,LV_EVENT_RELEASED,NULL);
@@ -767,10 +851,10 @@ static bool create(void)
     (void)button("Ласка",123,217,112,29,ACT_AFFECTION);
     (void)button("Купать",5,250,112,29,ACT_BATH);
     (void)button("Лечить",123,250,112,29,ACT_MEDICINE);
-    walk_label=button("Шаг",5,283,62,29,ACT_WALK);
-    roam_label=button("Гуляшки",71,283,81,29,ACT_EXPLORE);
-    mode_label=button("Сам",137,283,41,29,ACT_MODE);
-    bed_label=button("Спать",169,283,66,29,ACT_BED);
+    walk_label=button("Шаг",5,283,46,29,ACT_WALK);
+    roam_label=button("Гуляшки",54,283,76,29,ACT_EXPLORE);
+    mode_label=button("Сам",133,283,42,29,ACT_MODE);
+    bed_label=button("Спать",178,283,57,29,ACT_BED);
     lv_obj_add_flag(controls[ACT_MODE],LV_OBJ_FLAG_HIDDEN);
     (void)lv_timer_create(tick,80,NULL);
     return true;
@@ -845,6 +929,7 @@ medve_zoo_open_result_t medve_zoo_game_open(const medve_zoo_pet_t *animal,lv_obj
     actor=animal;
     return_page=back;
     companion_stop();
+    teach_suppress_click=false;
     companion_warning=false;
     active->closed=false;
     recover(away,now);

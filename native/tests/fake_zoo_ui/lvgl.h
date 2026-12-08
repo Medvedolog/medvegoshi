@@ -2,7 +2,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-typedef struct lv_obj_t { char text[256]; int x,y; bool canvas, disabled, hidden; struct lv_obj_t *parent; } lv_obj_t;
+typedef struct lv_obj_t { char text[256]; int x,y,w,h; bool canvas, disabled, hidden; struct lv_obj_t *parent; } lv_obj_t;
 typedef struct { unsigned unused; } lv_font_t;
 typedef struct { unsigned unused; } lv_timer_t;
 typedef int lv_event_code_t;

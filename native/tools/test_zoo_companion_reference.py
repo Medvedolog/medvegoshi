@@ -27,7 +27,7 @@ from companion import actions, config
 
 EVENTS={
     8:("carinho",1,0,0), 16:("comida",9,None,None), 34:("estrela",0,0,1),
-    58:("toque",10,1,0), 66:("carinho",1,0,0), 102:("comida",9,None,None),
+    58:("toque",10,1,0), 66:("carinho",1,0,0), 79:("shh",5,1,1), 102:("comida",9,None,None),
 }
 
 def run_test(driver, clock_known):
