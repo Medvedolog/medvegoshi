@@ -24,6 +24,10 @@
 
 #include "sdkconfig.h"
 
+#if CONFIG_MEDVE_NATIVE_AMOLED_V1_WIFI
+#include "amoled_v1_wifi.h"
+#endif
+
 #if CONFIG_MEDVE_NATIVE_AMOLED_V1
 #include "board_amoled_v1.h"
 #else
@@ -338,6 +342,13 @@ static void arcade_cb(lv_event_t *event)
     (void)event;
     medve_arcade_open(screen_home);
 }
+#if CONFIG_MEDVE_NATIVE_AMOLED_V1_WIFI
+static void wifi_cb(lv_event_t *event)
+{
+    (void)event;
+    medve_v1_wifi_open(screen_home);
+}
+#endif
 static void diag_cb(lv_event_t *event)
 {
     (void)event;
@@ -755,6 +766,9 @@ static void create_pages(void)
         if (i == 0) add_menu_button(list, labels[i], pip_cb, pip_ready);
         else if (i == 1) add_menu_button(list, labels[i], zoo_cb, zoo_ready);
         else if (i == 2) add_menu_button(list, labels[i], arcade_cb, true);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V1_WIFI
+        else if (i == 3) add_menu_button(list, labels[i], wifi_cb, true);
+#endif
         else add_menu_button(list, labels[i], diag_cb, i == 4);
     }
 #if CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING

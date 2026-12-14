@@ -9,6 +9,14 @@ menu "MedveGoshi Native diagnostics"
             board only. No ES3C28P SD or GPIO9 battery tests, or
             automatic formatting. Use the separate V1 build profile.
 
+    config MEDVE_NATIVE_AMOLED_V1_WIFI
+        bool "Volatile, manually connected Wi-Fi settings for AMOLED V1"
+        depends on MEDVE_NATIVE_AMOLED_V1
+        default n
+        help
+            Starts the 2.4 GHz station only when a person presses Connect.
+            Credentials in RAM only; no AP, reconnect or cloud access.
+
     config MEDVE_NATIVE_SNN_LAB
         bool "Enable opt-in experimental neural shadow task (never archived)"
         depends on !MEDVE_NATIVE_AMOLED_V1
