@@ -19,6 +19,7 @@ OUT = ROOT / "native/components/zoo_core/zoo_art_data.inc"
 WIDTH, HEIGHT, CENTER, FEET = 240, 284, 120, 205
 TRANSPARENT = -1
 MAX_BYTES = 896 * 1024
+PORTRAIT_SIDE, PORTRAIT_BG = 28, 0x1909  # RGB565 tile, fixed dark backing
 STAGES = ("adulto", "filhote", "idoso")
 IDS = ("capi", "elefante", "pato", "polvo", "calopsita", "cachorro", "gato",
        "et", "sapinho", "pip", "girafa", "bjorni", "ryska", "fennec")
@@ -210,9 +211,28 @@ def digest565(pixels):
     return h
 
 
+def portrait(pixels):
+    """Fit the entire silhouette, nearest-neighbor and no device resampling."""
+    x0, y0, w, h = crop(pixels)
+    size = PORTRAIT_SIDE - 2
+    major = max(w, h)
+    tw, th = max(1, (size*w+major//2)//major), max(1, (size*h+major//2)//major)
+    padx, pady = (PORTRAIT_SIDE-tw)//2, (PORTRAIT_SIDE-th)//2
+    out = [PORTRAIT_BG] * (PORTRAIT_SIDE**2)
+    for y in range(th):
+        for x in range(tw):
+            sy, sx = (2*y+1)*h//(2*th), (2*x+1)*w//(2*tw)
+            value = pixels[(y0+sy)*WIDTH+x0+sx]
+            if value != TRANSPARENT:
+                out[(pady+y)*PORTRAIT_SIDE+padx+x] = value
+    if sum(c != PORTRAIT_BG for c in out) < 30:
+        raise ValueError("portrait is empty or too small")
+    return tuple(out)
+
+
 def generate():
     drawing = source()
-    table, hashes, data, reused = [], [], bytearray(), {}
+    table, hashes, data, reused, portraits = [], [], bytearray(), {}, []
     def record(raster):
         x, y, w, h = crop(raster.pixels)
         pixels = (raster.pixels[(y+j)*WIDTH+x+i] for j in range(h) for i in range(w))
@@ -232,6 +252,8 @@ def generate():
                 drawing.usar(raster)
                 drawing.personagem(pet, CENTER, FEET, eyes, mouth, sick,
                                    fase=stage, motion=(motion, when))
+                if stage == STAGES[0] and name == "IDLE":
+                    portraits.append(portrait(raster.pixels))
                 frame, hash_value = record(raster)
                 row.append(frame)
                 row_hashes.append(hash_value)
@@ -288,6 +310,16 @@ def generate():
     yield "static const medve_zoo_art_frame_t zoo_art_special[] = {"
     for frame, _ in special:
         yield "    {" + ", ".join(str(v) for v in frame) + "},"
+    yield "};"
+    if len(set(portraits)) != len(IDS):
+        raise ValueError("missing or duplicate picker portraits")
+    yield f"_Static_assert(MEDVE_ZOO_PORTRAIT_SIDE == {PORTRAIT_SIDE}, \"portrait geometry\");"
+    yield "_Alignas(4) static const uint16_t zoo_picker_portraits[][MEDVE_ZOO_PORTRAIT_SIDE*MEDVE_ZOO_PORTRAIT_SIDE] = {"
+    for pet, thumbnail in zip(IDS, portraits):
+        yield "    { /* " + pet + " */"
+        for i in range(0, len(thumbnail), PORTRAIT_SIDE):
+            yield "        " + ", ".join(f"0x{v:04x}" for v in thumbnail[i:i+PORTRAIT_SIDE]) + ","
+        yield "    },"
     yield "};"
     yield "#endif"
 

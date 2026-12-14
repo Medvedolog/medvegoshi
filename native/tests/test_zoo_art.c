@@ -42,6 +42,17 @@ int main(void)
     assert(!medve_zoo_art_blit(canvas, 1, 1, "unknown", 0, CX, FEET, false));
     assert(!medve_zoo_art_blit(canvas, 1, 1, "capi", (medve_zoo_art_pose_t)-1, CX, FEET, false));
     assert(!medve_zoo_art_blit(canvas, 1, 1, "capi", MEDVE_ZOO_ART_POSE_COUNT, CX, FEET, false));
+    assert(!medve_zoo_art_portrait(NULL) && !medve_zoo_art_portrait("unknown"));
+    const size_t portrait_cells=MEDVE_ZOO_PORTRAIT_SIDE*MEDVE_ZOO_PORTRAIT_SIDE;
+    for (size_t i=0;i<sizeof ids/sizeof ids[0];++i) {
+        const uint16_t *thumb=medve_zoo_art_portrait(ids[i]);
+        assert(thumb && (uintptr_t)thumb%4==0);
+        unsigned different=0;
+        for (size_t n=0;n<portrait_cells;++n) different+=thumb[n]!=thumb[0];
+        assert(different>=30);
+        for (size_t j=0;j<i;++j)
+            assert(memcmp(thumb,medve_zoo_art_portrait(ids[j]),portrait_cells*sizeof *thumb));
+    }
     unsigned checks = 0;
     for (size_t i = 0; i < sizeof ids / sizeof ids[0]; ++i) {
         assert(medve_zoo_art_has(ids[i]));

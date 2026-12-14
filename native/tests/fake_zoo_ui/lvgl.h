@@ -5,6 +5,12 @@
 typedef struct lv_obj_t lv_obj_t;
 typedef struct event_sink event_sink_t;
 typedef struct { unsigned unused; } lv_font_t;
+typedef struct {
+    struct { unsigned magic, cf, w, h, stride; } header;
+    size_t data_size;
+    const uint8_t *data;
+} lv_image_dsc_t;
+enum { LV_IMAGE_HEADER_MAGIC=0x19, LV_OBJ_FLAG_SCROLL_ON_FOCUS=128 };
 typedef struct { unsigned unused; } lv_timer_t;
 typedef int lv_event_code_t;
 typedef struct { void *user_data; lv_event_code_t code; } lv_event_t;
@@ -18,6 +24,7 @@ struct lv_obj_t {
     char text[384];
     int x,y,w,h;
     bool canvas, disabled, hidden, press_lock;
+    const lv_image_dsc_t *image_src;
     lv_obj_t *parent;
     event_sink_t events[5];
 };
@@ -29,6 +36,8 @@ lv_obj_t *lv_obj_create(lv_obj_t *);
 lv_obj_t *lv_label_create(lv_obj_t *);
 lv_obj_t *lv_button_create(lv_obj_t *);
 lv_obj_t *lv_canvas_create(lv_obj_t *);
+lv_obj_t *lv_image_create(lv_obj_t *);
+void lv_image_set_src(lv_obj_t *,const void *);
 void lv_obj_set_style_text_font(lv_obj_t *,const lv_font_t *,int);
 void lv_obj_set_style_text_align(lv_obj_t *,int,int);
 void lv_obj_set_style_bg_color(lv_obj_t *,uint32_t,int);
@@ -59,7 +68,7 @@ uint32_t lv_color_hex(uint32_t);
 void lv_obj_add_state(lv_obj_t *,int);
 void lv_obj_remove_state(lv_obj_t *,int);
 enum { LV_LABEL_LONG_WRAP=1, LV_ALIGN_TOP_MID, LV_ALIGN_BOTTOM_LEFT,
-       LV_ALIGN_BOTTOM_RIGHT, LV_ALIGN_BOTTOM_MID, LV_ALIGN_CENTER,
+       LV_ALIGN_BOTTOM_RIGHT, LV_ALIGN_BOTTOM_MID, LV_ALIGN_CENTER, LV_ALIGN_LEFT_MID,
        LV_DIR_VER, LV_SCROLLBAR_MODE_ACTIVE, LV_FLEX_FLOW_COLUMN };
 void lv_label_set_long_mode(lv_obj_t *,int);
 void lv_obj_set_style_radius(lv_obj_t *,int,int);

@@ -4,6 +4,7 @@
 #include "zoo_ui.h"
 #include "zoo_companion_service.h"
 #include "zoo_catalog.h"
+#include "zoo_art.h"
 #include "zoo_game_screen.h"
 #include "zoo_wall_clock.h"
 #include "pip_screen.h"
@@ -18,6 +19,7 @@ extern void medve_ui_home(void);
 static lv_obj_t *zoo_list_page;
 static lv_obj_t *zoo_heading;
 static lv_obj_t *animal_caption[MEDVE_ZOO_PET_COUNT];
+static lv_image_dsc_t animal_portraits[MEDVE_ZOO_PET_COUNT];
 static bool caption_fault[MEDVE_ZOO_PET_COUNT];
 static lv_obj_t *zoo_detail_page;
 static lv_obj_t *detail_name;
@@ -179,6 +181,39 @@ static void choose_animal(lv_event_t *event)
     lv_screen_load(zoo_detail_page);
 }
 
+static lv_obj_t *make_animal_row(lv_obj_t *list, const medve_zoo_pet_t *animal, size_t i)
+{
+    lv_obj_t *item=lv_button_create(list);
+    lv_obj_set_size(item,204,39);
+    lv_obj_set_style_radius(item,7,0);
+    lv_obj_set_style_bg_color(item,lv_color_hex(0x0F766E),0);
+    lv_obj_set_style_pad_all(item,0,0);
+    /* Keep a single touch target: dragging from either child scrolls the list. */
+    lv_obj_remove_flag(item,LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_PRESS_LOCK | LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+    const uint16_t *pixels=medve_zoo_art_portrait(animal->id);
+    if (pixels) {
+        lv_image_dsc_t *d=&animal_portraits[i];
+        *d=(lv_image_dsc_t){
+            .header={.magic=LV_IMAGE_HEADER_MAGIC,.cf=LV_COLOR_FORMAT_RGB565,
+                     .w=MEDVE_ZOO_PORTRAIT_SIDE,.h=MEDVE_ZOO_PORTRAIT_SIDE,
+                     .stride=2*MEDVE_ZOO_PORTRAIT_SIDE},
+            .data_size=2*MEDVE_ZOO_PORTRAIT_SIDE*MEDVE_ZOO_PORTRAIT_SIDE,
+            .data=(const uint8_t *)pixels,
+        };
+        lv_obj_t *portrait=lv_image_create(item);
+        lv_obj_remove_flag(portrait,LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        lv_image_set_src(portrait,d);
+        lv_obj_set_pos(portrait,8,5);
+    }
+    lv_obj_t *caption=make_label(item,animal->name_ru,pixels?152:188);
+    animal_caption[i]=caption;
+    lv_obj_remove_flag(caption,LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    if (pixels) lv_obj_align(caption,LV_ALIGN_LEFT_MID,44,0);
+    else lv_obj_center(caption);
+    lv_obj_add_event_cb(item,choose_animal,LV_EVENT_CLICKED,(void *)animal);
+    return item;
+}
+
 static void update_brain_warnings(lv_timer_t *timer)
 {
     (void)timer;
@@ -221,9 +256,7 @@ bool medve_zoo_ui_create(bool pip_available, bool ryska_available)
 
     for (size_t i = 0; i < medve_zoo_count(); ++i) {
         const medve_zoo_pet_t *animal = medve_zoo_at(i);
-        lv_obj_t *item = make_button(list, animal->name_ru, 204, 39,
-                                     choose_animal, (void *)animal);
-        animal_caption[i]=lv_obj_get_child(item,0);
+        lv_obj_t *item=make_animal_row(list,animal,i);
         const bool available = !animal->playable ||
             ((strcmp(animal->id, "pip") == 0 && pip_ready) ||
              (strcmp(animal->id, "ryska") == 0 && ryska_ready));

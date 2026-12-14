@@ -35,7 +35,7 @@ static void test_perf(void)
     assert(medve_perf_segment(&p,MEDVE_ZOO_PERF_CARE,3400) && p.began==3400);
     assert(!medve_perf_segment(&p,MEDVE_ZOO_PERF_CARE,-1));
 }
-static lv_obj_t objects[189], *visible;
+static lv_obj_t objects[205], *visible;
 static size_t objects_used, write_count, invalidations, allocations;
 static int64_t mock_us;
 static unsigned time_applied, pip_routes, ryska_routes;
@@ -83,6 +83,8 @@ lv_obj_t *lv_obj_get_child(const lv_obj_t *parent,int index)
 lv_obj_t *lv_obj_create(lv_obj_t *p) { return make(p); }
 lv_obj_t *lv_label_create(lv_obj_t *p) { return make(p); }
 lv_obj_t *lv_button_create(lv_obj_t *p) { return make(p); }
+lv_obj_t *lv_image_create(lv_obj_t *p) { return make(p); }
+void lv_image_set_src(lv_obj_t *o,const void *src) { o->image_src=src; }
 lv_obj_t *lv_canvas_create(lv_obj_t *p) { lv_obj_t *o=make(p);o->canvas=true;return o; }
 #define STUB1(name,a) void name(a x){(void)x;}
 #define STUB2(name,a,b) void name(a x,b y){(void)x;(void)y;}
@@ -627,6 +629,20 @@ int main(void)
     assert(medve_zoo_ui_create(true,true));
     medve_zoo_ui_open();
     assert(visible==zoo_list_page);
+    assert(sizeof animal_portraits / sizeof animal_portraits[0]==medve_zoo_count());
+    for (size_t i=0;i<medve_zoo_count();++i) {
+        const medve_zoo_pet_t *pet=medve_zoo_at(i);
+        lv_obj_t *row=animal_caption[i]->parent;
+        lv_obj_t *picture=lv_obj_get_child(row,0);
+        const lv_image_dsc_t *src=picture->image_src;
+        assert(row->w==204 && row->h==39 && !row->press_lock);
+        assert(row->events[0].ctx==pet && row->events[0].call==choose_animal);
+        assert(!picture->events[0].call && !animal_caption[i]->events[0].call);
+        assert(src==&animal_portraits[i] && src->header.magic==LV_IMAGE_HEADER_MAGIC);
+        assert(src->header.w==28 && src->header.h==28 && src->header.stride==56);
+        assert(src->data==(const uint8_t *)medve_zoo_art_portrait(pet->id) && src->data_size==1568);
+        assert(!strcmp(animal_caption[i]->text,pet->name_ru));
+    }
     fault_actor="cachorro";
     update_brain_warnings(NULL);
     assert(strstr(animal_caption[index_of("cachorro")]->text,"*"));
@@ -651,9 +667,8 @@ int main(void)
     apply_clock(NULL);
     assert(visible==zoo_list_page && time_applied==1 && applied.utc_offset_min==165);
     lv_event_t choice={.user_data=(void *)medve_zoo_at(index_of("pip"))};
-    choose_animal(&choice);
-    choice.user_data=(void *)medve_zoo_at(index_of("ryska"));
-    choose_animal(&choice);
+    fire(animal_caption[index_of("pip")]->parent,LV_EVENT_CLICKED);
+    fire(animal_caption[index_of("ryska")]->parent,LV_EVENT_CLICKED);
     assert(pip_routes==1 && ryska_routes==1);
     /* Cold boot without a clock: no mutation even after repeated UI
      * attempts and elapsed uptime. After setting it, recover once from UTC. */

@@ -16,6 +16,14 @@ save isolation and the fresh image manifest. Physical tests pending. The current
 
 This folder is the first *real C firmware source* for the gradual, unified native migration specified in [the migration TZ](../docs/MEDVEGOSHI-NATIVE-MIGRATION-TZ.md). It targets **LCDWIKI ES3C28P** (ESP32-S3, ILI9341 SPI 240×320, FT6336 family touch, ES8311, 16 MiB flash). Do not use this build for Waveshare IPS 1.83 or AMOLED V1/V2.
 
+## Выбор зверят по картинкам
+
+В «Моих зверятах» у всех 14 строк есть неподвижный портрет из исходной
+графики. Изображения 28×28 занимают 21,4 КиБ во Flash, не требуют отдельного
+кадрового буфера и не обновляются таймером. При этом нажимается вся строка,
+а предупреждения о записи стоят рядом с именем. Порядок, маршруты Пипа
+и Рыськи и сохранения Zoo не меняются.
+
 ## Диагностика режима «Сам»
 
 В сборке ES3C28P с включённым Zoo Companion откройте взрослого или пожилого питомца из общего Zoo,

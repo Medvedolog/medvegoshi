@@ -49,6 +49,16 @@ static const medve_zoo_art_frame_t *frame_for(const char *id,
     }
 }
 
+_Static_assert(sizeof zoo_picker_portraits / sizeof zoo_picker_portraits[0] ==
+               sizeof zoo_art_actors / sizeof zoo_art_actors[0], "portrait roster");
+_Static_assert(sizeof zoo_picker_portraits <= 22u * 1024u, "portrait flash budget");
+
+const uint16_t *medve_zoo_art_portrait(const char *id)
+{
+    const medve_zoo_art_actor_t *actor = actor_by_id(id);
+    return actor ? zoo_picker_portraits[actor-zoo_art_actors] : NULL;
+}
+
 static bool scale_ok(unsigned sx,unsigned sy)
 {
     return sx>=100 && sx<=1800 && sy>=100 && sy<=1800;

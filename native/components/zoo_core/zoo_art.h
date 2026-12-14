@@ -19,6 +19,9 @@ typedef enum {
 } medve_zoo_art_pose_t;
 
 bool medve_zoo_art_has(const char *id);
+enum { MEDVE_ZOO_PORTRAIT_SIDE = 28 };
+/* Static RGB565 tile in flash; NULL for an unknown stable Zoo ID. */
+const uint16_t *medve_zoo_art_portrait(const char *id);
 /* Paint host-endian RGB565 onto caller-owned width*height pixels, preserving
    the background, including when black is an opaque source pixel. Positive Y
    points down, and mirroring is about center_x. Off-canvas pixels are clipped.
