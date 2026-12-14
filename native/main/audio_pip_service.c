@@ -3,13 +3,25 @@
  *
  * One owner FreeRTOS task; one I2S TX channel and one codec device per boot.
  * No per-sound codec constructions, no repeated I2C device allocation.
- * Speaker PA is active-low: explicitly OFF outside voiced transactions.
+ * Speaker PA follows the selected board polarity and is OFF between sounds.
  *
  * LAB ONLY: switched off in shipping/CI defaults; no hardware validation.
  */
 #include "audio_es8311.h"
-#include "board_es3c28p.h"
 #include "sdkconfig.h"
+#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+#include "amoled_v1_audio_pins.h"
+#define BOARD_I2S_MCLK MEDVE_V1_AUDIO_MCLK
+#define BOARD_I2S_BCLK MEDVE_V1_AUDIO_BCLK
+#define BOARD_I2S_WS MEDVE_V1_AUDIO_WS
+#define BOARD_I2S_DOUT MEDVE_V1_AUDIO_DOUT
+#define BOARD_AUDIO_PA MEDVE_V1_AUDIO_PA
+#define BOARD_AUDIO_PA_OFF MEDVE_V1_AUDIO_PA_OFF
+#define BOARD_AUDIO_SAMPLE_RATE 16000
+#else
+#include "board_es3c28p.h"
+#endif
+#define BOARD_AUDIO_PA_ON (!BOARD_AUDIO_PA_OFF)
 #include "audio_mic_level.h"
 #include "audio_mic_consent.h"
 #include "esp_timer.h"
@@ -73,6 +85,11 @@ static medve_audio_mic_snapshot_t mic_latest;
 /* Called only by the audio task. Construction occurs once per boot. */
 static bool session_open(pip_audio_session_t *s)
 {
+#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+    /* Reuse the board's live I2C controller. No guessed PMU writes or reset. */
+    if (i2c_master_probe(s->bus, MEDVE_V1_AUDIO_CODEC_I2C, 60) != ESP_OK)
+        return false;
+#endif
     i2s_chan_config_t cfg =
         I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
 #if !CONFIG_MEDVE_NATIVE_MIC_LAB
@@ -282,7 +299,7 @@ static bool play_event(pip_audio_session_t *s, int sound)
     if (!ok) goto finish;
 
     if (sound==DIAG_TONE_TAG) {
-        gpio_set_level(BOARD_AUDIO_PA, 0);
+        gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_ON);
         for (unsigned base=0;ok && base<MEDVE_DIAG_TONE_FRAMES;base+=FRAMES) {
             for (unsigned i=0;i<FRAMES;++i) mono[i]=medve_diag_tone(base+i);
             ok=send_pcm(s,mono);
@@ -290,7 +307,7 @@ static bool play_event(pip_audio_session_t *s, int sound)
     } else
 #if !CONFIG_MEDVE_NATIVE_MIC_LAB
     if (sound&ZOO_SFX_TAG) {
-        gpio_set_level(BOARD_AUDIO_PA, 0);
+        gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_ON);
         ok=play_zoo_clips(s,(unsigned)(sound&~ZOO_SFX_TAG),mono);
     } else
 #endif
@@ -298,7 +315,7 @@ static bool play_event(pip_audio_session_t *s, int sound)
         voice_init(BOARD_AUDIO_SAMPLE_RATE);
         voice_set_volume(0.20f);
         voice_say(sound);
-        gpio_set_level(BOARD_AUDIO_PA, 0); /* active low, only while playing */
+        gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_ON);
         for (int i = 0; i < MAX_BLOCKS; ++i) {
             memset(mono, 0, sizeof(mono));
             (void)voice_render(mono, FRAMES);

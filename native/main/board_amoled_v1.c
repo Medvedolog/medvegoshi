@@ -1,9 +1,10 @@
-/* Waveshare ESP32-S3-Touch-AMOLED-1.8 V1 only, silent bring-up.
+/* Waveshare ESP32-S3-Touch-AMOLED-1.8 V1 only.
  * Pin map and SH8601 init: waveshareteam/waveshare_boards
  * ea1460dd27fbe620810666b599d283141ce2b08b, boards/esp32_s3_touch_amoled_1_8.
  * The vendor init table in setup_device.c is CC0-1.0.
  */
 #include "board_amoled_v1.h"
+#include "amoled_v1_audio_pins.h"
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
 #include "esp_check.h"
@@ -56,9 +57,10 @@ static esp_err_t command(uint8_t reg,const void *data,size_t len)
     return esp_lcd_panel_io_tx_param(panel,medve_v1_qspi_word(0x02,reg),data,len);
 }
 
-esp_err_t medve_v1_init(i2c_master_dev_handle_t *touch)
+esp_err_t medve_v1_init(i2c_master_dev_handle_t *touch, i2c_master_bus_handle_t *audio_bus)
 {
     *touch=NULL;
+    *audio_bus=NULL;
     const i2c_master_bus_config_t i2c={
         .i2c_port=I2C_NUM_0,.sda_io_num=GPIO_NUM_15,.scl_io_num=GPIO_NUM_14,
         .clk_source=I2C_CLK_SRC_DEFAULT,.glitch_ignore_cnt=7,.flags.enable_internal_pullup=true,
@@ -90,9 +92,9 @@ esp_err_t medve_v1_init(i2c_master_dev_handle_t *touch)
     ESP_RETURN_ON_ERROR(i2c_master_probe(bus,MEDVE_V1_TOUCH_ADDR,60),TAG,"FT3168 not found");
     ESP_RETURN_ON_ERROR(attach(bus,MEDVE_V1_TOUCH_ADDR,touch),TAG,"FT3168");
 
-    /* PA held low only after identifying the board; no I2S, ADC or SD on V1. */
-    ESP_RETURN_ON_ERROR(gpio_set_level(GPIO_NUM_46,0),TAG,"mute PA latch");
-    ESP_RETURN_ON_ERROR(gpio_set_direction(GPIO_NUM_46,GPIO_MODE_OUTPUT),TAG,"mute PA");
+    /* PA held off until the optional audio owner plays sound. */
+    ESP_RETURN_ON_ERROR(gpio_set_level(MEDVE_V1_AUDIO_PA,MEDVE_V1_AUDIO_PA_OFF),TAG,"mute PA latch");
+    ESP_RETURN_ON_ERROR(gpio_set_direction(MEDVE_V1_AUDIO_PA,GPIO_MODE_OUTPUT),TAG,"mute PA");
     ESP_RETURN_ON_ERROR(expander_bit(expander,1,false),TAG,"panel reset");
     ESP_RETURN_ON_ERROR(expander_bit(expander,2,true),TAG,"panel power");
     vTaskDelay(pdMS_TO_TICKS(100));
@@ -124,6 +126,7 @@ esp_err_t medve_v1_init(i2c_master_dev_handle_t *touch)
         ESP_RETURN_ON_ERROR(command(init[i].cmd,init[i].data,init[i].n),TAG,"SH8601 init");
         if (init[i].wait) vTaskDelay(pdMS_TO_TICKS(init[i].wait));
     }
+    *audio_bus=bus;
     return ESP_OK;
 }
 

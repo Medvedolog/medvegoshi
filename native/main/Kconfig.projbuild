@@ -1,12 +1,12 @@
 menu "MedveGoshi Native diagnostics"
 
     config MEDVE_NATIVE_AMOLED_V1
-        bool "Waveshare Touch AMOLED 1.8 V1 silent bench (SH8601 / FT3168)"
+        bool "Waveshare Touch AMOLED 1.8 V1 bench (SH8601 / FT3168)"
         select MEDVE_NATIVE_FRESH_FILESYSTEM
         default n
         help
             Experimental screen, touch and common game UI for the original
-            board only. No audio, ES3C28P SD or GPIO9 battery tests, or
+            board only. No ES3C28P SD or GPIO9 battery tests, or
             automatic formatting. Use the separate V1 build profile.
 
     config MEDVE_NATIVE_SNN_LAB
@@ -93,7 +93,7 @@ menu "MedveGoshi Native diagnostics"
 
     config MEDVE_NATIVE_PIP_AUDIO
         bool "Enable experimental Pip voice over ES8311 (hardware test only)"
-        depends on !MEDVE_NATIVE_AUDIO_SMOKE && !MEDVE_NATIVE_AMOLED_V1
+        depends on !MEDVE_NATIVE_AUDIO_SMOKE
         default n
         help
             This enables an ESP-IDF task with a bounded FreeRTOS queue
@@ -137,7 +137,7 @@ menu "MedveGoshi Native diagnostics"
     config MEDVE_NATIVE_ZOO_COMPANION
         bool "Build the opt-in Zoo Companion bench"
         depends on MEDVE_NATIVE_FRESH_FILESYSTEM && !MEDVE_NATIVE_SNN_LAB
-        depends on !MEDVE_NATIVE_PIP_AUDIO || MEDVE_NATIVE_ZOO_SPEAKER_BENCH
+        depends on !MEDVE_NATIVE_PIP_AUDIO || MEDVE_NATIVE_ZOO_SPEAKER_BENCH || MEDVE_NATIVE_AMOLED_V1
         default n
         help
             One active source Cerebro for the selected shared Zoo resident,

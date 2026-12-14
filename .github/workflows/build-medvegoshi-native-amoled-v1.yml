@@ -23,17 +23,17 @@ jobs:
           python3 native/tools/test_partition_guard.py
           cc -std=c11 -Wall -Wextra -Werror -Inative/main native/tests/test_amoled_v1_geometry.c -o /tmp/test-v1
           /tmp/test-v1
-      - name: Build and verify silent SH8601/FT3168 profile
+      - name: Build and verify SH8601/FT3168 profile
         shell: bash
         run: |
           python3 native/tools/gen_lvgl_font.py
           cd native
           . /opt/esp/idf/export.sh
           idf.py -B build-v1 -D SDKCONFIG=sdkconfig.v1-ci "-D SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.amoled-v1" build
-          for sym in AMOLED_V1 FRESH_FILESYSTEM FRESH_PROVISIONING ZOO_COMPANION; do
+          for sym in AMOLED_V1 PIP_AUDIO FRESH_FILESYSTEM FRESH_PROVISIONING ZOO_COMPANION; do
             grep -q "^CONFIG_MEDVE_NATIVE_${sym}=y$" sdkconfig.v1-ci
           done
-          if grep -Eq '^CONFIG_MEDVE_NATIVE_(PIP_AUDIO|AUDIO_SMOKE|MIC_LAB|SNN_LAB|FRESH_AUTO_BLANK|STORE_EXPERIMENTAL)=y$' sdkconfig.v1-ci; then exit 1; fi
+          if grep -Eq '^CONFIG_MEDVE_NATIVE_(AUDIO_SMOKE|MIC_LAB|SNN_LAB|FRESH_AUTO_BLANK|STORE_EXPERIMENTAL)=y$' sdkconfig.v1-ci; then exit 1; fi
           test "$(stat -c %s build-v1/medvegoshi_native.bin)" -lt 3145728
           python3 tools/verify_partition_binary.py build-v1/partition_table/partition-table.bin --profile fresh
           cd build-v1

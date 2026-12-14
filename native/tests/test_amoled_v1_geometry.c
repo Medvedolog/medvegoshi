@@ -1,4 +1,10 @@
 #include "amoled_v1_geometry.h"
+#include "amoled_v1_audio_pins.h"
+
+_Static_assert(MEDVE_V1_AUDIO_MCLK==16 && MEDVE_V1_AUDIO_BCLK==9 &&
+               MEDVE_V1_AUDIO_WS==45 && MEDVE_V1_AUDIO_DOUT==8, "V1 I2S output pins");
+_Static_assert(MEDVE_V1_AUDIO_PA==46 && MEDVE_V1_AUDIO_PA_OFF==0 &&
+               MEDVE_V1_AUDIO_CODEC_I2C==0x18, "V1 active-high amp and codec");
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
