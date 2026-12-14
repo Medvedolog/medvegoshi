@@ -1,5 +1,5 @@
 /* Native 14-pet catalogue: dedicated Pip/Ryska and shared adult Zoo.
- * No save writes or character replacement happen in this menu.
+ * Named rows never replace saves; Surprise reserves only an unused slot.
  */
 #include "zoo_ui.h"
 #include "zoo_companion_service.h"
@@ -174,13 +174,25 @@ static void choose_animal(lv_event_t *event)
     const medve_zoo_open_result_t result=animal->playable ? MEDVE_ZOO_OPEN_UNAVAILABLE :
         medve_zoo_game_open(animal,zoo_list_page);
     if (result==MEDVE_ZOO_OPEN_OK) return;
-    lv_label_set_text(detail_name, animal->name_ru);
-    lv_label_set_text(detail_status, result==MEDVE_ZOO_OPEN_NEEDS_CLOCK ?
+    lv_label_set_text(detail_name, result==MEDVE_ZOO_OPEN_SURPRISE_PENDING ? "Сюрприз" : animal->name_ru);
+    lv_label_set_text(detail_status, result==MEDVE_ZOO_OPEN_SURPRISE_PENDING ?
+        "Сначала вылупи яйцо-сюрприз." : result==MEDVE_ZOO_OPEN_NEEDS_CLOCK ?
         "Выставь дату и время.\nВ списке зверят: Часы.\nСохранение не изменилось." :
         "Экран временно недоступен.\nСохранения не меняются.");
     lv_screen_load(zoo_detail_page);
 }
 
+static void choose_surprise(lv_event_t *event)
+{
+    (void)event;
+    const medve_zoo_open_result_t result=medve_zoo_game_surprise_open(zoo_list_page);
+    if (result==MEDVE_ZOO_OPEN_OK) return;
+    lv_label_set_text(detail_name,"Сюрприз");
+    lv_label_set_text(detail_status,result==MEDVE_ZOO_OPEN_NO_EMPTY_SLOTS ?
+        "Нет свободных слотов.\nСохранения не изменились." :
+        "Яйцо недоступно.\nПроверь хранилище.");
+    lv_screen_load(zoo_detail_page);
+}
 static lv_obj_t *make_animal_row(lv_obj_t *list, const medve_zoo_pet_t *animal, size_t i)
 {
     lv_obj_t *item=lv_button_create(list);
@@ -253,6 +265,7 @@ bool medve_zoo_ui_create(bool pip_available, bool ryska_available)
     lv_obj_set_scroll_dir(list, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_ACTIVE);
     lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+    (void)make_button(list,"Сюрприз",204,39,choose_surprise,NULL);
 
     for (size_t i = 0; i < medve_zoo_count(); ++i) {
         const medve_zoo_pet_t *animal = medve_zoo_at(i);

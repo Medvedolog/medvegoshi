@@ -205,6 +205,31 @@ bool medve_zoo_nvs_save(const char *id,const medve_zoo_care_t *state,const medve
                                 &stored[i],&saved_life[i],&saved_time[i]));
     saved[i]=true;++write_count;return true;
 }
+bool medve_storage_is_mounted(void) { return true; }
+static char surprise_marker[MEDVE_ZOO_SURPRISE_ID_BYTES];
+static bool fail_surprise_finish, blocked_brain[MEDVE_ZOO_PET_COUNT];
+static unsigned surprises_created;
+medve_zoo_save_status_t medve_zoo_surprise_load(char out[MEDVE_ZOO_SURPRISE_ID_BYTES])
+{
+    strcpy(out,surprise_marker);
+    return out[0]?MEDVE_ZOO_SAVE_VALID:MEDVE_ZOO_SAVE_EMPTY;
+}
+bool medve_zoo_surprise_slot_empty(const char *id)
+{ const size_t i=index_of(id);return !saved[i] && !blocked_brain[i]; }
+bool medve_zoo_surprise_reserve(const char *id)
+{
+    if (surprise_marker[0] || !medve_zoo_surprise_slot_empty(id)) return false;
+    strcpy(surprise_marker,id);
+    ++surprises_created;
+    return true;
+}
+bool medve_zoo_surprise_finish(const char *id)
+{
+    if (fail_surprise_finish || strcmp(id,surprise_marker) || !saved[index_of(id)] ||
+        medve_zoo_life_stage(&saved_life[index_of(id)])!=MEDVE_ZOO_LIFE_JUVENILE) return false;
+    surprise_marker[0]=0;
+    return true;
+}
 static void mock_set_saved_epoch(size_t i,uint64_t epoch)
 {
     assert(saved[i]);
@@ -872,6 +897,62 @@ int main(void)
     medve_arcade_open(&home);
     fire(button_text(games,"Гуляшки: выбрать зверя"),LV_EVENT_CLICKED);
     assert(visible==zoo_list_page && write_count==saved_before_games);
+
+    /* Full roster is non-destructive. Reuse an empty fixture to exercise
+     * real picker, egg controls, both crash boundaries and working clock. */
+    lv_obj_t *list=animal_caption[0]->parent->parent;
+    lv_obj_t *surprise_button=button_text(list,"Сюрприз");
+    assert(surprise_button);
+    fire(surprise_button,LV_EVENT_CLICKED);
+    assert(visible==zoo_detail_page && strstr(detail_status->text,"Нет свободных") &&
+           write_count==saved_before_games && !surprises_created);
+    const size_t surprise_idx=index_of("fennec"), blocked_idx=index_of("bjorni");
+    const size_t ram_idx=index_of("polvo"), neighbor=index_of("cachorro");
+    uint8_t prior_pet[MEDVE_ZOO_TIMED_WIRE_BYTES];
+    memcpy(prior_pet,persisted[neighbor],sizeof prior_pet);
+    saved[surprise_idx]=saved[blocked_idx]=saved[ram_idx]=false;
+    blocked_brain[blocked_idx]=true;
+    memset(&residents[surprise_idx],0,sizeof residents[surprise_idx]);
+    memset(&residents[blocked_idx],0,sizeof residents[blocked_idx]);
+    assert(residents[ram_idx].initialized);
+    back_to_list(NULL);
+    mock_wall=(medve_zoo_wall_clock_t){.epoch=UINT64_C(1796716800),.hour=17};
+    fire(surprise_button,LV_EVENT_CLICKED);
+    assert(active==&residents[surprise_idx] && surprise_hidden && !strcmp(title->text,"Сюрприз"));
+    assert(surprises_created==1 && !strcmp(surprise_marker,"fennec") && old_stage==MEDVE_ZOO_LIFE_EGG);
+    lv_obj_get_coords(canvas,&region);
+    input.point=(lv_point_t){region.x1+DEFAULT_X,region.y1+FEET-10};
+    tap(ACT_TOUCH);
+    const double egg_age=active->life.age_minutes;
+    assert(egg_age>0);
+    tap(ACT_BACK);
+    assert(saved[surprise_idx] && saved_time[surprise_idx]==0);
+    memset(&residents[surprise_idx],0,sizeof residents[surprise_idx]); /* cold boot */
+    mock_wall=(medve_zoo_wall_clock_t){0};
+    assert(medve_zoo_game_open(medve_zoo_at(surprise_idx),&home)==MEDVE_ZOO_OPEN_SURPRISE_PENDING);
+    assert(medve_zoo_game_open(medve_zoo_at(blocked_idx),&home)==MEDVE_ZOO_OPEN_SURPRISE_PENDING);
+    fire(surprise_button,LV_EVENT_CLICKED);
+    assert(surprise_hidden && active->life.age_minutes==egg_age && surprises_created==1);
+    fail_save=true;
+    for (unsigned j=0;j<30 && medve_zoo_life_stage(&active->life)==MEDVE_ZOO_LIFE_EGG;++j)
+        tap(ACT_TOUCH);
+    assert(medve_zoo_life_stage(&active->life)==MEDVE_ZOO_LIFE_JUVENILE);
+    assert(surprise_hidden && old_stage==MEDVE_ZOO_LIFE_EGG && !strcmp(title->text,"Сюрприз"));
+    assert(medve_zoo_life_stage(&saved_life[surprise_idx])==MEDVE_ZOO_LIFE_EGG);
+    fail_save=false;
+    fail_surprise_finish=true;
+    mock_us+=11000000;tick(NULL);
+    assert(medve_zoo_life_stage(&saved_life[surprise_idx])==MEDVE_ZOO_LIFE_JUVENILE && surprise_hidden);
+    tap(ACT_BACK);
+    memset(&residents[surprise_idx],0,sizeof residents[surprise_idx]); /* after juvenile commit, before clearing marker */
+    assert(medve_zoo_game_open(medve_zoo_at(surprise_idx),&home)==MEDVE_ZOO_OPEN_SURPRISE_PENDING);
+    fail_surprise_finish=false;
+    fire(surprise_button,LV_EVENT_CLICKED);
+    assert(!surprise_hidden && !surprise_marker[0] && old_stage==MEDVE_ZOO_LIFE_JUVENILE);
+    assert(!strcmp(title->text,medve_zoo_at(surprise_idx)->name_ru) && surprises_created==1);
+    assert(!memcmp(prior_pet,persisted[neighbor],sizeof prior_pet));
+    tap(ACT_BACK);
+    puts("Surprise picker: stable cold restart, blocked direct reveal, both writes gated, other save unchanged");
 
     free(pixels);
     puts("Zoo UI host: 12 hatch/care/save routes, all five life stages, cold resume, date setup and failed rebirth; 2 dedicated routes unchanged");

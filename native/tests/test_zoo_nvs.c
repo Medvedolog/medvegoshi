@@ -5,6 +5,8 @@
 #include "nvs.h"
 #include <assert.h>
 #include <math.h>
+#include <errno.h>
+#include <sys/stat.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -17,12 +19,22 @@ typedef struct {
     unsigned char bytes[MEDVE_ZOO_TIMED_WIRE_BYTES+EXTRA_BYTES];
     size_t size;
 } record_t;
-static record_t records[ACTORS];
+static record_t records[ACTORS+1];
 static record_t staged;
 static int staged_slot=-1;
 static bool ns_exists, read_error, commit_failure, init_error;
 static unsigned init_calls, write_calls, read_calls;
 static unsigned partition_count=6;
+static bool mounted=true, brain_present, brain_error;
+bool medve_storage_is_mounted(void) { return mounted; }
+/* No actual host paths are inspected or created by this fixture. */
+int stat(const char *path,struct stat *out)
+{
+    assert(!strncmp(path,"/data/zoo-brains-native-v1/",26));
+    if (brain_present) { memset(out,0,sizeof *out);return 0; }
+    errno=brain_error?EIO:ENOENT;
+    return -1;
+}
 
 /* Deliberately shuffled: only exact descriptors matter, not table order. */
 static esp_partition_t parts[]={
@@ -54,6 +66,7 @@ esp_err_t nvs_flash_init(void)
 
 static int slot_for(const char *id)
 {
+    if (!strcmp(id,"surprise_v1")) return ACTORS;
     for (unsigned i=0;i<ACTORS;++i) if (!strcmp(id,actors[i])) return (int)i;
     assert(false);
     return -1;
@@ -84,8 +97,10 @@ esp_err_t nvs_get_blob(nvs_handle_t h,const char *key,void *dst,size_t *size)
 
 esp_err_t nvs_set_blob(nvs_handle_t h,const char *key,const void *src,size_t size)
 {
-    assert(h==2 && staged_slot<0 && size==MEDVE_ZOO_TIMED_WIRE_BYTES);
+    assert(h==2 && staged_slot<0);
     staged_slot=slot_for(key);
+    assert(staged_slot==ACTORS?(size>0 && size<=MEDVE_ZOO_SURPRISE_ID_BYTES):
+           size==MEDVE_ZOO_TIMED_WIRE_BYTES);
     staged.size=size;
     memcpy(staged.bytes,src,size);
     ++write_calls;
@@ -186,6 +201,40 @@ int main(void)
     init_error=true;
     assert(!medve_zoo_nvs_save("capi",&pet,&life,stamp) && init_calls==1 && write_calls==0);
     init_error=false;
+
+    char reserved[MEDVE_ZOO_SURPRISE_ID_BYTES];
+    assert(medve_zoo_surprise_load(reserved)==MEDVE_ZOO_SAVE_EMPTY);
+    mounted=false;
+    assert(!medve_zoo_surprise_reserve("fennec"));
+    mounted=true;
+    brain_present=true;
+    assert(!medve_zoo_surprise_slot_empty("fennec"));
+    brain_present=false;brain_error=true;
+    assert(!medve_zoo_surprise_reserve("fennec"));
+    brain_error=false;
+    commit_failure=true;
+    assert(!medve_zoo_surprise_reserve("fennec"));
+    assert(medve_zoo_surprise_load(reserved)==MEDVE_ZOO_SAVE_EMPTY);
+    commit_failure=false;
+    assert(medve_zoo_surprise_reserve("fennec"));
+    assert(!medve_zoo_surprise_reserve("capi"));
+    assert(medve_zoo_surprise_load(reserved)==MEDVE_ZOO_SAVE_VALID && !strcmp(reserved,"fennec"));
+    assert(!medve_zoo_surprise_finish("fennec")); /* no durable hatch yet */
+    assert(!medve_zoo_surprise_finish("capi"));
+    const medve_zoo_life_t juvenile={.age_minutes=1440,.adult_days=21};
+    assert(medve_zoo_nvs_save("fennec",&pet,&juvenile,0));
+    commit_failure=true;
+    assert(!medve_zoo_surprise_finish("fennec"));
+    assert(medve_zoo_surprise_load(reserved)==MEDVE_ZOO_SAVE_VALID);
+    commit_failure=false;
+    assert(medve_zoo_surprise_finish("fennec") && medve_zoo_surprise_finish("fennec"));
+    assert(medve_zoo_surprise_load(reserved)==MEDVE_ZOO_SAVE_EMPTY);
+    assert(!medve_zoo_surprise_reserve("fennec")); /* no overwrite */
+    records[ACTORS]=(record_t){.bytes={'p','i','p',0},.size=4};
+    assert(medve_zoo_surprise_load(reserved)==MEDVE_ZOO_SAVE_INVALID);
+    assert(!medve_zoo_surprise_reserve("capi"));
+    records[ACTORS]=(record_t){0};
+    records[slot_for("fennec")]=(record_t){0};
 
     for (unsigned i=0;i<ACTORS;++i) {
         assert(medve_zoo_nvs_load_status(actors[i],&out,&read_life,&read_epoch)==MEDVE_ZOO_SAVE_EMPTY);

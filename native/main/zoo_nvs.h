@@ -15,3 +15,10 @@ medve_zoo_save_status_t medve_zoo_nvs_load_status(const char *actor_id,
                                                   medve_zoo_care_t *state, medve_zoo_life_t *life, uint64_t *epoch);
 bool medve_zoo_nvs_save(const char *actor_id,const medve_zoo_care_t *state, const medve_zoo_life_t *life, uint64_t epoch);
 
+
+enum { MEDVE_ZOO_SURPRISE_ID_BYTES=16 };
+/* EMPTY: no pending egg; VALID: exact stable ID in out. */
+medve_zoo_save_status_t medve_zoo_surprise_load(char out[MEDVE_ZOO_SURPRISE_ID_BYTES]);
+bool medve_zoo_surprise_slot_empty(const char *id);
+bool medve_zoo_surprise_reserve(const char *id);
+bool medve_zoo_surprise_finish(const char *id);

@@ -11,11 +11,13 @@
 #include "zoo_explore.h"
 #include "zoo_sfx.h"
 #include "zoo_nvs.h"
+#include "native_storage.h"
 #include "zoo_wall_clock.h"
 #include "zoo_companion_service.h"
 #include "zoo_companion_touch.h"
 #include "zoo_carry.h"
 #include "esp_heap_caps.h"
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "sdkconfig.h"
 #if CONFIG_MEDVE_NATIVE_ZOO_SPEAKER_BENCH
@@ -73,7 +75,8 @@ static char companion_speech[96];
 static int stage_shown;
 static bool mode_shown;
 static lv_obj_t *walk_label, *roam_label;
-static bool roaming;
+static bool roaming, surprise_hidden;
+static int64_t surprise_retry;
 static lv_obj_t *brain_panel, *brain_text;
 static bool brain_open;
 static int64_t brain_diag_at=-1;
@@ -116,6 +119,10 @@ static int64_t uptime_ms(void) { return esp_timer_get_time()/1000; }
 static bool sleeping(void)
 {
     return companion_sleep || active->manual_sleep || active->care.asleep || active->care.nap;
+}
+static medve_zoo_life_stage_t visible_stage(void)
+{
+    return surprise_hidden ? MEDVE_ZOO_LIFE_EGG : medve_zoo_life_stage(&active->life);
 }
 static void say(const char *text, medve_zoo_art_pose_t pose, int64_t until)
 {
@@ -168,7 +175,7 @@ static void paint(const medve_vida_frame_t *frame, int64_t now)
     else if (active->care.sick) pose=MEDVE_ZOO_ART_SICK;
     else if (active->care.happiness<30 || active->care.satiety<25) pose=MEDVE_ZOO_ART_SAD;
     else if (now%4400<160) pose=MEDVE_ZOO_ART_BLINK;
-    const medve_zoo_life_stage_t stage=medve_zoo_life_stage(&active->life);
+    const medve_zoo_life_stage_t stage=visible_stage();
     const bool stationary=stage==MEDVE_ZOO_LIFE_EGG || stage==MEDVE_ZOO_LIFE_STAR;
     const bool cracked=stage==MEDVE_ZOO_LIFE_EGG && active->life.age_minutes>=720;
     bool flip=!stationary &&(frame->fields&MEDVE_VIDA_POSE_FLIP) && frame->flip<0;
@@ -283,12 +290,13 @@ static void checkpoint(int64_t now,bool force)
     if (!force && (now<active->retry_after ||
         !((active->action_due && now>=active->action_due) ||
             now-active->last_saved>=300000))) return;
-    if (medve_zoo_nvs_save(actor->id,&active->care,&active->life,wall.epoch)) {
+    const uint64_t epoch=surprise_hidden?0:wall.epoch;
+    if (medve_zoo_nvs_save(actor->id,&active->care,&active->life,epoch)) {
         active->loaded=MEDVE_ZOO_SAVE_VALID;
         active->dirty=active->failed=false;
         active->last_saved=now;
         active->saved_age=active->life.age_minutes;
-        active->saved_epoch=wall.epoch;
+        active->saved_epoch=epoch;
         active->action_due=active->retry_after=0;
     } else {
         active->failed=true;
@@ -355,7 +363,7 @@ static void rebirth(int64_t now)
 }
 static bool companion_allowed(void)
 {
-    return actor && !actor->playable && writable() &&
+    return !surprise_hidden && actor && !actor->playable && writable() &&
            care_stage(medve_zoo_life_stage(&active->life)) &&
            medve_zoo_companion_available(actor->id);
 }
@@ -603,7 +611,7 @@ static void roam_contact(lv_event_t *event)
 static void update_labels(const medve_vida_frame_t *frame, int64_t now)
 {
     char buf[120];
-    const medve_zoo_life_stage_t stage=medve_zoo_life_stage(&active->life);
+    const medve_zoo_life_stage_t stage=visible_stage();
     const bool care=care_stage(stage);
     static const char *const stages[]={"", "Яйцо", "Малыш", "Взрослый", "Пожилой", "Звезда"};
     if (care) snprintf(buf,sizeof(buf),"Сытость %d   Радость %d\nЭнергия %d   Здоровье %d",
@@ -632,7 +640,8 @@ static void update_labels(const medve_vida_frame_t *frame, int64_t now)
     snprintf(normal,sizeof normal,"%s: %s",stages[stage],
              medve_zoo_companion_save_fault(actor->id) ? "Обучение не сохранено" :
              companion_warning ? "Проверь память" : medve_zoo_companion_active() ? "Режим «Сам»" : save_status);
-    const char *line=care && frame->say ? frame->say :
+    const char *line=surprise_hidden && medve_zoo_life_stage(&active->life)!=MEDVE_ZOO_LIFE_EGG ?
+        "Сохраняю вылупление..." : care && frame->say ? frame->say :
         (now<reaction_until && feedback ? feedback : normal);
     const char *shown=lv_label_get_text(message);
     if (strcmp(shown,line)!=0) lv_label_set_text(message,line);
@@ -671,12 +680,30 @@ static void tick(lv_timer_t *timer)
     const int64_t delta=now-active->last_tick;
     active->last_tick=now;
     medve_zoo_life_event_t event=MEDVE_ZOO_LIFE_EVENT_NONE;
-    if (delta>=0) {
+    if (delta>=0 && (!surprise_hidden ||
+                     medve_zoo_life_stage(&active->life)==MEDVE_ZOO_LIFE_EGG)) {
         const uint32_t elapsed=delta>MEDVE_ZOO_LIFE_MAX_STEP_MS ?
             MEDVE_ZOO_LIFE_MAX_STEP_MS : (uint32_t)delta;
         (void)medve_zoo_life_advance(&active->life,elapsed,1.0,life_clock(),&event);
     }
-    const medve_zoo_life_stage_t stage=medve_zoo_life_stage(&active->life);
+    const medve_zoo_life_stage_t real_stage=medve_zoo_life_stage(&active->life);
+    if (surprise_hidden && event!=MEDVE_ZOO_LIFE_EVENT_NONE &&
+        real_stage==MEDVE_ZOO_LIFE_JUVENILE) {
+        stage_changed(real_stage,now);
+        event=MEDVE_ZOO_LIFE_EVENT_NONE;
+    }
+    if (surprise_hidden && real_stage==MEDVE_ZOO_LIFE_JUVENILE && now>=surprise_retry) {
+        /* Publish the normal save first, then clear the reservation. A cut
+         * between those writes resumes the same hatch, never a new draw. */
+        checkpoint(now,false);
+        if (!active->dirty && active->loaded==MEDVE_ZOO_SAVE_VALID &&
+            medve_zoo_surprise_finish(actor->id)) {
+            surprise_hidden=false;
+            lv_label_set_text(title,actor->name_ru);
+            say("Я вылупился!",MEDVE_ZOO_ART_HAPPY,now+2000);
+        } else surprise_retry=now+1000;
+    }
+    const medve_zoo_life_stage_t stage=visible_stage();
     if (event==MEDVE_ZOO_LIFE_EVENT_REBIRTH_READY) rebirth(now);
     else if (event!=MEDVE_ZOO_LIFE_EVENT_NONE) stage_changed(stage,now);
     if (now-active->last_saved>=300000 && active->life.age_minutes!=active->saved_age)
@@ -717,7 +744,7 @@ static void tick(lv_timer_t *timer)
     brain_panel_render(now);
     medve_vida_frame_t frame;
     medve_vida_random_t rng=vida_rng();
-    if (care_stage(medve_zoo_life_stage(&active->life))) {
+    if (care_stage(visible_stage())) {
         if (!medve_vida_step(&active->vida,now,sleeping(),&rng,&frame)) return;
     } else frame=(medve_vida_frame_t){.x=DEFAULT_X};
     paint(&frame,now);
@@ -736,7 +763,7 @@ static void teach_wake(int64_t now)
 static void teach_canvas(lv_event_t *event)
 {
     const lv_event_code_t code=lv_event_get_code(event);
-    if(code==LV_EVENT_PRESS_LOST || !active || lv_screen_active()!=page || roaming || brain_open ||
+    if(code==LV_EVENT_PRESS_LOST || surprise_hidden || !active || lv_screen_active()!=page || roaming || brain_open ||
        medve_game_drawer_busy(&zoo_drawer)) {
         cancel_teach_contact();
         return;
@@ -864,6 +891,9 @@ static void clicked(lv_event_t *event)
         return;
     }
     if (brain_open && *arg!=ACT_BACK) return;
+    if (surprise_hidden && *arg!=ACT_BACK && *arg!=ACT_TOUCH) return;
+    if (surprise_hidden && *arg==ACT_TOUCH &&
+        medve_zoo_life_stage(&active->life)!=MEDVE_ZOO_LIFE_EGG) return;
     if (*arg==ACT_TOUCH && (teach_suppress_click || medve_zoo_companion_active())) return;
     if (*arg==ACT_BACK && roaming) {
         leave_roam(uptime_ms());
@@ -1105,7 +1135,7 @@ static void recover(uint64_t seconds,int64_t now)
     action_changed(now);
     active->action_due=now;
 }
-medve_zoo_open_result_t medve_zoo_game_open(const medve_zoo_pet_t *animal,lv_obj_t *back)
+static medve_zoo_open_result_t game_open(const medve_zoo_pet_t *animal,lv_obj_t *back,bool surprise)
 {
     if (!animal || animal->playable || !medve_zoo_art_has(animal->id) || !back)
         return MEDVE_ZOO_OPEN_UNAVAILABLE;
@@ -1125,7 +1155,12 @@ medve_zoo_open_result_t medve_zoo_game_open(const medve_zoo_pet_t *animal,lv_obj
         resident->saved_epoch=0;
         resident->loaded=medve_zoo_nvs_load_status(animal->id,&resident->care,&resident->life,
                                                   &resident->saved_epoch);
-        const bool anchored=resident->loaded==MEDVE_ZOO_SAVE_VALID &&
+        if (surprise && (resident->loaded!=MEDVE_ZOO_SAVE_EMPTY &&
+            (resident->loaded!=MEDVE_ZOO_SAVE_VALID ||
+             (medve_zoo_life_stage(&resident->life)!=MEDVE_ZOO_LIFE_EGG &&
+              medve_zoo_life_stage(&resident->life)!=MEDVE_ZOO_LIFE_JUVENILE))))
+            return MEDVE_ZOO_OPEN_UNAVAILABLE;
+        const bool anchored=!surprise && resident->loaded==MEDVE_ZOO_SAVE_VALID &&
                             medve_zoo_epoch_usable(resident->saved_epoch);
         /* Keep the cold state and its UTC anchor together. Do not start
          * gameplay or mark initialized; the next attempt rereads NVS. */
@@ -1154,7 +1189,9 @@ medve_zoo_open_result_t medve_zoo_game_open(const medve_zoo_pet_t *animal,lv_obj
     teach_suppress_click=false;
     companion_warning=false;
     active->closed=false;
-    recover(away,now);
+    surprise_hidden=surprise;
+    surprise_retry=0;
+    if (!surprise) recover(away,now);
     (void)medve_vida_init(&active->vida,now,DEFAULT_X);
     if (sleeping()) (void)medve_vida_restore_sleep(&active->vida,now);
     active->next_minute=now+60000;
@@ -1163,8 +1200,58 @@ medve_zoo_open_result_t medve_zoo_game_open(const medve_zoo_pet_t *animal,lv_obj
     reaction_until=0;
     old_pose=stage_shown=-1;
     bed_shown=!sleeping();
-    lv_label_set_text(title,animal->name_ru);
+    lv_label_set_text(title,surprise ? "Сюрприз" : animal->name_ru);
     lv_screen_load(page);
     tick(NULL);
     return MEDVE_ZOO_OPEN_OK;
+}
+
+medve_zoo_open_result_t medve_zoo_game_open(const medve_zoo_pet_t *animal,lv_obj_t *back)
+{
+    if (!animal || !animal->id || animal->playable) return MEDVE_ZOO_OPEN_UNAVAILABLE;
+    char reserved[MEDVE_ZOO_SURPRISE_ID_BYTES];
+    const medve_zoo_save_status_t marker=medve_zoo_surprise_load(reserved);
+    if (marker==MEDVE_ZOO_SAVE_INVALID ||
+        (marker==MEDVE_ZOO_SAVE_UNAVAILABLE && medve_storage_is_mounted()))
+        return MEDVE_ZOO_OPEN_UNAVAILABLE;
+    if (marker==MEDVE_ZOO_SAVE_VALID) {
+        medve_zoo_life_t life;
+        medve_zoo_care_t care;
+        uint64_t epoch;
+        /* Block all unused named slots equally so tapping rows cannot tell
+         * a child what is in the egg. Existing residents remain accessible. */
+        if (!strcmp(reserved,animal->id) ||
+            medve_zoo_nvs_load_status(animal->id,&care,&life,&epoch)==MEDVE_ZOO_SAVE_EMPTY)
+            return MEDVE_ZOO_OPEN_SURPRISE_PENDING;
+    }
+    return game_open(animal,back,false);
+}
+medve_zoo_open_result_t medve_zoo_game_surprise_open(lv_obj_t *back)
+{
+    if (!back || active) return MEDVE_ZOO_OPEN_UNAVAILABLE;
+    char reserved[MEDVE_ZOO_SURPRISE_ID_BYTES];
+    const medve_zoo_save_status_t state=medve_zoo_surprise_load(reserved);
+    if (state==MEDVE_ZOO_SAVE_VALID) {
+        for (size_t i=0;i<medve_zoo_count();++i) {
+            const medve_zoo_pet_t *pet=medve_zoo_at(i);
+            if (!pet->playable && !strcmp(pet->id,reserved)) return game_open(pet,back,true);
+        }
+        return MEDVE_ZOO_OPEN_UNAVAILABLE;
+    }
+    if (state!=MEDVE_ZOO_SAVE_EMPTY || !medve_storage_is_mounted()) return MEDVE_ZOO_OPEN_UNAVAILABLE;
+    const medve_zoo_pet_t *free_slots[MEDVE_ZOO_PET_COUNT];
+    unsigned count=0;
+    for (size_t i=0;i<medve_zoo_count();++i) {
+        const medve_zoo_pet_t *pet=medve_zoo_at(i);
+        if (!pet->playable && !residents[i].initialized &&
+            medve_zoo_surprise_slot_empty(pet->id)) free_slots[count++]=pet;
+    }
+    if (!count) return MEDVE_ZOO_OPEN_NO_EMPTY_SLOTS;
+    /* Rejection sampling avoids modulo bias, including for three slots. */
+    uint32_t random;
+    const uint32_t threshold=(0u-count)%count;
+    do random=esp_random(); while (random<threshold);
+    const medve_zoo_pet_t *pet=free_slots[random%count];
+    if (!medve_zoo_surprise_reserve(pet->id)) return MEDVE_ZOO_OPEN_UNAVAILABLE;
+    return game_open(pet,back,true);
 }
