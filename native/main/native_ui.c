@@ -22,7 +22,13 @@
 #include "lvgl.h"
 #include "src/draw/sw/lv_draw_sw_utils.h"
 
+#include "sdkconfig.h"
+
+#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+#include "board_amoled_v1.h"
+#else
 #include "board_es3c28p.h"
+#endif
 #include "board_battery.h"
 #include "board_sd_diag.h"
 #include "pip_screen.h"
@@ -36,11 +42,12 @@
 #include "audio_es8311.h"
 #include "voice.h"
 #include "esp_timer.h"
-#include "sdkconfig.h"
 
 extern const lv_font_t medve_ru_font;
 static const char *TAG = "medve_lvgl";
+#if !CONFIG_MEDVE_NATIVE_AMOLED_V1
 static spi_device_handle_t lcd;
+#endif
 static i2c_master_dev_handle_t ts;
 static lv_obj_t *screen_home;
 static lv_obj_t *screen_diag;
@@ -168,6 +175,7 @@ static void perf_log(void)
 #define perf_log() ((void)0)
 #endif
 
+#if !CONFIG_MEDVE_NATIVE_AMOLED_V1
 /* Kept local: app_main still owns the original LCD initialization. */
 static esp_err_t send_cmd(uint8_t command)
 {
@@ -186,11 +194,18 @@ static esp_err_t send_param4(const uint8_t *bytes, size_t count)
     return spi_device_polling_transmit(lcd, &t);
 }
 
+#endif
+
 static void display_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *pixel_map)
 {
     const int32_t w = area->x2 - area->x1 + 1;
     const int32_t h = area->y2 - area->y1 + 1;
     const uint32_t pixels = (uint32_t)(w * h);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+    BENCH_IO_START();
+    lv_draw_sw_rgb565_swap(pixel_map,pixels);
+    esp_err_t result=medve_v1_flush(area->x1,area->y1,area->x2,area->y2,pixel_map);
+#else
     const uint8_t column[] = {
         (uint8_t)(area->x1 >> 8), (uint8_t)area->x1,
         (uint8_t)(area->x2 >> 8), (uint8_t)area->x2
@@ -214,6 +229,7 @@ static void display_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *pi
         t.length = pixels * 16;
         result = spi_device_polling_transmit(lcd, &t);
     }
+#endif
     BENCH_LCD_DONE(result==ESP_OK?(uint64_t)pixels*2:0);
     if (result == ESP_OK) {
         ++flushes;
@@ -241,6 +257,11 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
         goto report;
     }
     ++touch_reads_ok;
+#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+    if (!medve_v1_contact(raw,&x,&y)) goto report;
+    if(diag_touch_mode && diag_touch_mirror)
+        x=BOARD_LCD_WIDTH-1-x;
+#else
     uint8_t count = raw[0] & 15;
     uint8_t event = raw[1] >> 6;
     if (count != 1 || (event != 0 && event != 2)) goto report;
@@ -251,6 +272,7 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     if(!diag_touch_mode || !diag_touch_mirror)
 #endif
         x = BOARD_LCD_WIDTH - 1 - x;
+#endif
     if (x < 0 || x >= BOARD_LCD_WIDTH || y < 0 || y >= BOARD_LCD_HEIGHT)
         goto report;
     data->state = LV_INDEV_STATE_PRESSED;
@@ -711,7 +733,11 @@ static void create_pages(void)
     lv_obj_align(heading, LV_ALIGN_TOP_MID, 0, 2);
 
     lv_obj_t *list = lv_obj_create(screen_home);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+    lv_obj_set_size(list, 304, 332);
+#else
     lv_obj_set_size(list, 224, 251);
+#endif
     lv_obj_align(list, LV_ALIGN_TOP_MID, 0, 34);
     lv_obj_set_style_bg_color(list, lv_color_hex(0x1f2937), 0);
     lv_obj_set_style_border_width(list, 0, 0);
@@ -835,14 +861,22 @@ static void create_pages(void)
 #endif
     /* Pip is the welcoming character; HOME is one tap away.
        Fall back to the menu if the face canvas could not allocate. */
+#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+    lv_screen_load(screen_home);
+#else
     if (pip_ready) medve_pip_screen_open();
     else lv_screen_load(screen_home);
+#endif
 }
 
 void medve_native_ui_run(spi_device_handle_t spi,
                          i2c_master_dev_handle_t touch)
 {
+#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+    (void)spi;
+#else
     lcd = spi;
+#endif
     ts = touch;
     lv_init();
     const uint32_t buffer_size = BOARD_LCD_WIDTH * 16 * 2;

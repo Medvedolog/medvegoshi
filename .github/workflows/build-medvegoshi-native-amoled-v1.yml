@@ -1,0 +1,53 @@
+name: MedveGoshi Native AMOLED V1 bench (not hardware validated)
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/medvegoshi-native-amoled-v1]
+permissions:
+  contents: read
+
+jobs:
+  amoled-v1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    container:
+      image: espressif/idf:v5.5.2@sha256:05cbfc42ed2e987b8026722c15bf1d8523d3e4fd1b4ac04d2e4056f5e0918b99
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check legacy board, partition guard and V1 protocol
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          python3 native/tools/check_board_contract.py
+          python3 native/tools/check_storage_proposal.py
+          python3 native/tools/test_partition_guard.py
+          cc -std=c11 -Wall -Wextra -Werror -Inative/main native/tests/test_amoled_v1_geometry.c -o /tmp/test-v1
+          /tmp/test-v1
+      - name: Build and verify silent SH8601/FT3168 profile
+        shell: bash
+        run: |
+          python3 native/tools/gen_lvgl_font.py
+          cd native
+          . /opt/esp/idf/export.sh
+          idf.py -B build-v1 -D SDKCONFIG=sdkconfig.v1-ci "-D SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.amoled-v1" build
+          for sym in AMOLED_V1 FRESH_FILESYSTEM FRESH_PROVISIONING ZOO_COMPANION; do
+            grep -q "^CONFIG_MEDVE_NATIVE_${sym}=y$" sdkconfig.v1-ci
+          done
+          if grep -Eq '^CONFIG_MEDVE_NATIVE_(PIP_AUDIO|AUDIO_SMOKE|MIC_LAB|SNN_LAB|FRESH_AUTO_BLANK|STORE_EXPERIMENTAL)=y$' sdkconfig.v1-ci; then exit 1; fi
+          test "$(stat -c %s build-v1/medvegoshi_native.bin)" -lt 3145728
+          python3 tools/verify_partition_binary.py build-v1/partition_table/partition-table.bin --profile fresh
+          cd build-v1
+          mkdir -p kit/{bootloader,partition_table}
+          cp bootloader/bootloader.bin kit/bootloader/
+          cp partition_table/partition-table.bin kit/partition_table/
+          cp ota_data_initial.bin medvegoshi_native.bin flash_args kit/
+          cp ../sdkconfig.v1-ci kit/BUILD-CONFIG.txt
+          cp ../docs/AMOLED-V1-BENCH.md kit/READ-ME-FIRST.md
+          printf '%s\n' "$GITHUB_SHA" > kit/SOURCE-COMMIT.txt
+          (cd kit; sha256sum bootloader/bootloader.bin partition_table/partition-table.bin ota_data_initial.bin medvegoshi_native.bin flash_args BUILD-CONFIG.txt READ-ME-FIRST.md SOURCE-COMMIT.txt > SHA256SUMS; sha256sum --check SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: medvegoshi-native-waveshare-amoled-1.8-v1-UNTESTED
+          path: native/build-v1/kit/
+          retention-days: 14
+          if-no-files-found: error

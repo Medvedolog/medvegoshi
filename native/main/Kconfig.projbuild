@@ -1,7 +1,17 @@
 menu "MedveGoshi Native diagnostics"
 
+    config MEDVE_NATIVE_AMOLED_V1
+        bool "Waveshare Touch AMOLED 1.8 V1 silent bench (SH8601 / FT3168)"
+        select MEDVE_NATIVE_FRESH_FILESYSTEM
+        default n
+        help
+            Experimental screen, touch and common game UI for the original
+            board only. No audio, ES3C28P SD or GPIO9 battery tests, or
+            automatic formatting. Use the separate V1 build profile.
+
     config MEDVE_NATIVE_SNN_LAB
         bool "Enable opt-in experimental neural shadow task (never archived)"
+        depends on !MEDVE_NATIVE_AMOLED_V1
         default n
         help
             LAB ONLY: expose a manually activated diagnostic shadow brain
@@ -72,6 +82,7 @@ menu "MedveGoshi Native diagnostics"
 
     config MEDVE_NATIVE_AUDIO_SMOKE
         bool "Enable experimental ES8311 speaker sine test at boot"
+        depends on !MEDVE_NATIVE_AMOLED_V1
         default n
         help
             This enables I2S TX with 4.096 MHz MCLK and initializes the
@@ -82,7 +93,7 @@ menu "MedveGoshi Native diagnostics"
 
     config MEDVE_NATIVE_PIP_AUDIO
         bool "Enable experimental Pip voice over ES8311 (hardware test only)"
-        depends on !MEDVE_NATIVE_AUDIO_SMOKE
+        depends on !MEDVE_NATIVE_AUDIO_SMOKE && !MEDVE_NATIVE_AMOLED_V1
         default n
         help
             This enables an ESP-IDF task with a bounded FreeRTOS queue
@@ -94,6 +105,7 @@ menu "MedveGoshi Native diagnostics"
 
     config MEDVE_NATIVE_STORE_EXPERIMENTAL
         bool "Compile experimental native_store partition adapter (no boot access)"
+        depends on !MEDVE_NATIVE_AMOLED_V1
         default n
         help
             Compiles strict partition adapter functions only. Does NOT

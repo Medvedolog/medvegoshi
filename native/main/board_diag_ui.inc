@@ -15,11 +15,16 @@ static void diag_notice(const char *text)
 }
 static bool diag_lcd_flip(bool flip)
 {
+#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+    (void)flip;
+    return false;
+#else
     /* Portrait MADCTL used by main.c: only MX changes, BGR stays set. */
     const uint8_t bits=flip?0x08:0x48;
     if(send_cmd(0x36)!=ESP_OK || send_param4(&bits,1)!=ESP_OK)return false;
     diag_lcd_mirrored=flip;
     return true;
+#endif
 }
 static void diag_leave(lv_event_t *event)
 {
@@ -78,12 +83,15 @@ static void diag_poll(void)
                             "Тон 880 Гц: воспроизведение…","Тон 880 Гц выведен.\nСлышимость проверь на слух.",
                             "Звук: ошибка ES8311/I²S.\nСм. USB-журнал."};
         diag_notice(lines[diag_status]);
-    } else if(diag_kind==DIAG_SD && diag_status!=(int)medve_sd_diag_state()) {
+    }
+#if !CONFIG_MEDVE_NATIVE_AMOLED_V1
+    else if(diag_kind==DIAG_SD && diag_status!=(int)medve_sd_diag_state()) {
         diag_status=medve_sd_diag_state();
         const char *lines[]={"microSD: тест не запущен","microSD: читаю первый сектор…",
                              "microSD: считано 512 Б.\nБез записи и монтирования.","microSD: нет ответа.\nСм. USB-журнал."};
         diag_notice(lines[diag_status]);
     }
+#endif
 }
 static void diag_select(lv_event_t *event)
 {
@@ -98,12 +106,22 @@ static void diag_select(lv_event_t *event)
     if(diag_kind==DIAG_SCREEN)lv_obj_remove_flag(diag_colors,LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(diag_colors,LV_OBJ_FLAG_HIDDEN);
     for(unsigned i=0;i<2;++i)lv_obj_add_flag(diag_cross[i],LV_OBJ_FLAG_HIDDEN);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+    if(diag_kind==DIAG_TOUCH)
+#else
     if(diag_kind==DIAG_SCREEN || diag_kind==DIAG_TOUCH)
+#endif
         lv_obj_remove_flag(diag_mirror,LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(diag_mirror,LV_OBJ_FLAG_HIDDEN);
     char line[150];
     switch(diag_kind) {
-    case DIAG_SCREEN: diag_notice("RGB565: MX вкл.");break;
+    case DIAG_SCREEN:
+#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+        diag_notice("SH8601 · RGB565");
+#else
+        diag_notice("RGB565: MX вкл.");
+#endif
+        break;
     case DIAG_TOUCH: diag_notice("Веди пальцем до краёв");break;
     case DIAG_MEMORY:
         snprintf(line,sizeof line,"Свободно RAM: %lu КБ\nСвободно PSRAM: %lu КБ",
@@ -112,6 +130,9 @@ static void diag_select(lv_event_t *event)
         diag_notice(line);
         break;
     case DIAG_POWER: {
+#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+        diag_notice("Чтение батареи V1 не включено.");
+#else
         medve_board_battery_t reading;
         if(!medve_board_battery_init() || !medve_board_battery_read(&reading) || !reading.calibrated)
             diag_notice("Питание: нет данных");
@@ -120,6 +141,7 @@ static void diag_select(lv_event_t *event)
                      reading.millivolts/1000u,reading.millivolts%1000u);
             diag_notice(line);
         }
+#endif
         break;
     }
     case DIAG_SOUND:
@@ -129,7 +151,13 @@ static void diag_select(lv_event_t *event)
         }
         break;
     case DIAG_MIC: diag_notice("Микрофон: недоступен.\nЗахват не включён.");break;
-    case DIAG_SD: (void)medve_sd_diag_start();break;
+    case DIAG_SD:
+#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+        diag_notice("microSD: тест V1 отключён.");
+#else
+        (void)medve_sd_diag_start();
+#endif
+        break;
     default: return;
     }
     lv_screen_load(diag_detail);

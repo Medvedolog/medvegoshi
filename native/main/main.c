@@ -23,6 +23,28 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "sdkconfig.h"
+
+#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+#include "board_amoled_v1.h"
+#include "native_ui.h"
+#include "native_storage.h"
+
+void app_main(void)
+{
+    ESP_LOGW("medve_v1","AMOLED V1 experimental, no audio, no auto-format");
+    i2c_master_dev_handle_t touch=NULL;
+    esp_err_t err=medve_v1_init(&touch);
+    if (err!=ESP_OK) {
+        ESP_LOGE("medve_v1","Board stopped before entering UI: %s",esp_err_to_name(err));
+        return;
+    }
+    if (!medve_storage_mount_fresh())
+        ESP_LOGW("medve_v1","LittleFS not mounted; no formatting attempted");
+    medve_bench_heap_log("medve_v1","boot");
+    medve_native_ui_run(NULL,touch);
+}
+#else
 #include "board_es3c28p.h"
 #include "audio_es8311.h"
 #include "native_ui.h"
@@ -292,3 +314,5 @@ void app_main(void)
     ESP_LOGI(TAG, "Starting LVGL HOME%s", touch ? "" : " without touch");
     medve_native_ui_run(spi, touch);
 }
+
+#endif /* CONFIG_MEDVE_NATIVE_AMOLED_V1 */
