@@ -416,6 +416,24 @@ int main(void)
     tap(ACT_MODE);
     assert(companion_running && brain_starts==1 && !strcmp(last_brain_actor,"cachorro") && !strcmp(mode_label->text,"Стоп"));
     assert(brain_minute==-1 && !brain_weekend);
+    assert(!controls[ACT_BRAIN_DIAG]->hidden && brain_panel->hidden);
+    tap(ACT_BRAIN_DIAG);
+    assert(!brain_panel->hidden && strstr(brain_text->text,"Жду данные"));
+    const unsigned before_brain_feed=brain_events;
+    tap(ACT_FEED);
+    assert(brain_events==before_brain_feed);
+    brain_result=(medve_zoo_companion_result_t){
+        .timestamp=uptime_ms(),.ok=true,.diagnostics_valid=true,.local_minute=-1,
+        .cue={.label_ru="Оглядывается"},
+        .drives={[MEDVE_DRIVE_HUNGER]=321,[MEDVE_DRIVE_MOOD]=-230},
+    };
+    has_result=true;tick(NULL);
+    assert(strstr(brain_text->text,"Оглядывается") && strstr(brain_text->text,"Голод 32"));
+    assert(strstr(brain_text->text,"Настроение -23") && strstr(brain_text->text,"не задано"));
+    mock_us+=3100000;tick(NULL);
+    assert(strstr(brain_text->text,"Жду данные") && !strstr(brain_text->text,"Оглядывается"));
+    tap(ACT_BRAIN_DIAG);
+    assert(brain_panel->hidden && companion_running);
     mock_wall=(medve_zoo_wall_clock_t){.epoch=UINT64_C(1796716800),.hour=6,.minute=15,
         .phase=MEDVE_ZOO_CLOCK_DAY,.weekend=true};
     mock_us+=1000000;tick(NULL);
@@ -752,6 +770,7 @@ int main(void)
         assert(!companion_running);
     }
     assert(companion_count==12);
+    assert(brain_diag_at<0 && brain_panel->hidden && controls[ACT_BRAIN_DIAG]->hidden);
     assert(medve_zoo_game_open(p,&home)==MEDVE_ZOO_OPEN_OK);
     if(sleeping())tap(ACT_BED);
     tap(ACT_MODE);

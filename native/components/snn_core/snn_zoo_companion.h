@@ -24,6 +24,7 @@ typedef struct {
     medve_companion_motion_t motion;
     const char *speech;
     bool started;
+    const char *label_ru; /* immutable Russian name for diagnostics */
 } medve_companion_cue_t;
 
 bool medve_companion_init(medve_companion_t *state,medve_snn_cerebro_t *brain,

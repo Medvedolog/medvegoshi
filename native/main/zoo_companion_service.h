@@ -6,6 +6,10 @@ typedef struct {
     int64_t timestamp;
     bool ok;
     bool checkpoint_warning;
+    /* Snapshot from the same worker step as cue; invalid on START/errors. */
+    bool diagnostics_valid, brain_sleeping;
+    int16_t drives[MEDVE_SNN_DRIVE_COUNT]; /* original tenths */
+    int16_t local_minute; /* -1 when unknown */
 } medve_zoo_companion_result_t;
 /* Last attempted failed checkpoint for this actor, across UI navigation.
  * A later successful checkpoint for that actor clears the session warning. */

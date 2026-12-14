@@ -15,7 +15,7 @@ typedef void (*lv_event_cb_t)(lv_event_t *);
 typedef void (*lv_timer_cb_t)(lv_timer_t *);
 struct event_sink { lv_event_cb_t call; void *ctx; };
 struct lv_obj_t {
-    char text[256];
+    char text[384];
     int x,y,w,h;
     bool canvas, disabled, hidden, press_lock;
     lv_obj_t *parent;

@@ -135,8 +135,14 @@ bool medve_zoo_companion_save_fault(const char *actor_id)
 }
 static void publish(const command_t *cmd, bool ok, bool warned,medve_companion_cue_t cue)
 {
-    const publication_t p={.generation=cmd->generation,.pet=cmd->pet,
+    publication_t p={.generation=cmd->generation,.pet=cmd->pet,
         .result={.cue=cue,.timestamp=cmd->time,.ok=ok,.checkpoint_warning=warned}};
+    if (ok && cmd->kind==STEP && cue.label_ru && state.brain) {
+        p.result.diagnostics_valid=true;
+        p.result.brain_sleeping=state.brain->drives.sleeping;
+        p.result.local_minute=cmd->local_minute;
+        memcpy(p.result.drives,state.brain->drives.values,sizeof p.result.drives);
+    }
     xQueueOverwrite(output,&p);
 }
 static bool learned_since_save;

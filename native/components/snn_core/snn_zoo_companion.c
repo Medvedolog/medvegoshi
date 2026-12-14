@@ -5,34 +5,34 @@
 typedef struct {
     const char *action;
     medve_companion_motion_t motion;
-    const char *fallback;
+    const char *fallback, *label_ru;
 } binding_t;
 
 /* Each allowed decision has an implemented local effect or is deliberately
  * quiet. Source implementations requiring sensors, other pets, audio or
  * mini-games are not executable here. */
 static const binding_t bindings[]={
-    {"ficar_quieta",MEDVE_COMP_NONE,NULL},
-    {"dormir",MEDVE_COMP_SLEEP,NULL},{"acordar",MEDVE_COMP_WAKE,"Просыпаюсь!"},
-    {"comer",MEDVE_COMP_EAT,NULL},{"pedir_comida",MEDVE_COMP_APPROACH,"Хочу есть"},
-    {"sorrir",MEDVE_COMP_LAUGH,NULL},{"sorriso_largo",MEDVE_COMP_PARTY,NULL},
-    {"piscar",MEDVE_COMP_SCAN,NULL},{"olhar_de_lado",MEDVE_COMP_SCAN,NULL},
-    {"surpresa",MEDVE_COMP_STARTLE,NULL},{"cara_de_tedio",MEDVE_COMP_SAD,NULL},
-    {"lagrimazinha",MEDVE_COMP_SAD,NULL},{"esconder_rosto",MEDVE_COMP_SAD,NULL},
-    {"pedir_carinho",MEDVE_COMP_APPROACH,"Погладь меня"},
-    {"pedir_brincar",MEDVE_COMP_JUMP,"Поиграем?"},
-    {"chamar_atencao_silenciosa",MEDVE_COMP_APPROACH,"Я здесь"},
-    {"mostrar_curiosidade",MEDVE_COMP_LOOK,"Ой, что это?"},
-    {"pedir_abraco",MEDVE_COMP_APPROACH,"Обнимемся?"},
-    {"agradecer",MEDVE_COMP_PARTY,"Спасибо!"},
-    {"olhar_em_volta",MEDVE_COMP_SCAN,NULL},
-    {"farejar",MEDVE_COMP_LOOK,NULL},
-    {"mudar_de_canto",MEDVE_COMP_WALK,NULL},
-    {"espiar",MEDVE_COMP_APPROACH,NULL},
-    {"dancinha",MEDVE_COMP_DANCE,NULL},{"balancar",MEDVE_COMP_DANCE,NULL},
-    {"girar",MEDVE_COMP_SPIN,NULL},{"fazer_charme",MEDVE_COMP_SPIN,"Я милашка?"},
-    {"pular",MEDVE_COMP_JUMP,NULL},{"tremer",MEDVE_COMP_TREMBLE,NULL},
-    {"elogiar_dono",MEDVE_COMP_PARTY,"Ты лучший!"},{"bravinha",MEDVE_COMP_TREMBLE,"Р-р-р!"},
+    {"ficar_quieta",MEDVE_COMP_NONE,NULL,"Тихо"},
+    {"dormir",MEDVE_COMP_SLEEP,NULL,"Спит"},{"acordar",MEDVE_COMP_WAKE,"Просыпаюсь!","Просыпается"},
+    {"comer",MEDVE_COMP_EAT,NULL,"Ест"},{"pedir_comida",MEDVE_COMP_APPROACH,"Хочу есть","Просит еды"},
+    {"sorrir",MEDVE_COMP_LAUGH,NULL,"Улыбается"},{"sorriso_largo",MEDVE_COMP_PARTY,NULL,"Широко улыбается"},
+    {"piscar",MEDVE_COMP_SCAN,NULL,"Моргает"},{"olhar_de_lado",MEDVE_COMP_SCAN,NULL,"Косится"},
+    {"surpresa",MEDVE_COMP_STARTLE,NULL,"Удивляется"},{"cara_de_tedio",MEDVE_COMP_SAD,NULL,"Скучает"},
+    {"lagrimazinha",MEDVE_COMP_SAD,NULL,"Плачет"},{"esconder_rosto",MEDVE_COMP_SAD,NULL,"Прячет мордочку"},
+    {"pedir_carinho",MEDVE_COMP_APPROACH,"Погладь меня","Просит ласки"},
+    {"pedir_brincar",MEDVE_COMP_JUMP,"Поиграем?","Хочет играть"},
+    {"chamar_atencao_silenciosa",MEDVE_COMP_APPROACH,"Я здесь","Зовёт"},
+    {"mostrar_curiosidade",MEDVE_COMP_LOOK,"Ой, что это?","Любопытничает"},
+    {"pedir_abraco",MEDVE_COMP_APPROACH,"Обнимемся?","Просит обнять"},
+    {"agradecer",MEDVE_COMP_PARTY,"Спасибо!","Благодарит"},
+    {"olhar_em_volta",MEDVE_COMP_SCAN,NULL,"Оглядывается"},
+    {"farejar",MEDVE_COMP_LOOK,NULL,"Нюхает"},
+    {"mudar_de_canto",MEDVE_COMP_WALK,NULL,"Меняет место"},
+    {"espiar",MEDVE_COMP_APPROACH,NULL,"Подглядывает"},
+    {"dancinha",MEDVE_COMP_DANCE,NULL,"Танцует"},{"balancar",MEDVE_COMP_DANCE,NULL,"Качается"},
+    {"girar",MEDVE_COMP_SPIN,NULL,"Кружится"},{"fazer_charme",MEDVE_COMP_SPIN,"Я милашка?","Красуется"},
+    {"pular",MEDVE_COMP_JUMP,NULL,"Прыгает"},{"tremer",MEDVE_COMP_TREMBLE,NULL,"Дрожит"},
+    {"elogiar_dono",MEDVE_COMP_PARTY,"Ты лучший!","Хвалит хозяина"},{"bravinha",MEDVE_COMP_TREMBLE,"Р-р-р!","Сердится"},
 };
 
 static const binding_t *binding(unsigned action)
@@ -115,6 +115,6 @@ bool medve_companion_step(medve_companion_t *s,int64_t now,int32_t minute,bool w
     if (!medve_snn_expression_get(action,&ex)) return false;
     const bool started=old!=action || before!=s->brain->actions.last_started[action];
     const char *speech=ex.speech && ex.speech[0]!='@' ? ex.speech : b->fallback;
-    *cue=(medve_companion_cue_t){.action=action,.motion=b->motion,.speech=speech,.started=started};
+    *cue=(medve_companion_cue_t){.action=action,.motion=b->motion,.speech=speech,.started=started,.label_ru=b->label_ru};
     return true;
 }

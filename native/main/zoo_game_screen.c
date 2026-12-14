@@ -27,7 +27,7 @@
 extern const lv_font_t medve_ru_font;
 enum { W = 240, H = 116, FEET = 104, DEFAULT_X = 120 };
 typedef enum { ACT_FEED, ACT_AFFECTION, ACT_BATH, ACT_MEDICINE,
-               ACT_WALK, ACT_BED, ACT_TOUCH, ACT_BACK, ACT_CLOCK, ACT_MODE, ACT_EXPLORE, ACT_COUNT } action_t;
+               ACT_WALK, ACT_BED, ACT_TOUCH, ACT_BACK, ACT_CLOCK, ACT_MODE, ACT_EXPLORE, ACT_BRAIN_DIAG, ACT_COUNT } action_t;
 
 typedef struct {
     medve_zoo_care_t care;
@@ -74,6 +74,10 @@ static int stage_shown;
 static bool mode_shown;
 static lv_obj_t *walk_label, *roam_label;
 static bool roaming;
+static lv_obj_t *brain_panel, *brain_text;
+static bool brain_open;
+static int64_t brain_diag_at=-1;
+static medve_zoo_companion_result_t brain_diag;
 static medve_game_drawer_t zoo_drawer;
 static bool zoo_scene_override;
 static medve_zoo_teach_contact_t teach_contact;
@@ -92,7 +96,7 @@ static int old_sparkle_phase=-1, old_frost_phase=-1;
 static medve_zoo_art_pose_t companion_motion_face;
 static action_t action_args[ACT_COUNT] = {
     ACT_FEED, ACT_AFFECTION, ACT_BATH, ACT_MEDICINE,
-    ACT_WALK, ACT_BED, ACT_TOUCH, ACT_BACK, ACT_CLOCK, ACT_MODE, ACT_EXPLORE,
+    ACT_WALK, ACT_BED, ACT_TOUCH, ACT_BACK, ACT_CLOCK, ACT_MODE, ACT_EXPLORE, ACT_BRAIN_DIAG,
 };
 
 static uint32_t draw(void *ctx)
@@ -366,10 +370,44 @@ static void cancel_teach_contact(void)
     medve_carry_cancel(&carry);
     release_teach_lock();
 }
+static void brain_panel_show(bool show)
+{
+    brain_open=show;
+    if (show) lv_obj_remove_flag(brain_panel,LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(brain_panel,LV_OBJ_FLAG_HIDDEN);
+}
+static void brain_panel_render(int64_t now)
+{
+    if (!brain_open) return;
+    char line[320];
+    if (brain_diag_at<0 || now<brain_diag_at || now-brain_diag_at>3000) {
+        snprintf(line,sizeof line,"Жду данные...");
+    } else {
+        const int16_t *d=brain_diag.drives;
+        char clock[24];
+        int minute=brain_diag.local_minute;
+        if (minute>=0 && minute<1440)
+            snprintf(clock,sizeof clock,"%02d:%02d",minute/60,minute%60);
+        else snprintf(clock,sizeof clock,"не задано");
+        snprintf(line,sizeof line,
+            "Действие: %s\n%s   Время: %s\n\n"
+            "Голод %d   Энергия %d\nНастроение %d\nСкука %d\nПривязанность %d\n"
+            "Любопытство %d\nТревога %d%s",
+            brain_diag.cue.label_ru,brain_diag.brain_sleeping?"Спит":"Бодрствует",clock,
+            d[MEDVE_DRIVE_HUNGER]/10,d[MEDVE_DRIVE_ENERGY]/10,d[MEDVE_DRIVE_MOOD]/10,
+            d[MEDVE_DRIVE_BOREDOM]/10,d[MEDVE_DRIVE_AFFECTION]/10,
+            d[MEDVE_DRIVE_CURIOSITY]/10,d[MEDVE_DRIVE_STRESS]/10,
+            brain_diag.checkpoint_warning?"\nОбучение не сохранено":"");
+    }
+    if (strcmp(lv_label_get_text(brain_text),line)) lv_label_set_text(brain_text,line);
+}
 static void companion_stop(void)
 {
     cancel_teach_contact();
     medve_zoo_companion_stop();
+    brain_diag_at=-1;
+    if (brain_panel) brain_panel_show(false);
+    if (controls[ACT_BRAIN_DIAG]) lv_obj_add_flag(controls[ACT_BRAIN_DIAG],LV_OBJ_FLAG_HIDDEN);
     companion_sleep=false;
     companion_motion=MEDVE_VIDA_CUE_COUNT;
 }
@@ -398,7 +436,12 @@ static void companion_update(int64_t now)
         return;
     }
     if (!medve_zoo_companion_active() || r.timestamp>now ||
-        now-r.timestamp>1800 || !companion_allowed() || carry.phase!=MEDVE_CARRY_IDLE) return;
+        now-r.timestamp>1800 || !companion_allowed()) return;
+    if (r.diagnostics_valid && r.cue.label_ru) {
+        brain_diag=r;
+        brain_diag_at=r.timestamp;
+    }
+    if (carry.phase!=MEDVE_CARRY_IDLE) return;
     /* Source main.py::ocioso_cerebro, separate from the brain's own
        RNG: quiet decisions permit occasional idle walk/look. */
     if (companion_motion!=MEDVE_VIDA_CUE_COUNT &&
@@ -670,6 +713,8 @@ static void tick(lv_timer_t *timer)
     }
     medve_carry_advance(&carry,now);
     companion_update(now);
+    if (medve_zoo_companion_active()) lv_obj_remove_flag(controls[ACT_BRAIN_DIAG],LV_OBJ_FLAG_HIDDEN);
+    brain_panel_render(now);
     medve_vida_frame_t frame;
     medve_vida_random_t rng=vida_rng();
     if (care_stage(medve_zoo_life_stage(&active->life))) {
@@ -691,7 +736,7 @@ static void teach_wake(int64_t now)
 static void teach_canvas(lv_event_t *event)
 {
     const lv_event_code_t code=lv_event_get_code(event);
-    if(code==LV_EVENT_PRESS_LOST || !active || lv_screen_active()!=page || roaming ||
+    if(code==LV_EVENT_PRESS_LOST || !active || lv_screen_active()!=page || roaming || brain_open ||
        medve_game_drawer_busy(&zoo_drawer)) {
         cancel_teach_contact();
         return;
@@ -810,6 +855,15 @@ static void clicked(lv_event_t *event)
     if (!active || lv_screen_active()!=page || medve_game_drawer_busy(&zoo_drawer)) return;
     const action_t *arg=lv_event_get_user_data(event);
     if (!arg) return;
+    if (*arg==ACT_BRAIN_DIAG) {
+        if (medve_zoo_companion_active()) {
+            cancel_teach_contact();
+            brain_panel_show(!brain_open);
+            brain_panel_render(uptime_ms());
+        }
+        return;
+    }
+    if (brain_open && *arg!=ACT_BACK) return;
     if (*arg==ACT_TOUCH && (teach_suppress_click || medve_zoo_companion_active())) return;
     if (*arg==ACT_BACK && roaming) {
         leave_roam(uptime_ms());
@@ -1005,6 +1059,19 @@ static bool create(void)
     mode_label=button("Сам",133,283,42,29,ACT_MODE);
     bed_label=button("Спать",178,283,57,29,ACT_BED);
     lv_obj_add_flag(controls[ACT_MODE],LV_OBJ_FLAG_HIDDEN);
+    brain_panel=lv_obj_create(page);
+    lv_obj_set_size(brain_panel,240,266);
+    lv_obj_set_pos(brain_panel,0,54);
+    lv_obj_set_style_pad_all(brain_panel,0,0);
+    lv_obj_set_style_border_width(brain_panel,0,0);
+    lv_obj_set_style_bg_color(brain_panel,lv_color_hex(0x111827),0);
+    lv_obj_remove_flag(brain_panel,LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(brain_panel,LV_OBJ_FLAG_CLICKABLE);
+    (void)label(brain_panel,"Режим «Сам»",5,15,230);
+    brain_text=label(brain_panel,"",6,46,228);
+    brain_panel_show(false);
+    (void)button("Ум",202,28,36,24,ACT_BRAIN_DIAG);
+    lv_obj_add_flag(controls[ACT_BRAIN_DIAG],LV_OBJ_FLAG_HIDDEN);
     if (medve_game_drawer_create(&zoo_drawer,page,close_zoo_resident,NULL)) {
         zoo_drawer.scene_at=zoo_drawer_scene_at;
         zoo_drawer.scene_changed=zoo_drawer_scene_changed;

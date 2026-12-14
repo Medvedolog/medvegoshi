@@ -88,7 +88,7 @@ int main(void)
     mounted=true;
     assert(medve_zoo_companion_start("cachorro"));
     pump();
-    assert(medve_zoo_companion_take(&result)&&result.ok&&owner);
+    assert(medve_zoo_companion_take(&result)&&result.ok&&owner&&!result.diagnostics_valid);
     const uint32_t dog_generation=generation;
     /* Fill the FIFO; a pending STOP must block selecting another brain. */
     for (unsigned i=0;i<12;++i)
@@ -122,7 +122,14 @@ int main(void)
     now_ms=3000;
     medve_zoo_companion_tick(now_ms,-1,false,false);
     pump();
-    assert(medve_zoo_companion_take(&result)&&result.ok);
+    assert(medve_zoo_companion_take(&result)&&result.ok&&result.diagnostics_valid);
+    assert(result.cue.label_ru && result.cue.action==state.brain->actions.current);
+    assert(result.local_minute==-1 && result.timestamp==now_ms);
+    assert(result.brain_sleeping==state.brain->drives.sleeping);
+    assert(!memcmp(result.drives,state.brain->drives.values,sizeof result.drives));
+    now_ms=4000;
+    medve_zoo_companion_tick(now_ms,375,true,false);pump();
+    assert(medve_zoo_companion_take(&result)&&result.diagnostics_valid&&result.local_minute==375);
     medve_zoo_companion_stop();pump();
     assert(!owner && saved(MEDVE_BRAIN_FENNEC,53135u));
     assert(medve_zoo_companion_start("cachorro"));pump();
