@@ -72,11 +72,11 @@ if(CONFIG_MEDVE_NATIVE_PIP_AUDIO AND NOT CONFIG_MEDVE_NATIVE_MIC_LAB)
 endif()
 if(CONFIG_MEDVE_NATIVE_AMOLED_V1)
     set(V1_SOURCES board_amoled_v1.c)
-    set(V1_REQUIRES esp_lcd)
 endif()
 idf_component_register(
     SRCS "main.c" "board_battery.c" "board_sd_diag.c" "audio_es8311.c" "audio_pip_service.c" "native_ui.c" "arcade_screen.c" "zoo_ui.c" "zoo_game_screen.c" "zoo_nvs.c" "zoo_wall_clock.c" "zoo_companion_service.c" "game_drawer.c" "game_hud.c" "ryska_screen.c" "ryska_nvs.c" "snn_brain_adapter.c" "snn_lab.c" "snn_psram.c" "medve_ru_font.c" "pip_probe.c" "pip_screen.c" "pip_maze_screen.c" "pip_flash_adapter.c" "native_storage.c" "pip_nvs.c" ${ZOO_SFX_SOURCES} ${V1_SOURCES}
     INCLUDE_DIRS "."
     PRIV_INCLUDE_DIRS "${CMAKE_CURRENT_BINARY_DIR}"
-    REQUIRES esp_adc esp_driver_sdmmc sdmmc esp_driver_gpio esp_driver_spi esp_driver_i2c heap esp_system esp_codec_dev esp_driver_i2s esp_timer lvgl pip_core zoo_core snn_core spi_flash esp_partition littlefs nvs_flash ${V1_REQUIRES}
+    REQUIRES esp_adc esp_driver_sdmmc sdmmc esp_driver_gpio esp_driver_spi esp_driver_i2c heap esp_system esp_codec_dev esp_driver_i2s esp_timer lvgl pip_core zoo_core snn_core spi_flash esp_partition littlefs nvs_flash
+    PRIV_REQUIRES esp_lcd # ESP-IDF resolves dependencies before Kconfig.
 )
