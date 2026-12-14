@@ -49,8 +49,14 @@ class TabbedLayoutTests(unittest.TestCase):
                       ast.unparse(self.method("_update_source_panel")))
         self.assertIn("self.external_panel.pack_forget()",
                       ast.unparse(self.method("_update_source_panel")))
-        self.assertIn("self._update_source_panel()",
+        self.assertIn("self._profile_changed()",
                       ast.unparse(self.method("_source_changed")))
+        self.assertIn("self._update_source_panel()",
+                      ast.unparse(self.method("_profile_changed")))
+        self.assertIn("self.v1_panel.pack_forget()",
+                      ast.unparse(self.method("_update_source_panel")))
+        self.assertIn("self._install_v1()",
+                      ast.unparse(self.method("_factory")))
         for callback in ("self._factory", "self._update",
                          "self._scan_wifi", "self._save_wifi",
                          "self._probe", "self._device_test"):
@@ -77,6 +83,14 @@ class TabbedLayoutTests(unittest.TestCase):
                                      "Диагностика", "Журнал"))
             self.assertEqual(window.bundle_panel.winfo_manager(), "pack")
             self.assertEqual(window.external_panel.winfo_manager(), "")
+            window.profile_choice.set(next(
+                label for label, p in window.profile_by_label.items()
+                if p.id == "waveshare-amoled-18-v1"))
+            window._profile_changed()
+            self.assertEqual(window.bundle_panel.winfo_manager(), "")
+            self.assertEqual(window.v1_panel.winfo_manager(), "pack")
+            self.assertEqual(str(window.factory_button["state"]), "disabled")
+            self.assertEqual(str(window.update_button["state"]), "disabled")
             window.image_mode.set("external")
             window.external_bin.set("example.bin")
             window._source_changed()

@@ -10,6 +10,9 @@ jobs:
   amoled-v1:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      artifact-id: ${{ steps.firmware.outputs.artifact-id }}
+      artifact-digest: ${{ steps.firmware.outputs.artifact-digest }}
     container:
       image: espressif/idf:v5.5.2@sha256:05cbfc42ed2e987b8026722c15bf1d8523d3e4fd1b4ac04d2e4056f5e0918b99
     steps:
@@ -23,6 +26,8 @@ jobs:
           python3 native/tools/test_partition_guard.py
           cc -std=c11 -Wall -Wextra -Werror -Inative/main native/tests/test_amoled_v1_geometry.c -o /tmp/test-v1
           /tmp/test-v1
+          cc -std=c11 -O2 -Wall -Wextra -Werror -Inative/main native/tests/test_amoled_v1_wifi_policy.c -o /tmp/test-v1-wifi
+          /tmp/test-v1-wifi
       - name: Build and verify SH8601/FT3168 profile
         shell: bash
         run: |
@@ -30,7 +35,7 @@ jobs:
           cd native
           . /opt/esp/idf/export.sh
           idf.py -B build-v1 -D SDKCONFIG=sdkconfig.v1-ci "-D SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.amoled-v1" build
-          for sym in AMOLED_V1 PIP_AUDIO FRESH_FILESYSTEM FRESH_PROVISIONING ZOO_COMPANION; do
+          for sym in AMOLED_V1 AMOLED_V1_WIFI PIP_AUDIO FRESH_FILESYSTEM FRESH_PROVISIONING ZOO_COMPANION; do
             grep -q "^CONFIG_MEDVE_NATIVE_${sym}=y$" sdkconfig.v1-ci
           done
           if grep -Eq '^CONFIG_MEDVE_NATIVE_(AUDIO_SMOKE|MIC_LAB|SNN_LAB|FRESH_AUTO_BLANK|STORE_EXPERIMENTAL)=y$' sdkconfig.v1-ci; then exit 1; fi
@@ -46,8 +51,80 @@ jobs:
           printf '%s\n' "$GITHUB_SHA" > kit/SOURCE-COMMIT.txt
           (cd kit; sha256sum bootloader/bootloader.bin partition_table/partition-table.bin ota_data_initial.bin medvegoshi_native.bin flash_args BUILD-CONFIG.txt READ-ME-FIRST.md SOURCE-COMMIT.txt > SHA256SUMS; sha256sum --check SHA256SUMS)
       - uses: actions/upload-artifact@v4
+        id: firmware
         with:
           name: medvegoshi-native-waveshare-amoled-1.8-v1-UNTESTED
           path: native/build-v1/kit/
           retention-days: 14
           if-no-files-found: error
+
+  medvegosher-v1:
+    needs: amoled-v1
+    runs-on: windows-2022
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+    env:
+      PYTHONIOENCODING: utf-8
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate exact firmware archive from this run
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FIRMWARE_ARTIFACT_ID: ${{ needs.amoled-v1.outputs.artifact-id }}
+          FIRMWARE_DIGEST: ${{ needs.amoled-v1.outputs.artifact-digest }}
+        run: |
+          New-Item -ItemType Directory -Force build | Out-Null
+          if ($env:FIRMWARE_ARTIFACT_ID -notmatch '^[0-9]+$') { throw "Missing firmware artifact ID" }
+          $digest = $env:FIRMWARE_DIGEST -replace '^sha256:', ''
+          if ($digest -notmatch '^[0-9a-f]{64}$') { throw "Missing firmware archive digest" }
+          curl.exe -fSL --retry 3 -H "Authorization: Bearer $env:GH_TOKEN" -H "Accept: application/vnd.github+json" "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$env:FIRMWARE_ARTIFACT_ID/zip" --output build/firmware-v1.zip
+          if ($LASTEXITCODE -ne 0) { throw "Firmware archive download failed" }
+          python -m tools.medvegosher.native_v1 build/firmware-v1.zip "sha256:$digest" --embed build/v1-trusted --source-commit $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw "Firmware archive validation failed" }
+      - name: Test and compile standalone Windows x64 installer
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check "Pillow>=11,<13" "pyinstaller>=6.10,<7" "esptool==5.7.0" "mpremote>=1.25,<2" "pyserial==3.5"
+          if ($LASTEXITCODE -ne 0) { throw "Packaging dependencies failed" }
+          python -m unittest discover -s tools/medvegosher/tests -p "test_*.py" -v
+          if ($LASTEXITCODE -ne 0) { throw "MedveGosher tests failed" }
+          python -m tools.medvegosher.make_icon --output build/win/bjorni.ico --preview build/win/bjorni-preview.png
+          if ($LASTEXITCODE -ne 0) { throw "Icon generation failed" }
+          $stubDir = (python -c "from esptool.loader import StubFlasher; print(StubFlasher.STUB_DIR)").Trim()
+          python -m PyInstaller --clean --noconfirm --onefile --windowed --name MedveGosher-AMOLED-V1 --paths . --icon build/win/bjorni.ico --add-data "build/win/bjorni.ico;." --add-data "build/v1-trusted;native_amoled_v1" --add-data "$stubDir;esptool/targets/stub_flasher" --collect-submodules esptool --collect-data esptool --collect-submodules mpremote tools/medvegosher/gui.py
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
+          python -c "import pefile; assert pefile.PE('dist/MedveGosher-AMOLED-V1.exe').FILE_HEADER.Machine == 0x8664"
+          if ($LASTEXITCODE -ne 0) { throw "Wrong EXE architecture" }
+      - name: Smoke-test packaged GUI and collect files (does not flash)
+        shell: pwsh
+        run: |
+          $smoke = Join-Path $env:RUNNER_TEMP "medvegosher-v1-smoke.json"
+          $exe = (Resolve-Path "dist/MedveGosher-AMOLED-V1.exe").Path
+          $proc = Start-Process -FilePath $exe -ArgumentList @("--smoke-test", $smoke) -PassThru
+          try { Wait-Process -Id $proc.Id -Timeout 45 -ErrorAction Stop } catch {
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            throw "Frozen EXE did not exit within 45 seconds"
+          }
+          $proc.Refresh()
+          if ($proc.ExitCode -ne 0 -or !(Test-Path $smoke)) { throw "Frozen EXE smoke failed" }
+          $result = Get-Content $smoke -Raw -Encoding utf8 | ConvertFrom-Json
+          if (!$result.ok -or !$result.frozen -or !$result.stub_file -or $result.v1_commit -ne $env:GITHUB_SHA -or !$result.v1_audio -or !$result.v1_wifi) { throw "Invalid V1 smoke report: $(Get-Content $smoke -Raw)" }
+          New-Item -ItemType Directory -Force build/standalone | Out-Null
+          Copy-Item $exe build/standalone/
+          Copy-Item native/docs/AMOLED-V1-BENCH.md build/standalone/READ-ME-FIRST.md
+          Copy-Item tools/medvegosher/AMOLED-V1-RU.md build/standalone/
+          $sha = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          "$sha  MedveGosher-AMOLED-V1.exe" | Set-Content -Encoding ascii build/standalone/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MedveGosher-Windows-x64-AMOLED-V1-UNTESTED
+          path: build/standalone/
+          if-no-files-found: error
+          retention-days: 14

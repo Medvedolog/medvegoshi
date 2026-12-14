@@ -69,10 +69,11 @@ PROFILES = (
     ),
     BoardProfile(
         id="waveshare-amoled-18-v1",
-        label="Waveshare Touch AMOLED 1,8\" V1 · ожидает комплект",
+        label="Waveshare Touch AMOLED 1,8\" V1 · Native",
         chip="esp32s3",
-        description="ESP32-S3 / SH8601 / FT3168. Нужен проверенный "
-                    "заводской пакет и аппаратный тест именно версии V1; V2 несовместима.",
+        description="ESP32-S3 / SH8601 / FT3168, 16 МиБ Flash. "
+                    "Чистая установка из отдельного встроенного комплекта; V2 несовместима.",
+        flash_bytes=16 * 1024 * 1024,
         target=True,
     ),
     BoardProfile(

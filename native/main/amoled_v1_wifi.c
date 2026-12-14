@@ -13,13 +13,14 @@
 
 enum wifi_view {
     WIFI_OFF, WIFI_STARTING, WIFI_CONNECTING, WIFI_CONNECTED, WIFI_STOPPING,
-    WIFI_FAILED, WIFI_TIMEOUT, WIFI_SERVICE_ERROR
+    WIFI_FAILED, WIFI_TIMEOUT, WIFI_SERVICE_ERROR, WIFI_CLEANUP_ERROR
 };
 enum { CONNECT_SECONDS = 25 };
 
 static atomic_int view = WIFI_OFF;
 static TaskHandle_t owner;
 static esp_netif_t *netif;
+static bool driver_live; /* Wi-Fi owner only; true until confirmed deinitialized. */
 static wifi_config_t pending; /* LVGL writes before notify; owner consumes it. */
 static lv_obj_t *screen, *return_screen, *status_label, *network_field;
 static lv_obj_t *password_field, *keyboard, *connect_button, *stop_button;
@@ -61,17 +62,26 @@ static esp_err_t prepare_network(void)
     return ESP_OK;
 }
 
+static bool retire_driver(void)
+{
+    if (!driver_live) return true;
+    const esp_err_t err = esp_wifi_deinit();
+    if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_INIT) return false;
+    driver_live = false;
+    return true;
+}
+
 static enum wifi_view connect_until_stopped(void)
 {
     esp_err_t err = prepare_network();
     wifi_init_config_t icfg = WIFI_INIT_CONFIG_DEFAULT();
     icfg.nvs_enable = 0;
-    bool initialized = false, started = false, ip_seen = false;
+    bool start_attempted = false, ip_seen = false;
     esp_event_handler_instance_t wifi_events = NULL, ip_events = NULL;
     enum wifi_view result = WIFI_SERVICE_ERROR;
     if (err == ESP_OK) {
         err = esp_wifi_init(&icfg);
-        initialized = err == ESP_OK;
+        driver_live = err == ESP_OK;
     }
     if (err == ESP_OK)
         err = esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
@@ -83,13 +93,16 @@ static enum wifi_view connect_until_stopped(void)
     if (err == ESP_OK) err = esp_wifi_set_mode(WIFI_MODE_STA);
     if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_STA, &pending);
     medve_v1_wifi_wipe(&pending, sizeof(pending));
-    if (err == ESP_OK) {
-        err = esp_wifi_start();
-        started = err == ESP_OK;
-    }
     uint32_t bits = 0;
-    xTaskNotifyWait(0, UINT32_MAX, &bits, 0);
-    if (bits & CMD_STOP) result = WIFI_OFF;
+    bool cancelled = xTaskNotifyWait(0, UINT32_MAX, &bits, 0) == pdTRUE &&
+                     (bits & CMD_STOP);
+    if (!cancelled && err == ESP_OK) {
+        start_attempted = true;
+        err = esp_wifi_start();
+        cancelled = xTaskNotifyWait(0, UINT32_MAX, &bits, 0) == pdTRUE &&
+                    (bits & CMD_STOP);
+    }
+    if (cancelled) result = WIFI_OFF;
     else if (err == ESP_OK && esp_wifi_connect() == ESP_OK) {
         atomic_store(&view, WIFI_CONNECTING);
         TickType_t start = xTaskGetTickCount();
@@ -119,7 +132,7 @@ static enum wifi_view connect_until_stopped(void)
     }
 
     atomic_store(&view, WIFI_STOPPING);
-    if (started && esp_wifi_stop() == ESP_OK) {
+    if (start_attempted && esp_wifi_stop() == ESP_OK) {
         /* Do not accept another attempt until the old STOP normally drains. */
         const TickType_t stop_start = xTaskGetTickCount();
         const TickType_t stop_limit = pdMS_TO_TICKS(1000);
@@ -132,7 +145,7 @@ static enum wifi_view connect_until_stopped(void)
         esp_event_handler_instance_unregister(IP_EVENT, IP_EVENT_STA_GOT_IP, ip_events);
     if (wifi_events)
         esp_event_handler_instance_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_events);
-    if (initialized && esp_wifi_deinit() != ESP_OK) result = WIFI_SERVICE_ERROR;
+    if (!retire_driver()) result = WIFI_CLEANUP_ERROR;
     /* Stale wake bits cannot belong to a newer session: UI is still STOPPING. */
     xTaskNotifyWait(0, UINT32_MAX, &bits, 0);
     return result;
@@ -143,8 +156,15 @@ static void wifi_owner(void *unused)
     (void)unused;
     for (;;) {
         uint32_t bits;
-        if (xTaskNotifyWait(0, UINT32_MAX, &bits, portMAX_DELAY) == pdTRUE &&
-            (bits & CMD_START)) {
+        if (xTaskNotifyWait(0, UINT32_MAX, &bits, portMAX_DELAY) != pdTRUE)
+            continue;
+        if (atomic_load(&view) == WIFI_CLEANUP_ERROR) {
+            if (bits & CMD_STOP) {
+                atomic_store(&view, WIFI_STOPPING);
+                esp_wifi_stop();
+                atomic_store(&view, retire_driver() ? WIFI_OFF : WIFI_CLEANUP_ERROR);
+            }
+        } else if (bits & CMD_START) {
             if (bits & CMD_STOP) {
                 medve_v1_wifi_wipe(&pending, sizeof(pending));
                 atomic_store(&view, WIFI_OFF);
@@ -173,6 +193,7 @@ static void render(lv_timer_t *timer)
         [WIFI_FAILED] = "Связь не установлена или потеряна",
         [WIFI_TIMEOUT] = "Нет ответа от сети",
         [WIFI_SERVICE_ERROR] = "Не удалось запустить Wi-Fi",
+        [WIFI_CLEANUP_ERROR] = "Wi-Fi не выключился. Повторите.",
     };
     const enum wifi_view s = atomic_load(&view);
     const char *message = form_error ? form_error : labels[s];
@@ -188,6 +209,21 @@ static void dismiss_keyboard(void)
     lv_keyboard_set_textarea(keyboard, NULL);
     lv_obj_add_flag(keyboard, LV_OBJ_FLAG_HIDDEN);
 }
+
+/* Stock LVGL lacks four printable ASCII keys. Keep its lower/upper
+ * layout, and complete the symbols page so passwords are not restricted. */
+static const char *const symbols[] = {
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", LV_SYMBOL_BACKSPACE, "\n",
+    "abc", "+", "&", "/", "*", "=", "%", "!", "?", "#", "<", ">", "\n",
+    "\\", "@", "$", "(", ")", "{", "}", "[", "]", ";", "\"", "'", "\n",
+    "^", "|", "~", "`", LV_SYMBOL_LEFT, " ", LV_SYMBOL_RIGHT, LV_SYMBOL_OK, ""
+};
+static const lv_buttonmatrix_ctrl_t symbol_ctrl[] = {
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2,
+    LV_BUTTONMATRIX_CTRL_NO_REPEAT | 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 4, 1, LV_BUTTONMATRIX_CTRL_NO_REPEAT | 2
+};
 
 static void keyboard_done(lv_event_t *event)
 {
@@ -277,6 +313,7 @@ static lv_obj_t *field(const char *hint, int y, bool secret)
         lv_textarea_set_password_show_time(ta, 0);
     }
     lv_obj_add_event_cb(ta, input_clicked, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(ta, keyboard_done, LV_EVENT_READY, NULL);
     return ta;
 }
 
@@ -304,6 +341,7 @@ void medve_v1_wifi_open(lv_obj_t *home)
         stop_button = button(screen, "Выключить", 82, 195, 152, stop_clicked);
         button(screen, "Назад", 0, 253, 152, go_back);
         keyboard = lv_keyboard_create(screen);
+        lv_keyboard_set_map(keyboard, LV_KEYBOARD_MODE_SPECIAL, symbols, symbol_ctrl);
         lv_obj_set_size(keyboard, lv_pct(100), 182);
         lv_obj_align(keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
         lv_obj_add_event_cb(keyboard, keyboard_done, LV_EVENT_READY, NULL);
