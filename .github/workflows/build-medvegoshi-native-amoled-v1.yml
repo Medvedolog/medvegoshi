@@ -2,7 +2,7 @@ name: MedveGoshi Native AMOLED V1 bench (not hardware validated)
 on:
   workflow_dispatch:
   push:
-    branches: [feature/medvegoshi-native-amoled-v1]
+    branches: [feature/medvegoshi-native-amoled-v1, fix/medvegoshi-native-audit]
 permissions:
   contents: read
 
@@ -24,6 +24,7 @@ jobs:
           python3 native/tools/check_board_contract.py
           python3 native/tools/check_storage_proposal.py
           python3 native/tools/test_partition_guard.py
+          bash native/tests/test_oneclick_storage.sh
           cc -std=c11 -Wall -Wextra -Werror -Inative/main native/tests/test_amoled_v1_geometry.c -o /tmp/test-v1
           /tmp/test-v1
           cc -std=c11 -O2 -Wall -Wextra -Werror -Inative/main native/tests/test_amoled_v1_wifi_policy.c -o /tmp/test-v1-wifi
@@ -48,8 +49,9 @@ jobs:
           cp ota_data_initial.bin medvegoshi_native.bin flash_args kit/
           cp ../sdkconfig.v1-ci kit/BUILD-CONFIG.txt
           cp ../docs/AMOLED-V1-BENCH.md kit/READ-ME-FIRST.md
+          python3 ../tools/package_notices.py kit/LICENSES.txt
           printf '%s\n' "$GITHUB_SHA" > kit/SOURCE-COMMIT.txt
-          (cd kit; sha256sum bootloader/bootloader.bin partition_table/partition-table.bin ota_data_initial.bin medvegoshi_native.bin flash_args BUILD-CONFIG.txt READ-ME-FIRST.md SOURCE-COMMIT.txt > SHA256SUMS; sha256sum --check SHA256SUMS)
+          (cd kit; sha256sum bootloader/bootloader.bin partition_table/partition-table.bin ota_data_initial.bin medvegoshi_native.bin flash_args BUILD-CONFIG.txt READ-ME-FIRST.md SOURCE-COMMIT.txt LICENSES.txt > SHA256SUMS; sha256sum --check SHA256SUMS)
       - uses: actions/upload-artifact@v4
         id: firmware
         with:
@@ -121,7 +123,10 @@ jobs:
           Copy-Item native/docs/AMOLED-V1-BENCH.md build/standalone/READ-ME-FIRST.md
           Copy-Item tools/medvegosher/AMOLED-V1-RU.md build/standalone/
           $sha = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
-          "$sha  MedveGosher-AMOLED-V1.exe" | Set-Content -Encoding ascii build/standalone/SHA256SUMS
+          python native/tools/package_notices.py build/standalone/LICENSES.txt
+          if ($LASTEXITCODE -ne 0) { throw "Attribution packaging failed" }
+          $licenses = (Get-FileHash build/standalone/LICENSES.txt -Algorithm SHA256).Hash.ToLower()
+          @("$sha  MedveGosher-AMOLED-V1.exe", "$licenses  LICENSES.txt") | Set-Content -Encoding ascii build/standalone/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: MedveGosher-Windows-x64-AMOLED-V1-UNTESTED

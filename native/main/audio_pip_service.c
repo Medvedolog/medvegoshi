@@ -60,6 +60,10 @@ typedef struct {
     bool mic_stop_error_logged;
 #endif
     esp_codec_dev_handle_t codec;
+    const audio_codec_if_t *codec_if;
+    const audio_codec_ctrl_if_t *ctrl;
+    const audio_codec_data_if_t *data;
+    const audio_codec_gpio_if_t *gpio;
     QueueHandle_t events;
     i2c_master_bus_handle_t bus;
     volatile bool ready;
@@ -82,6 +86,48 @@ static bool mic_valid;
 static medve_audio_mic_snapshot_t mic_latest;
 #endif
 
+/* Runs on the same task as audio I/O, including after a partial open.
+ * Keep the shared board I2C bus and the published event queue alive.
+ * esp_codec_dev_delete closes the device but does not own its interfaces.
+ */
+static void session_release(pip_audio_session_t *s)
+{
+    gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF);
+    if (s->codec) {
+        esp_codec_dev_delete(s->codec);
+        s->codec = NULL;
+    }
+    if (s->codec_if) {
+        audio_codec_delete_codec_if(s->codec_if);
+        s->codec_if = NULL;
+    }
+    if (s->data) {
+        audio_codec_delete_data_if(s->data);
+        s->data = NULL;
+    }
+    if (s->gpio) {
+        audio_codec_delete_gpio_if(s->gpio);
+        s->gpio = NULL;
+    }
+    if (s->ctrl) {
+        audio_codec_delete_ctrl_if(s->ctrl);
+        s->ctrl = NULL;
+    }
+#if CONFIG_MEDVE_NATIVE_MIC_LAB
+    if (s->rx) {
+        /* May already be stopped by codec close, or never have run. */
+        (void)i2s_channel_disable(s->rx);
+        if (i2s_del_channel(s->rx) == ESP_OK) s->rx = NULL;
+        else ESP_LOGE(TAG, "Failed to release I2S RX after audio error");
+    }
+#endif
+    if (s->tx) {
+        (void)i2s_channel_disable(s->tx);
+        if (i2s_del_channel(s->tx) == ESP_OK) s->tx = NULL;
+        else ESP_LOGE(TAG, "Failed to release I2S TX after audio error");
+    }
+}
+
 /* Called only by the audio task. Construction occurs once per boot. */
 static bool session_open(pip_audio_session_t *s)
 {
@@ -95,8 +141,8 @@ static bool session_open(pip_audio_session_t *s)
 #if !CONFIG_MEDVE_NATIVE_MIC_LAB
     cfg.dma_desc_num = MEDVE_SPEAKER_DMA_DESCRIPTORS;
     cfg.dma_frame_num = MEDVE_SPEAKER_DMA_FRAMES;
-    if (gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF) != ESP_OK) return false;
 #endif
+    if (gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF) != ESP_OK) return false;
 #if CONFIG_MEDVE_NATIVE_MIC_LAB
     /* Source: Xiaozhi LCDWIKI. Allocate RX+TX *together* on I2S0,
      * sharing BCLK, WS, MCLK. No second competing I2S controller. */
@@ -140,41 +186,34 @@ static bool session_open(pip_audio_session_t *s)
         .rx_handle = s->rx,
 #endif
     };
-    const audio_codec_ctrl_if_t *ctrl = audio_codec_new_i2c_ctrl(&i2c_cfg);
-    const audio_codec_data_if_t *data = audio_codec_new_i2s_data(&i2s_cfg);
-    const audio_codec_gpio_if_t *gpio = audio_codec_new_gpio();
-    if (!ctrl || !data || !gpio) return false;
+    if (!(s->ctrl = audio_codec_new_i2c_ctrl(&i2c_cfg))) return false;
+    if (!(s->data = audio_codec_new_i2s_data(&i2s_cfg))) return false;
+    if (!(s->gpio = audio_codec_new_gpio())) return false;
 
     es8311_codec_cfg_t codec_cfg = {
-        .ctrl_if = ctrl,
-        .gpio_if = gpio,
+        .ctrl_if = s->ctrl,
+        .gpio_if = s->gpio,
 #if CONFIG_MEDVE_NATIVE_MIC_LAB
         .codec_mode = ESP_CODEC_DEV_WORK_MODE_BOTH,
 #else
         .codec_mode = ESP_CODEC_DEV_WORK_MODE_DAC,
 #endif
-#if CONFIG_MEDVE_NATIVE_MIC_LAB
-        .pa_pin = BOARD_AUDIO_PA,
-        .pa_reverted = true,
-#else
-        /* The playback task owns the physical amp; codec-open stays silent. */
+        /* Only the audio task may enable PA for playback, even in LAB. */
         .pa_pin = -1,
-#endif
         .master_mode = false,
         .use_mclk = true,
         .mclk_div = 256,
         .hw_gain = { .pa_voltage = 5.0, .codec_dac_voltage = 3.3 },
     };
-    const audio_codec_if_t *codec = es8311_codec_new(&codec_cfg);
-    if (!codec) return false;
+    if (!(s->codec_if = es8311_codec_new(&codec_cfg))) return false;
     esp_codec_dev_cfg_t dev_cfg = {
 #if CONFIG_MEDVE_NATIVE_MIC_LAB
         .dev_type = ESP_CODEC_DEV_TYPE_IN_OUT,
 #else
         .dev_type = ESP_CODEC_DEV_TYPE_OUT,
 #endif
-        .codec_if = codec,
-        .data_if = data,
+        .codec_if = s->codec_if,
+        .data_if = s->data,
     };
     s->codec = esp_codec_dev_new(&dev_cfg);
     if (!s->codec) return false;
@@ -414,8 +453,8 @@ static void pip_audio_task(void *ctx)
 {
     pip_audio_session_t *s = ctx;
     if (!session_open(s)) {
-        gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF);
         s->failed = true;
+        session_release(s);
 #if CONFIG_MEDVE_NATIVE_PIP_AUDIO
         atomic_store(&tone_status,MEDVE_DIAG_AUDIO_ERROR);
 #endif
@@ -442,10 +481,7 @@ static void pip_audio_task(void *ctx)
                 s->ready=false;
                 s->failed=true;
                 atomic_store(&tone_status,MEDVE_DIAG_AUDIO_ERROR);
-                gpio_set_level(BOARD_AUDIO_PA,BOARD_AUDIO_PA_OFF);
-#if CONFIG_MEDVE_NATIVE_MIC_LAB
-                (void)mic_stop(s);
-#endif
+                session_release(s);
                 ESP_LOGE(TAG,"Pip audio owner stopped after write failure");
                 vTaskDelete(NULL);
                 return;

@@ -6,6 +6,8 @@ Do not start this path until the operator visually confirms Waveshare V1.
 import argparse
 from dataclasses import dataclass
 import io
+import json
+import os
 from pathlib import Path
 import re
 from zipfile import ZipFile
@@ -16,6 +18,7 @@ from tools.medvegosher import native_fresh as n
 BOARD = "waveshare-amoled-18-v1"
 ARCHIVE = "firmware.zip"
 PIN = "archive.sha256"
+BACKUP_RECEIPT = "original-flash-receipt.json"
 ZIP_MAX = 8 * 1024 * 1024
 PARTS = (
     ("bootloader/bootloader.bin", 0x0, 0x8000),
@@ -27,6 +30,7 @@ METADATA_LIMITS = {
     "flash_args": 4096,
     "BUILD-CONFIG.txt": 256 * 1024,
     "READ-ME-FIRST.md": 32 * 1024,
+    "LICENSES.txt": 64 * 1024,
     "SOURCE-COMMIT.txt": 128,
     "SHA256SUMS": 4096,
 }
@@ -139,7 +143,19 @@ def load_bundled(root, archive=None):
 
 def install(device, kit, destination, confirm_erase, report=print):
     """Called only with a verified Kit, revision consent, and an already probed ROM."""
-    n.backup_before_erase(device, destination, confirm_erase, report)
+    digest = n.backup_before_erase(device, destination, confirm_erase, report)
+    # This is local provenance for the original dump, not a restore command.
+    receipt = {
+        "schema": 1, "board_profile": BOARD, "target_commit": kit.commit,
+        "backup": n.BACKUP, "flash_bytes": n.FLASH_BYTES, "sha256": digest,
+        "same_board_id_sha256": n.digest(b"medvegosher-v1-flash-backup:" +
+                                         bytes.fromhex(device.mac)),
+    }
+    with (Path(destination) / BACKUP_RECEIPT).open("x", encoding="utf-8") as f:
+        json.dump(receipt, f, indent=2, sort_keys=True)
+        f.write("\n")
+        f.flush()
+        os.fsync(f.fileno())
     report("AMOLED V1: чистая установка " + kit.commit[:8])
     device.erase()
     device.write(kit.images)

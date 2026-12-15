@@ -1,20 +1,17 @@
-# MedveGoshi Native — ESP-IDF N1c LVGL prototype (ES3C28P)
+# MedveGoshi Native — экспериментальные сборки ESP-IDF 5.5.2
 
-**EXPERIMENTAL / HARDWARE UNTESTED.** Native CI now also archives a
-separate **fresh-layout laboratory kit** with bootloader, verified partition
-table and OTA_0 app. This is **NOT** a MedveGosher one-click factory image
-and must not be used as an in-place migration of existing MicroPython
-devices. See [N2T lab bundle](docs/N2T-FRESH-LAB-KIT.md).
+Одна игра на C, отдельные профили плат. Сборка и тесты на компьютере
+не подтверждают работу оборудования.
 
-The build uses ESP-IDF 5.5.2 and targets only LCDWIKI ES3C28P. Pip and
-Ryska have independent C touch-interactive screens. The other 12 play on the
-[shared native Zoo lifecycle screen](docs/N3-ZOO-ADULT-ROSTER.md) with original
-art and isolated life/care saves. All use distinct NVS keys or namespaces on
-the experimentally verified fresh layout; the legacy
-diagnostic firmware remains read-only. Independent host tests verify the
-save isolation and the fresh image manifest. Physical tests pending. The current `main` and `feature/russian-game-ui` MicroPython projects are **unchanged**.
+| Плата | Конфигурация и приёмка |
+| --- | --- |
+| LCDWIKI ES3C28P, IPS 2,8″, ILI9341 / FT6336 / ES8311, 16 МиБ | `sdkconfig.defaults` — диагностика; отдельные варианты для новой разметки, Zoo и звука. См. [стендовую приёмку](docs/N3F4-ES3C28P-HARDWARE-ACCEPTANCE.md). |
+| Waveshare Touch AMOLED 1,8″ **V1**, SH8601 / FT3168 / ES8311, 16 МиБ | `sdkconfig.defaults;sdkconfig.amoled-v1` — стенд со звуком, ручным Wi-Fi и новой разметкой. См. [инструкцию стенда V1](docs/AMOLED-V1-BENCH.md). |
+| Waveshare AMOLED **V2** и IPS 1,83″ | Отдельных C-сборок нет. Образы ES3C28P и V1 не взаимозаменяемы с ними. |
 
-This folder is the first *real C firmware source* for the gradual, unified native migration specified in [the migration TZ](../docs/MEDVEGOSHI-NATIVE-MIGRATION-TZ.md). It targets **LCDWIKI ES3C28P** (ESP32-S3, ILI9341 SPI 240×320, FT6336 family touch, ES8311, 16 MiB flash). Do not use this build for Waveshare IPS 1.83 or AMOLED V1/V2.
+Игра и LVGL работают без MicroPython на устройстве; Python в репозитории нужен
+для эталонных проверок, ресурсов и прошивальщика. Сохранения Пипа, Рыськи и Zoo
+раздельны. Проект и этапы переноса описаны в [ТЗ](../docs/MEDVEGOSHI-NATIVE-MIGRATION-TZ.md).
 
 ## Выбор зверят по картинкам
 
@@ -73,7 +70,7 @@ ES3C28P. Если яйцо уже начато, та же кнопка прод�
 
 **N1c native UI:** LVGL 9.3.0 scrollable Russian HOME (7 items) plus working diagnostics/back navigation; unported Zoo/Pip/CatWalk/other items are disabled on purpose. The UI uses a generated OFL raster Cyrillic font from the existing MedveGoshi assets, RGB565 16-row DMA partial redraws, and FT6336 touch. All UI hardware operation still awaits a physical test.\n\n**N2 foundation:** `components/pip_core/` compiles the vendored, upstream MIT Pip-KeyPet `pet.c`, `face.c` and `voice.c` directly into ESP-IDF with no MicroPython glue. `main/pip_probe.c` confirms the native symbols and logs a disposable non-persisted pet state. **N2a interactive preview:** the original `face_draw()` now paints both eyes to a 220×176 RGB565 LVGL canvas in PSRAM, with live eye movement and genuine `pet_event(PET_STROKE/PET_FEED)` integration. HOME enables `Пип C-ядро` only if canvas allocation succeeds, and the preview offers `Ласка`, `Кормить`, `Играть`, `Назад`; tapping the eyes triggers a surprised reaction and blinking is generated periodically. The prototype still has no save writes, no original full Pip GUI/mood choreography, no audio output and no RTC synchronization; the on-screen title explicitly says `демо`. The simulated clock is monotonic relative to boot and used only for temporary state. Events affect genuine `pet_t` C state; no save-write interface is activated.\n\n**Not implemented**: microphone, complete Pip app, working Zoo/CatWalk, save migration, Wi-Fi, OTA. Those are N1–N6 tasks, not hidden capabilities in this prototype.
 
-## Build locally (not flash)
+## Build locally: LCDWIKI defaults (not flash)
 
 Install and export **ESP-IDF 5.5.2**, then from repository root:
 
@@ -84,7 +81,11 @@ idf.py set-target esp32s3
 idf.py build
 ```
 
-Generated app: `native/build/medvegoshi_native.bin`. Also retain `build/medvegoshi_native.map` for Flash budget. Do not copy the existing MicroPython `es3_game_app.py` into this firmware.
+Generated app: `native/build/medvegoshi_native.bin`. For V1 use a separate build directory and config:
+```bash
+idf.py -B build-v1 -D SDKCONFIG=sdkconfig.v1-ci "-D SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.amoled-v1" build
+```
+ Also retain `build/medvegoshi_native.map` for Flash budget. Do not copy the existing MicroPython `es3_game_app.py` into this firmware.
 
 To compile a **manually enabled audible diagnostic** (for a dedicated lab board only): `idf.py menuconfig` → `MedveGoshi Native diagnostics` → `Enable experimental ES8311 speaker sine test at boot`. Then run `idf.py build`. This mode is disabled in published CI archives. The PA wiring, gain and MCLK must be checked before powering an external speaker.
 

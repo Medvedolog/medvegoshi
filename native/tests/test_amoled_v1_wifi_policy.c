@@ -1,8 +1,61 @@
 #include "amoled_v1_wifi_policy.h"
 #include <assert.h>
 
+/* The exact firmware map is expanded here with stand-ins for LVGL icons. */
+#define LV_SYMBOL_BACKSPACE "<backspace>"
+#define LV_SYMBOL_LEFT "<left>"
+#define LV_SYMBOL_RIGHT "<right>"
+#define LV_SYMBOL_OK "<ok>"
+#define LV_BUTTONMATRIX_CTRL_NO_REPEAT 0x10
+#include "amoled_v1_wifi_keyboard.h"
+
+#define KEY_LABEL(label, ctrl) label,
+#define KEY_NEWLINE "\n",
+static const char *const symbols[] = {
+    MEDVE_V1_WIFI_SYMBOL_KEYS(KEY_LABEL, KEY_NEWLINE) ""
+};
+#undef KEY_LABEL
+#undef KEY_NEWLINE
+#define KEY_CONTROL(label, ctrl) ctrl,
+static const unsigned controls[] = {
+    MEDVE_V1_WIFI_SYMBOL_KEYS(KEY_CONTROL, )
+};
+#undef KEY_CONTROL
+
+static void check_keyboard(void)
+{
+    bool seen[127] = {0};
+    size_t index = 0;
+    unsigned width = 0;
+    for (size_t i = 0; *symbols[i]; ++i) {
+        if (!strcmp(symbols[i], "\n")) {
+            assert(width > 0 && width <= 12);
+            width = 0;
+            continue;
+        }
+        assert(index < sizeof(controls) / sizeof(controls[0]));
+        width += controls[index++] & 0x0f;
+        if (strlen(symbols[i]) == 1) {
+            unsigned char ch = (unsigned char)symbols[i][0];
+            assert(ch >= 32 && ch < 127);
+            assert(!seen[ch]);
+            seen[ch] = true;
+        }
+    }
+    assert(width > 0 && width <= 12);
+    assert(index == sizeof(controls) / sizeof(controls[0]));
+    for (unsigned i = 32; i < 127; ++i) {
+        if ((i >= 'A' && i <= 'Z') || (i >= 'a' && i <= 'z')) continue;
+        assert(seen[i]);
+        char password[] = "example!";
+        password[7] = (char)i;
+        assert(medve_v1_wifi_input_valid("Keenetic-01_home", password));
+    }
+}
+
 int main(void)
 {
+    check_keyboard();
     assert(!medve_v1_wifi_input_valid(NULL, "password"));
     assert(!medve_v1_wifi_input_valid("wifi", NULL));
     assert(!medve_v1_wifi_input_valid("", "password"));

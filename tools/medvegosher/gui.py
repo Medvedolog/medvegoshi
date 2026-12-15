@@ -414,18 +414,18 @@ class Flasher(tk.Tk):
             button.configure(state="normal" if enabled else "disabled")
         self.native_browse_button.configure(state="normal" if enabled else "disabled")
         if self.image_mode.get() == "oneclick":
-            ready = enabled and self.oneclick_available
+            ready = enabled and self.oneclick_available and p.id == "lcdwiki-es3c28p"
             self.factory_button.configure(text="Установить Native с нуля",
                                           state="normal" if ready else "disabled")
             self.verify_button.configure(state="normal" if ready else "disabled")
             for button in (self.update_button, self.micropython_button,
                            self.pet_bench_button, *self.wifi_buttons):
                 button.configure(state="disabled")
-            self.profile_combo.configure(state="disabled")
+            self.profile_combo.configure(state="readonly" if enabled else "disabled")
             self.speed_combo.configure(state="normal" if enabled else "disabled")
             return
         if native:
-            ready = enabled and bool(self.native_zip.get())
+            ready = enabled and p.id == "lcdwiki-es3c28p" and bool(self.native_zip.get())
             self.factory_button.configure(text="1. Бэкап и чистая установка",
                                           state="normal" if ready else "disabled")
             self.update_button.configure(text="2. Записать игру после LittleFS",
@@ -433,7 +433,7 @@ class Flasher(tk.Tk):
             self.verify_button.configure(state="normal" if ready else "disabled")
             for button in (self.micropython_button, self.pet_bench_button, *self.wifi_buttons):
                 button.configure(state="disabled")
-            self.profile_combo.configure(state="disabled")
+            self.profile_combo.configure(state="readonly" if enabled else "disabled")
             self.speed_combo.configure(state="normal" if enabled else "disabled")
             return
         if self._is_v1_bundle():
@@ -520,6 +520,9 @@ class Flasher(tk.Tk):
     def _native_stage(self, initial):
         if self.working or self.image_mode.get() != "native":
             return
+        if self._selected_profile().id != "lcdwiki-es3c28p":
+            messagebox.showwarning("Native", "Выберите профиль LCDWIKI ES3C28P.")
+            return
         port, baud, archive = self.port.get(), self._baud(), self.native_zip.get()
         if baud is None or not port or not archive:
             messagebox.showwarning("Native", "Выберите COM-порт, скорость и проверенный ZIP.")
@@ -552,10 +555,10 @@ class Flasher(tk.Tk):
             with native_fresh.connect(port, baud, self._report) as device:
                 if initial:
                     # Modal confirmation asks only for consent; the verified
-                    # serial session remains open and no COM selection occurs here.
-                    native_fresh.initial_install(device, images, folder, lambda: bool(
-                        self._prompt_device("Полный дамп прочитан дважды и проверен. "
-                        "Стереть ВСЮ Flash, включая заводскую прошивку и сохранения?")),
+                    # serial session stays open; a changed UI port cancels erase.
+                    native_fresh.initial_install(device, images, folder, lambda:
+                        self._prompt_device(f"Полный дамп платы на {port} прочитан дважды и проверен. "
+                        "Стереть ВСЮ Flash, включая заводскую прошивку и сохранения?") == port,
                         self._report)
                     self._report("Проверьте экран и тач. В «Хранилище (новое)» нажмите "
                                  "«Подготовить» дважды; затем выберите этап 2. "
@@ -684,6 +687,9 @@ class Flasher(tk.Tk):
     def _install_oneclick(self):
         if self.working or not self.oneclick_available:
             return
+        if self._selected_profile().id != "lcdwiki-es3c28p":
+            messagebox.showwarning("Native", "Выберите профиль LCDWIKI ES3C28P.")
+            return
         port, baud = self.port.get(), self._baud()
         if not port or baud is None:
             messagebox.showwarning("Native", "Выберите COM-порт и скорость.")
@@ -697,9 +703,9 @@ class Flasher(tk.Tk):
             return
         def operation():
             with native_fresh.connect(port, baud, self._report) as device:
-                oneclick.install(device, self.oneclick_dir, folder, lambda: bool(
-                    self._prompt_device("Полный дамп прочитан дважды и проверен. "
-                    "Стереть ВСЮ Flash, включая заводскую прошивку и сохранения?")),
+                oneclick.install(device, self.oneclick_dir, folder, lambda:
+                    self._prompt_device(f"Полный дамп платы на {port} прочитан дважды и проверен. "
+                    "Стереть ВСЮ Flash, включая заводскую прошивку и сохранения?") == port,
                     self._report)
         self._start("Чистая установка Native", operation)
 
@@ -797,7 +803,8 @@ class Flasher(tk.Tk):
                 "Плата: %s\nФайл: %s\nАдрес: %s\nРазмер: %d байт\n"
                 "SHA256: %s\n\n"
                 "Это внешний BIN. MedveGosher НЕ проверяет его поддержку "
-                "дисплея, распиновку, разделы и сохранения. Восстановление "
+                "дисплея, распиновку, разделы и сохранения. ROM не различает ревизии платы; "
+                "сверьте маркировку, в том числе AMOLED V1 и V2. Восстановление "
                 "из предыдущей версии не выполняется.\n\n"
                 "Убедитесь, что файл и адрес предназначены для вашей платы. Записать?" %
                 (profile.label, image.path.name, hex(image.offset),
@@ -811,7 +818,8 @@ class Flasher(tk.Tk):
                         lambda: core.flash_external(
                             port, image.path, offset=image.offset,
                             report=self._report, baud=baud, profile=profile,
-                            acknowledged=True, progress=self._progress), flashing=True)
+                            acknowledged=True, progress=self._progress,
+                            expected_image=image), flashing=True)
             return
         profile = profiles.require_flashable(profile)
         if not self.port.get():
@@ -1018,12 +1026,18 @@ def main():
             window.update_idletasks()
             assert window.native_panel.winfo_manager() == "pack"
             assert window.bundle_panel.winfo_manager() == ""
-            assert str(window.profile_combo.cget("state")) == "disabled", repr(window.profile_combo.cget("state"))
+            assert str(window.profile_combo.cget("state")) == "readonly", repr(window.profile_combo.cget("state"))
             assert str(window.factory_button.cget("state")) == "disabled", repr(window.factory_button.cget("state"))
             window.native_zip.set("mock-native.zip")
             assert str(window.factory_button.cget("state")) == "normal", repr(window.factory_button.cget("state"))
             assert str(window.update_button.cget("state")) == "normal", repr(window.update_button.cget("state"))
             assert str(window.wifi_buttons[0].cget("state")) == "disabled", repr(window.wifi_buttons[0].cget("state"))
+            # The wrong profile never exposes either Native install action.
+            window.profile_choice.set(profiles.BY_ID[native_v1.BOARD].label)
+            window._profile_changed()
+            assert str(window.factory_button.cget("state")) == "disabled"
+            assert str(window.update_button.cget("state")) == "disabled"
+            window.profile_choice.set(profiles.DEFAULT_PROFILE.label)
             window.image_mode.set("bundled")
             window._source_changed()
             assert window.native_panel.winfo_manager() == ""

@@ -285,8 +285,8 @@ void app_main(void)
 
     /* PA is active-LOW: hold disabled before any peripheral initialization.
        N0 does not enable DAC, start I2S or write ES8311 registers. */
-    ESP_ERROR_CHECK(gpio_set_direction(BOARD_AUDIO_PA, GPIO_MODE_OUTPUT));
     ESP_ERROR_CHECK(gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF));
+    ESP_ERROR_CHECK(gpio_set_direction(BOARD_AUDIO_PA, GPIO_MODE_OUTPUT));
 
 #if CONFIG_MEDVE_NATIVE_FRESH_AUTO_BLANK
     if (!medve_storage_boot_oneclick()) {

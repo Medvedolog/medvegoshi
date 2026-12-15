@@ -376,15 +376,39 @@ def local_firmware_bins(directory):
     return tuple(sorted(set(found), key=lambda s: s.casefold()))
 
 
-def flash_external(port, image, offset="0x0", report=print, baud=SPEED,
-                   esptool_module=None, profile=DEFAULT_PROFILE, probe_fn=None,
-                   acknowledged=False, progress=None):
-    """Expert mode for older / third-party images with explicit user consent.
+def _check_external_rom(rom, profile):
+    chip = rom.CHIP_NAME.lower().replace("-", "")
+    if chip != profile.chip:
+        raise RuntimeError("Выбранный профиль не соответствует обнаруженному процессору")
+    if rom.secure_download_mode:
+        raise RuntimeError("Безопасный режим загрузки: ручная запись запрещена")
+    try:
+        if chip == "esp32":
+            # The original ESP32 ROM has no GET_SECURITY_INFO command;
+            # esptool's ESP32ROM reads the corresponding eFuses directly.
+            protected = (rom.get_secure_boot_enabled() or
+                         rom.get_flash_encryption_enabled())
+        else:
+            info = rom.get_security_info()
+            secure = info["parsed_flags"]["SECURE_BOOT_EN"]
+            count = info["flash_crypt_cnt"]
+            if not isinstance(secure, bool) or type(count) is not int or count < 0:
+                raise ValueError("Неизвестный ответ ROM")
+            protected = secure or bool(count.bit_count() % 2)
+    except Exception as exc:
+        raise RuntimeError("Не удалось проверить Secure Boot и шифрование Flash") from exc
+    if protected:
+        raise RuntimeError("Secure Boot / шифрование Flash: ручная запись запрещена")
+    return chip
 
-    Writes arbitrary BIN data; do not apply MedveGoshi app bundle checks.
-    It still requires a ROM chip/Flash probe, matching family, in-bounds
-    address and file length. There is NO implied support for foreign Wi-Fi
-    provisioning or preserving game files across incompatible firmwares.
+
+def flash_external(port, image, offset="0x0", report=print, baud=SPEED,
+                   profile=DEFAULT_PROFILE, acknowledged=False, progress=None,
+                   expected_image=None, cmds_module=None):
+    """Expert mode: probe, write and compare bytes on a single serial session.
+
+    The operator must identify the PCB; ROM only knows the silicon and Flash.
+    Reboot only after successful readback of the exact acknowledged bytes.
     """
     p = get_profile(profile)
     if acknowledged is not True:
@@ -393,34 +417,59 @@ def flash_external(port, image, offset="0x0", report=print, baud=SPEED,
         raise ValueError("Выберите COM-порт")
     baud = parse_baud(baud)
     draft = inspect_external_bin(image, offset)
-    if esptool_module is None:
-        import esptool as esptool_module
-    detected = (probe_fn(port) if probe_fn is not None
-                else probe(port, report=report, esptool_module=esptool_module))
-    if not isinstance(detected, ProbeResult) or detected.chip != p.chip:
-        raise RuntimeError("Выбранный профиль не соответствует обнаруженному процессору")
-    checked = inspect_external_bin(draft.path, draft.offset, detected.flash_bytes)
-    if checked.sha256 != draft.sha256 or checked.size != draft.size:
-        raise RuntimeError("Файл BIN изменился во время проверки")
-    report("ВНЕШНИЙ ОБРАЗ: %s (%d байт), адрес %s" %
-           (checked.path.name, checked.size, hex(checked.offset)))
-    report("SHA256: " + checked.sha256)
-    if not checked.starts_with_esp_header:
-        report("ПРЕДУПРЕЖДЕНИЕ: нет ESP image header в начале BIN; "
-               "объединённые файлы могут иметь другой заголовок.")
-    report("Профиль: %s, чип: %s, Flash: %d МиБ" %
-           (p.label, detected.chip, detected.flash_bytes // (1024 * 1024)))
-    args = ["--chip", detected.chip, "--port", port, "--baud", str(baud),
-            "--before", "default-reset", "--after", "hard-reset",
-            "write-flash", hex(checked.offset), str(checked.path)]
-    try:
-        with _esptool_flash_progress(progress), contextlib.redirect_stdout(_Reporter(report, progress)), contextlib.redirect_stderr(_Reporter(report, progress)):
-            esptool_module.main(args)
-    except SystemExit as exc:
-        if exc.code not in (0, None):
-            raise RuntimeError("Ошибка записи стороннего BIN: %s" % exc.code) from exc
-    report("BIN записан. Корректность запуска сторонней прошивки не проверена.")
-    return checked
+    if expected_image is not None and draft != expected_image:
+        raise RuntimeError("Файл BIN изменился после подтверждения")
+    if cmds_module is None:
+        from esptool import cmds as cmds_module
+
+    if report is print:
+        output = sys.stdout
+        report = lambda line: print(line, file=output)
+    capture = _Reporter(report, progress)
+    with _esptool_flash_progress(progress), contextlib.redirect_stdout(capture), contextlib.redirect_stderr(capture):
+        rom = cmds_module.detect_chip(port)
+        try:
+            chip = _check_external_rom(rom, p)
+            esp = cmds_module.run_stub(rom)
+            if not esp.IS_STUB:
+                raise RuntimeError("Нет доступа к контрольному чтению Flash: запись запрещена")
+            if baud != 115200:
+                esp.change_baud(baud)
+            cmds_module.attach_flash(esp)
+            capacity = cmds_module.detect_flash_size(esp)
+            match = re.fullmatch(r"([1-9][0-9]*)(KB|MB)", capacity or "")
+            if not match:
+                raise RuntimeError("Не удалось определить объём Flash")
+            flash_bytes = int(match[1]) * (1024 if match[2] == "KB" else 1024**2)
+            if p.flash_bytes and flash_bytes != p.flash_bytes:
+                raise RuntimeError("Объём Flash не совпадает с выбранным профилем")
+            if draft.offset >= flash_bytes or draft.size > flash_bytes - draft.offset:
+                raise BundleError("BIN не помещается во Flash по выбранному адресу")
+            # Do not let esptool reopen a mutable path after approval.
+            with draft.path.open("rb") as stream:
+                data = stream.read(draft.size + 1)
+            if len(data) != draft.size or hashlib.sha256(data).hexdigest() != draft.sha256:
+                raise RuntimeError("Файл BIN изменился во время проверки")
+
+            report("ВНЕШНИЙ ОБРАЗ: %s (%d байт), адрес %s" %
+                   (draft.path.name, draft.size, hex(draft.offset)))
+            report("SHA256: " + draft.sha256)
+            if not draft.starts_with_esp_header:
+                report("ПРЕДУПРЕЖДЕНИЕ: нет ESP image header в начале BIN.")
+            report("Профиль: %s, чип: %s, Flash: %s" % (p.label, chip, capacity))
+            cmds_module.write_flash(esp, [(draft.offset, data)])
+            for pos in range(0, len(data), 1024 * 1024):
+                expected = data[pos:pos + 1024 * 1024]
+                readback = cmds_module.read_flash(
+                    esp, draft.offset + pos, len(expected), no_progress=True)
+                if readback != expected:
+                    raise RuntimeError("Контрольное чтение Flash не совпало; перезагрузка отменена")
+            esp.hard_reset()
+        finally:
+            rom._port.close()
+            capture.flush()
+    report("BIN записан и сверен. Запуск сторонней прошивки не проверен.")
+    return draft
 
 
 class _Capture(io.TextIOBase):

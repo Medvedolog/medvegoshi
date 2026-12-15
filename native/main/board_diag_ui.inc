@@ -81,7 +81,7 @@ static void diag_poll(void)
         diag_status=medve_audio_diag_state();
         const char *lines[]={"Звук недоступен в этом билде.","Тон не поставлен в очередь.\nПопробуй ещё раз.",
                             "Тон 880 Гц: воспроизведение…","Тон 880 Гц выведен.\nСлышимость проверь на слух.",
-                            "Звук: ошибка ES8311/I²S.\nСм. USB-журнал."};
+                            "Звук: ошибка ES8311/I2S.\nСм. USB-журнал."};
         diag_notice(lines[diag_status]);
     }
 #if !CONFIG_MEDVE_NATIVE_AMOLED_V1
@@ -192,12 +192,14 @@ static void diag_pages(void)
     lv_obj_set_style_border_width(diag_colors,0,0);
     lv_obj_remove_flag(diag_colors,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_pos(diag_colors,0,32);
-    lv_obj_set_size(diag_colors,240,190);
+    lv_obj_set_size(diag_colors,BOARD_LCD_WIDTH,190);
     const uint32_t rgb[]={0xff0000,0x00ff00,0x0000ff};
     for(unsigned i=0;i<3;++i) {
         lv_obj_t *bar=lv_obj_create(diag_colors);
-        lv_obj_set_pos(bar,80*(int)i,0);
-        lv_obj_set_size(bar,80,190);
+        const int x=BOARD_LCD_WIDTH*(int)i/3;
+        const int end=BOARD_LCD_WIDTH*((int)i+1)/3;
+        lv_obj_set_pos(bar,x,0);
+        lv_obj_set_size(bar,end-x,190);
         lv_obj_set_style_bg_color(bar,lv_color_hex(rgb[i]),0);
         lv_obj_set_style_border_width(bar,0,0);
         lv_obj_set_style_radius(bar,0,0);

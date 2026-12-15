@@ -194,12 +194,12 @@ bool medve_game_drawer_create(medve_game_drawer_t *d,lv_obj_t *page,
     d->leave_ctx=context;
     d->scrim=lv_obj_create(page);
     lv_obj_set_pos(d->scrim,0,0);
-    lv_obj_set_size(d->scrim,WIDTH,320);
+    lv_obj_set_size(d->scrim,lv_pct(100),lv_pct(100));
     lv_obj_set_style_bg_color(d->scrim,lv_color_hex(0x000000),0);
     lv_obj_set_style_bg_opa(d->scrim,LV_OPA_50,0);
     lv_obj_set_style_border_width(d->scrim,0,0);
     lv_obj_remove_flag(d->scrim,LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(d->scrim,LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(d->scrim,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_HIDDEN);
 
     d->panel=lv_obj_create(page);
     lv_obj_set_size(d->panel,WIDTH,SHEET_HEIGHT);

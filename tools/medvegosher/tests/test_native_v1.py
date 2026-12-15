@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import struct
 import tempfile
@@ -36,6 +37,7 @@ def kit_files():
         b"CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING=y\nCONFIG_MEDVE_NATIVE_ZOO_COMPANION=y\n"
         b"CONFIG_MEDVE_NATIVE_AMOLED_V1_WIFI=y\nCONFIG_MEDVE_NATIVE_PIP_AUDIO=y\n",
         "READ-ME-FIRST.md": b"test",
+        "LICENSES.txt": b"test notices",
         "SOURCE-COMMIT.txt": SHA.encode() + b"\n",
     }
 
@@ -124,6 +126,39 @@ class V1Tests(unittest.TestCase):
         self.assertEqual(self.device.erased, 1)
         self.assertEqual(self.device.reboots, 1)
         self.assertEqual(self.device.read(0x620000, 8192), b"\xff" * 8192)
+
+    def test_interruption_preserves_only_original_backup_provenance(self):
+        self.archive_with()
+        kit = v1.load_bundled(self.root)
+
+        def interrupted(_):
+            self.assertEqual(self.device.erased, 1)
+            receipt = json.loads((self.backup / v1.BACKUP_RECEIPT).read_text())
+            self.assertEqual(receipt["board_profile"], v1.BOARD)
+            self.assertEqual(receipt["target_commit"], SHA)
+            self.assertEqual(receipt["backup"], n.BACKUP)
+            original = (self.backup / n.BACKUP).read_bytes()
+            self.assertEqual(receipt["flash_bytes"], len(original))
+            self.assertEqual(receipt["sha256"], n.digest(original))
+            self.assertEqual(len(receipt["same_board_id_sha256"]), 64)
+            self.assertNotIn(self.device.mac, json.dumps(receipt))
+            raise OSError("USB disconnected")
+
+        self.device.write = interrupted
+        with self.assertRaisesRegex(OSError, "USB disconnected"):
+            v1.install(self.device, kit, self.backup, lambda: True, lambda _: None)
+        self.assertEqual(self.device.reboots, 0)
+
+    def test_cannot_save_receipt_means_no_erase(self):
+        self.archive_with()
+        kit = v1.load_bundled(self.root)
+        def confirm():
+            (self.backup / v1.BACKUP_RECEIPT).mkdir()
+            return True
+
+        with self.assertRaises(FileExistsError):
+            v1.install(self.device, kit, self.backup, confirm, lambda _: None)
+        self.assertEqual(self.device.erased, 0)
 
     def test_abort_mismatching_backup_and_cancel(self):
         self.archive_with()

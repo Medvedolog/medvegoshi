@@ -17,8 +17,13 @@ typedef struct node {
 } lv_obj_t;
 enum { ESP_OK=0, LV_OBJ_FLAG_HIDDEN=1, LV_OBJ_FLAG_CLICKABLE=2,
        LV_OBJ_FLAG_SCROLLABLE=4, LV_ALIGN_TOP_MID=5, LV_EVENT_CLICKED=6,
-       MALLOC_CAP_INTERNAL=1, MALLOC_CAP_8BIT=2, MALLOC_CAP_SPIRAM=4,
-       BOARD_LCD_WIDTH=240, BOARD_LCD_HEIGHT=320 };
+       MALLOC_CAP_INTERNAL=1, MALLOC_CAP_8BIT=2, MALLOC_CAP_SPIRAM=4 };
+#ifndef BOARD_LCD_WIDTH
+#define BOARD_LCD_WIDTH 240
+#endif
+#ifndef BOARD_LCD_HEIGHT
+#define BOARD_LCD_HEIGHT 320
+#endif
 typedef enum {
     MEDVE_DIAG_AUDIO_OFF, MEDVE_DIAG_AUDIO_READY, MEDVE_DIAG_AUDIO_BUSY,
     MEDVE_DIAG_AUDIO_SENT, MEDVE_DIAG_AUDIO_ERROR
@@ -89,6 +94,14 @@ int main(void)
 {
     screen_diag=make_page();
     diag_pages();
+    assert(diag_colors->w==BOARD_LCD_WIDTH);
+    int end=0;
+    for (unsigned i=0;i<size;++i) {
+        if(pool[i].parent!=diag_colors)continue;
+        assert(pool[i].x==end && pool[i].w>0);
+        end+=pool[i].w;
+    }
+    assert(end==BOARD_LCD_WIDTH);
     visible=screen_diag;
     assert(!audio_requests && !sd_requests);
     pick(DIAG_SCREEN);

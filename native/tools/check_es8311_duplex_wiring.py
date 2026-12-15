@@ -39,7 +39,24 @@ disable_rx=audio.index("i2s_channel_disable(s->rx)",post_open)
 mic_read=audio.index("static void mic_poll(",disable_rx)
 assert post_open<disable_rx<mic_read
 assert "if(i2s_channel_disable(s->rx)!=ESP_OK)" in audio
-assert audio.index("esp_codec_dev_open(s->codec, &sample)") < audio.index("i2s_channel_disable(s->rx)") < audio.index("esp_codec_dev_set_in_gain(")
+assert post_open < disable_rx < audio.index("esp_codec_dev_set_in_gain(",disable_rx)
+# Pin PA to the task even on the duplex LAB path; codec startup is silent.
+session_open=audio[audio.index("static bool session_open("):post_open]
+assert ".pa_pin = -1," in session_open
+assert ".pa_pin = BOARD_AUDIO_PA" not in session_open
+# The underlying codec device may have partially opened before reporting
+# failure. Release it and its borrowed interfaces before deleting I2S.
+release=audio[audio.index("static void session_release("):audio.index("static bool session_open(")]
+order=("gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_OFF)",
+       "esp_codec_dev_delete(s->codec)", "audio_codec_delete_codec_if(s->codec_if)",
+       "audio_codec_delete_data_if(s->data)", "audio_codec_delete_gpio_if(s->gpio)",
+       "audio_codec_delete_ctrl_if(s->ctrl)", "i2s_del_channel(s->tx)")
+assert list(map(release.index,order))==sorted(map(release.index,order))
+assert "i2s_del_channel(s->rx)" in release
+assert "i2c_del_master_bus(" not in release and "vQueueDelete(" not in release
+task=audio[audio.index("static void pip_audio_task("):audio.index("bool medve_audio_pip_start(")]
+assert task.count("session_release(s);")==2 and task.count("vTaskDelete(NULL)")==2
+assert task.index("session_release(s);")<task.index("vTaskDelete(NULL)")
 assert "int16_t mono[FRAMES]={0};" in audio
 mic_button_callback=ui[ui.index("static void lab_mic_cb("):
                        ui.index("static void lab_toggle_cb(")]

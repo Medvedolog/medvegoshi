@@ -2,6 +2,7 @@
  * cloud endpoint. Radio initialization and connection run off the UI task. */
 #include "amoled_v1_wifi.h"
 #include "amoled_v1_wifi_policy.h"
+#include "amoled_v1_wifi_keyboard.h"
 
 #include "esp_event.h"
 #include "esp_netif.h"
@@ -210,20 +211,18 @@ static void dismiss_keyboard(void)
     lv_obj_add_flag(keyboard, LV_OBJ_FLAG_HIDDEN);
 }
 
-/* Stock LVGL lacks four printable ASCII keys. Keep its lower/upper
- * layout, and complete the symbols page so passwords are not restricted. */
+#define KEY_LABEL(label, ctrl) label,
+#define KEY_NEWLINE "\n",
 static const char *const symbols[] = {
-    "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", LV_SYMBOL_BACKSPACE, "\n",
-    "abc", "+", "&", "/", "*", "=", "%", "!", "?", "#", "<", ">", "\n",
-    "\\", "@", "$", "(", ")", "{", "}", "[", "]", ";", "\"", "'", "\n",
-    "^", "|", "~", "`", LV_SYMBOL_LEFT, " ", LV_SYMBOL_RIGHT, LV_SYMBOL_OK, ""
+    MEDVE_V1_WIFI_SYMBOL_KEYS(KEY_LABEL, KEY_NEWLINE) ""
 };
+#undef KEY_LABEL
+#undef KEY_NEWLINE
+#define KEY_CONTROL(label, ctrl) ctrl,
 static const lv_buttonmatrix_ctrl_t symbol_ctrl[] = {
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2,
-    LV_BUTTONMATRIX_CTRL_NO_REPEAT | 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 4, 1, LV_BUTTONMATRIX_CTRL_NO_REPEAT | 2
+    MEDVE_V1_WIFI_SYMBOL_KEYS(KEY_CONTROL, )
 };
+#undef KEY_CONTROL
 
 static void keyboard_done(lv_event_t *event)
 {

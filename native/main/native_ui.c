@@ -200,6 +200,16 @@ static esp_err_t send_param4(const uint8_t *bytes, size_t count)
 
 #endif
 
+#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+static void amoled_v1_rounder(lv_event_t *event)
+{
+    lv_area_t *area = lv_event_get_param(event);
+    /* LVGL 9.3 also raises this event for a synthetic max-row probe, so
+       narrow partial strips are rounded down to an even capacity by LVGL. */
+    medve_v1_round_area(&area->x1,&area->y1,&area->x2,&area->y2);
+}
+#endif
+
 static void display_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *pixel_map)
 {
     const int32_t w = area->x2 - area->x1 + 1;
@@ -207,8 +217,11 @@ static void display_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *pi
     const uint32_t pixels = (uint32_t)(w * h);
 #if CONFIG_MEDVE_NATIVE_AMOLED_V1
     BENCH_IO_START();
-    lv_draw_sw_rgb565_swap(pixel_map,pixels);
-    esp_err_t result=medve_v1_flush(area->x1,area->y1,area->x2,area->y2,pixel_map);
+    esp_err_t result = ESP_ERR_INVALID_ARG;
+    if (medve_v1_window_valid(area->x1,area->y1,area->x2,area->y2)) {
+        lv_draw_sw_rgb565_swap(pixel_map,pixels);
+        result=medve_v1_flush(area->x1,area->y1,area->x2,area->y2,pixel_map);
+    }
 #else
     const uint8_t column[] = {
         (uint8_t)(area->x1 >> 8), (uint8_t)area->x1,
@@ -666,37 +679,72 @@ static void lab_poll(void)
 #endif
 
 #if CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING
+static void storage_render(void)
+{
+    medve_storage_provision_state_t state = medve_storage_provision_state();
+    const char *status;
+    switch (state) {
+    case MEDVE_STORAGE_BUSY:
+        status = "Подготовка LittleFS…\nНе отключайте питание.";
+        break;
+    case MEDVE_STORAGE_READY:
+        status = "LittleFS подготовлена.";
+        break;
+    case MEDVE_STORAGE_FAILED:
+        status = "Подготовка не удалась.\nСм. USB-журнал.";
+        break;
+    default:
+        status = medve_storage_is_mounted()
+            ? "LittleFS уже смонтирована.\nПовторная инициализация запрещена."
+            : "Создать хранилище?\nТолько для новой чистой Flash.\nДва нажатия для подтверждения.";
+        break;
+    }
+    lv_label_set_text(storage_label, status);
+    if (state == MEDVE_STORAGE_IDLE && !medve_storage_is_mounted())
+        lv_obj_remove_state(storage_confirm_button, LV_STATE_DISABLED);
+    else
+        lv_obj_add_state(storage_confirm_button, LV_STATE_DISABLED);
+}
+
+static void storage_poll_cb(lv_timer_t *timer)
+{
+    if (medve_storage_provision_state() != MEDVE_STORAGE_BUSY) {
+        storage_render();
+        lv_timer_delete(timer);
+    }
+}
+
 static void storage_confirm_cb(lv_event_t *event)
 {
     (void)event;
+    if (medve_storage_provision_state() != MEDVE_STORAGE_IDLE ||
+        medve_storage_is_mounted()) return;
     if (!storage_armed) {
         storage_armed = true;
         lv_label_set_text(storage_label,
             "ВНИМАНИЕ: только новая Flash!\n"
             "Проверьте пустой раздел.\n"
             "Повторите нажатие.");
-        lv_obj_add_flag(storage_confirm_button, LV_OBJ_FLAG_CLICKABLE);
         return;
     }
     storage_armed = false;
-    const bool created = medve_storage_provision_blank(true);
-    lv_label_set_text(storage_label, created
-        ? "LittleFS подготовлена.\nДанные не затронуты."
-        : "Отказ: раздел не пуст\nили схема не совпала.\nНичего не стирали.");
-    lv_obj_add_state(storage_confirm_button, LV_STATE_DISABLED);
+    /* Reserve the UI completion poll before starting any flash operation. */
+    lv_timer_t *timer = lv_timer_create(storage_poll_cb, 100, NULL);
+    if (!timer || !medve_storage_provision_start(true)) {
+        if (timer) lv_timer_delete(timer);
+        storage_render();
+        lv_label_set_text(storage_label,
+            "Не удалось начать подготовку.\nПовторите оба нажатия.");
+        return;
+    }
+    storage_render();
 }
 
 static void storage_cb(lv_event_t *event)
 {
     (void)event;
     storage_armed = false;
-    lv_label_set_text(storage_label,
-        medve_storage_is_mounted()
-        ? "LittleFS уже смонтирована.\nПовторная инициализация запрещена."
-        : "Создать хранилище?\nТолько для новой чистой Flash.\nДва нажатия для подтверждения.");
-    if (!medve_storage_is_mounted())
-        lv_obj_remove_state(storage_confirm_button, LV_STATE_DISABLED);
-    else lv_obj_add_state(storage_confirm_button, LV_STATE_DISABLED);
+    storage_render();
     lv_screen_load(screen_storage);
 }
 #endif
@@ -906,6 +954,9 @@ void medve_native_ui_run(spi_device_handle_t spi,
     lv_display_set_buffers(display, drawbuf, NULL, buffer_size,
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(display, display_flush);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+    lv_display_add_event_cb(display, amoled_v1_rounder, LV_EVENT_INVALIDATE_AREA, NULL);
+#endif
 
     lv_indev_t *input = lv_indev_create();
     lv_indev_set_type(input, LV_INDEV_TYPE_POINTER);

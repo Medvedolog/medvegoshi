@@ -1,3 +1,4 @@
+#include "sdkconfig.h"
 #include "esp_partition.h"
 #include "esp_littlefs.h"
 #include "native_storage.h"
@@ -62,12 +63,70 @@ esp_err_t esp_vfs_littlefs_register(const esp_vfs_littlefs_conf_t *cfg)
     ++mounts;
     return scenario == 'M' ? ESP_OK : -1;
 }
+#if CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING
+#include "freertos/task.h"
+static void (*queued)(void *);
+static unsigned launches, deletes;
+
+int xTaskCreate(void (*run)(void *), const char *name, unsigned stack,
+                void *arg, unsigned priority, void *handle)
+{
+    assert(run && name && stack >= 4096 && !arg && priority > 0 && !handle);
+    assert(!queued && !read_bytes && !formats);
+    ++launches;
+    if (scenario == 'T') return 0;
+    queued = run;
+    return pdPASS;
+}
+
+void vTaskDelete(void *handle) { assert(!handle); ++deletes; }
+#endif
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
     scenario = argv[1][0];
     if (scenario == 'L') parts[1].address += 0x1000;
     if (scenario == 'W') parts[5].readonly = true;
+#if CONFIG_MEDVE_NATIVE_FRESH_PROVISIONING
+    assert(medve_storage_provision_state() == MEDVE_STORAGE_IDLE);
+    assert(!medve_storage_provision_start(false));
+    assert(!launches && !read_bytes && !formats);
+    if (scenario == 'M') {
+        assert(medve_storage_mount_fresh());
+        assert(!medve_storage_provision_start(true));
+        assert(mounts == 1 && !launches && !read_bytes && !formats);
+        puts("manual provisioning existing filesystem OK");
+        return 0;
+    }
+    if (scenario == 'L' || scenario == 'W')
+        assert(!medve_storage_mount_fresh());
+    if (scenario == 'T') {
+        assert(!medve_storage_provision_start(true));
+        assert(medve_storage_provision_state() == MEDVE_STORAGE_IDLE);
+        assert(!queued && !read_bytes && !formats);
+        /* Allocation failure leaves intact storage and permits a retry. */
+        scenario = 'B';
+    }
+    const char shown = argv[1][0];
+    const unsigned before = launches;
+    assert(medve_storage_provision_start(true));
+    assert(medve_storage_provision_state() == MEDVE_STORAGE_BUSY);
+    assert(!medve_storage_provision_start(true));
+    assert(queued && launches == before + 1 && !read_bytes && !formats);
+    queued(NULL);
+    assert(deletes == 1);
+    assert(!medve_storage_provision_start(true));
+    assert(medve_storage_provision_state() ==
+           (scenario == 'B' ? MEDVE_STORAGE_READY : MEDVE_STORAGE_FAILED));
+    assert(medve_storage_is_mounted() == (scenario == 'B'));
+    assert(formats == (unsigned)(scenario == 'B' || scenario == 'P'));
+    assert(!mounts);
+    if (scenario == 'L' || scenario == 'W') assert(!read_bytes);
+    if (scenario == 'D') assert(read_bytes == parts[5].size && yields > 0);
+    if (scenario == 'R') assert(read_bytes == 1024);
+    printf("manual provisioning scenario %c OK\n", shown);
+#else
     bool ok = medve_storage_boot_oneclick();
     assert(ok == (scenario == 'B' || scenario == 'M'));
     assert(ok == medve_storage_is_mounted());
@@ -82,5 +141,6 @@ int main(int argc, char **argv)
         assert(mounts == 1 && formats == (unsigned)(scenario == 'B'));
     }
     printf("one-click storage scenario %c OK\n", scenario);
+#endif
     return 0;
 }

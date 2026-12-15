@@ -247,58 +247,130 @@ class ExternalFirmwareTests(unittest.TestCase):
         with self.assertRaises(core.BundleError):
             core.inspect_external_bin(self.image.with_suffix(".zip"), "0x0")
 
-    def test_foreign_bin_can_flash_matching_generic_esp32(self):
-        calls = []
-        class Stub:
-            def main(self, args):
-                calls.append(args)
+    class FlashSession:
+        def __init__(self, chip="ESP32-C3", size="4MB"):
+            self.CHIP_NAME = chip
+            self.size = size
+            self._port = self
+            self.calls = []
+            self.secure_download_mode = False
+            self.secure = False
+            self.crypt = 0
+            self.IS_STUB = True
+            self.corrupt = False
+            self.security_error = False
+
+        def detect_chip(self, port):
+            self.calls.append(("open", port))
+            return self
+
+        def get_security_info(self):
+            if self.security_error:
+                raise RuntimeError("no response")
+            return {"parsed_flags": {"SECURE_BOOT_EN": self.secure},
+                    "flash_crypt_cnt": self.crypt}
+
+        def run_stub(self, rom):
+            assert rom is self
+            self.calls.append(("stub",))
+            return self
+
+        def attach_flash(self, esp):
+            assert esp is self
+
+        def detect_flash_size(self, esp):
+            assert esp is self
+            return self.size
+
+        def change_baud(self, baud):
+            self.calls.append(("baud", baud))
+
+        def write_flash(self, esp, images):
+            assert esp is self
+            ((address, self.data),) = images
+            self.calls.append(("write", address))
+
+        def read_flash(self, esp, offset, length, *, no_progress):
+            assert esp is self
+            self.calls.append(("read", offset, length))
+            return bytes(length) if self.corrupt else self.data
+
+        def hard_reset(self):
+            self.calls.append(("reboot",))
+
+        def close(self):
+            self.calls.append(("close",))
+
+    def test_foreign_bin_single_session_readback_before_reboot(self):
+        session = self.FlashSession()
         result = core.flash_external(
-            "COM15", self.image, "0x10000", esptool_module=Stub(),
-            profile="esp32c3-generic",
-            probe_fn=lambda port: core.ProbeResult(
-                "esp32c3", 4 * 1024 * 1024, "test"),
-            acknowledged=True)
+            "COM15", self.image, "0x10000", cmds_module=session,
+            profile="esp32c3-generic", acknowledged=True)
         self.assertEqual(result.offset, 0x10000)
-        self.assertEqual(calls[0][:4], ["--chip", "esp32c3", "--port", "COM15"])
-        self.assertEqual(calls[0][-3:], ["write-flash", "0x10000", str(self.image.resolve())])
+        self.assertEqual(session.data, self.image.read_bytes())
+        self.assertEqual(session.calls, [
+            ("open", "COM15"), ("stub",), ("baud", core.SPEED),
+            ("write", 0x10000), ("read", 0x10000, result.size),
+            ("reboot",), ("close",)])
 
-    def test_external_flash_requires_ack_and_probed_chip(self):
-        class Stub:
-            def __init__(self):
-                self.calls = []
-            def main(self, args):
-                self.calls.append(args)
-        stub = Stub()
-        probe = lambda port: core.ProbeResult("esp32c3", 4 * 1024 * 1024, "mock")
+    def test_external_flash_refuses_consent_chip_bounds_and_bad_security(self):
+        session = self.FlashSession()
         with self.assertRaises(PermissionError):
-            core.flash_external("COM6", self.image, esptool_module=stub,
-                                profile="esp32c3-generic", probe_fn=probe)
-        with self.assertRaises(RuntimeError):
-            core.flash_external("COM6", self.image, esptool_module=stub,
-                                profile="lcdwiki-es3c28p", probe_fn=probe,
-                                acknowledged=True)
-        with self.assertRaises(core.BundleError):
-            core.flash_external("COM6", self.image, "0x400000",
-                                esptool_module=stub,
-                                profile="esp32c3-generic", probe_fn=probe,
-                                acknowledged=True)
-        self.assertEqual(stub.calls, [])
+            core.flash_external("COM6", self.image, cmds_module=session,
+                                profile="esp32c3-generic")
+        self.assertEqual(session.calls, [])
+        for profile, options, offset, error in (
+                ("lcdwiki-es3c28p", {}, "0x0", RuntimeError),
+                ("esp32c3-generic", {}, "0x400000", core.BundleError),
+                ("esp32c3-generic", {"secure": True}, "0x0", RuntimeError),
+                ("esp32c3-generic", {"crypt": 7}, "0x0", RuntimeError),
+                ("esp32c3-generic", {"secure_download_mode": True}, "0x0", RuntimeError),
+                ("esp32c3-generic", {"security_error": True}, "0x0", RuntimeError),
+                ("esp32c3-generic", {"IS_STUB": False}, "0x0", RuntimeError),
+                ("esp32c3-generic", {"size": None}, "0x0", RuntimeError)):
+            with self.subTest(profile=profile, options=options, offset=offset):
+                session = self.FlashSession()
+                for key, value in options.items():
+                    setattr(session, key, value)
+                with self.assertRaises(error):
+                    core.flash_external("COM6", self.image, offset, cmds_module=session,
+                                        profile=profile, acknowledged=True)
+                self.assertNotIn("write", [op[0] for op in session.calls])
+                self.assertEqual(session.calls[-1], ("close",))
 
-    def test_external_flash_can_target_our_unreleased_waveshare_profile(self):
-        class Stub:
-            def __init__(self):
-                self.calls = []
-            def main(self, args):
-                self.calls.append(args)
-        stub = Stub()
-        core.flash_external(
-            "COM4", self.image, "0x0", esptool_module=stub,
-            profile="waveshare-amoled-18-v1",
-            probe_fn=lambda port: core.ProbeResult(
-                "esp32s3", 16 * 1024 * 1024, "test"),
-            acknowledged=True)
-        self.assertEqual(len(stub.calls), 1)
-        self.assertEqual(stub.calls[0][-2], "0x0")
+    def test_external_flash_requires_exact_known_capacity(self):
+        for size in ("8MB", "16MB"):
+            with self.subTest(size=size):
+                session = self.FlashSession(chip="ESP32-S3", size=size)
+                options = dict(cmds_module=session, profile="waveshare-amoled-18-v1",
+                               acknowledged=True)
+                if size == "8MB":
+                    with self.assertRaisesRegex(RuntimeError, "Объём Flash"):
+                        core.flash_external("COM4", self.image, **options)
+                    self.assertNotIn(("write", 0), session.calls)
+                else:
+                    core.flash_external("COM4", self.image, **options)
+                    self.assertIn(("write", 0), session.calls)
+
+    def test_external_flash_rejects_replaced_bin_after_approval(self):
+        expected = core.inspect_external_bin(self.image)
+        self.image.write_bytes(b"\xe9" + bytes(expected.size - 1))
+        session = self.FlashSession()
+        with self.assertRaisesRegex(RuntimeError, "после подтверждения"):
+            core.flash_external("COM4", self.image, cmds_module=session,
+                                profile="esp32c3-generic", acknowledged=True,
+                                expected_image=expected)
+        self.assertEqual(session.calls, [])
+
+    def test_external_flash_readback_error_no_reboot(self):
+        session = self.FlashSession()
+        session.corrupt = True
+        with self.assertRaisesRegex(RuntimeError, "Контрольное чтение"):
+            core.flash_external("COM4", self.image, cmds_module=session,
+                                profile="esp32c3-generic", acknowledged=True)
+        self.assertIn(("write", 0), session.calls)
+        self.assertNotIn(("reboot",), session.calls)
+        self.assertEqual(session.calls[-1], ("close",))
 
 
 

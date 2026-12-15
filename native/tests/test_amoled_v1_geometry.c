@@ -19,7 +19,37 @@ int main(void)
     assert(!memcmp(col,(uint8_t[]){0,0,1,111},4));
     assert(!memcmp(row,(uint8_t[]){1,176,1,191},4));
     assert(bytes==11776);
-    assert(medve_v1_window(367,447,367,447,col,row,&bytes) && bytes==2);
+    assert(!medve_v1_window(367,447,367,447,col,row,&bytes));
+    int32_t x1=367,y1=447,x2=367,y2=447;
+    medve_v1_round_area(&x1,&y1,&x2,&y2);
+    assert(x1==366 && y1==446 && x2==367 && y2==447);
+    assert(medve_v1_window(x1,y1,x2,y2,col,row,&bytes) && bytes==8);
+    assert(!medve_v1_window(1,0,3,1,col,row,&bytes));
+    assert(!medve_v1_window(0,1,3,3,col,row,&bytes));
+    assert(!medve_v1_window(0,0,2,1,col,row,&bytes));
+    assert(!medve_v1_window(0,0,3,2,col,row,&bytes));
+
+    /* LVGL 9.3 get_max_row invokes the rounder for its synthetic capacity
+       probe. Model that loop for every even width, including odd capacities. */
+    for (int w=2;w<=BOARD_LCD_WIDTH;w+=2) {
+        const int cap=MEDVE_V1_DMA_BYTES/(2*w);
+        const int h=BOARD_LCD_HEIGHT-2;
+        const int max_row=cap<h ? cap : h;
+        int n=max_row,strip;
+        do {
+            int32_t probe_x1=0,probe_y1=0,probe_x2=0,probe_y2=n-1;
+            medve_v1_round_area(&probe_x1,&probe_y1,&probe_x2,&probe_y2);
+            strip=probe_y2+1;
+            --n;
+        } while (strip>max_row && n>0);
+        assert(strip==(max_row&~1));
+        for (int top=2;top<BOARD_LCD_HEIGHT;top+=strip) {
+            const int bottom=top+strip-1;
+            const int last=bottom<BOARD_LCD_HEIGHT ? bottom : BOARD_LCD_HEIGHT-1;
+            assert(medve_v1_window(0,top,w-1,last,col,row,&bytes));
+            assert(bytes==(unsigned)(2*w*(last-top+1)));
+        }
+    }
     assert(!medve_v1_window(0,0,367,16,col,row,&bytes));
     assert(!medve_v1_window(0,0,368,15,col,row,&bytes));
     assert(!medve_v1_window(0,-1,367,14,col,row,&bytes));

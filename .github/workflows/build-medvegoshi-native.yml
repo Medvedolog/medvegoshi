@@ -9,6 +9,7 @@ on:
   push:
     branches:
       - feature/medvegoshi-native
+      - fix/medvegoshi-native-audit
     paths:
       - "native/**"
       - "zoo/animals/**"
@@ -681,7 +682,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Build opt-in combined speaker and Companion bench (app only)
-        if: ${{ github.ref == 'refs/heads/feature/medvegoshi-native' && ((github.event_name == 'workflow_dispatch' && inputs.zoo_speaker_bench) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[combined-bench]'))) }}
+        if: ${{ github.ref == 'refs/heads/fix/medvegoshi-native-audit' || (github.ref == 'refs/heads/feature/medvegoshi-native' && ((github.event_name == 'workflow_dispatch' && inputs.zoo_speaker_bench) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[combined-bench]')))) }}
         shell: bash
         run: |
           cd native
@@ -697,7 +698,7 @@ jobs:
             --reference build/fresh-lab-kit/partition-table.bin --out build/fresh-zoo-speaker-bench
           (cd build/fresh-zoo-speaker-bench && sha256sum --strict --check SHA256SUMS)
       - name: Archive combined speaker and Companion bench (app only)
-        if: ${{ github.ref == 'refs/heads/feature/medvegoshi-native' && ((github.event_name == 'workflow_dispatch' && inputs.zoo_speaker_bench) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[combined-bench]'))) }}
+        if: ${{ github.ref == 'refs/heads/fix/medvegoshi-native-audit' || (github.ref == 'refs/heads/feature/medvegoshi-native' && ((github.event_name == 'workflow_dispatch' && inputs.zoo_speaker_bench) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[combined-bench]')))) }}
         uses: actions/upload-artifact@v4
         with:
           name: medvegoshi-es3c28p-FRESH-ZOO-SPEAKER-APP-BENCH-UNTESTED

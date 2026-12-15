@@ -26,6 +26,28 @@ class TabbedLayoutTests(unittest.TestCase):
             item for item in self.flasher.body
             if isinstance(item, ast.FunctionDef) and item.name == name)
 
+    def test_lcdwiki_native_operations_refuse_other_selected_profiles(self):
+        # Exercise the actual handlers before they can open a serial session.
+        from types import SimpleNamespace
+        messages = []
+        ns = {"messagebox": SimpleNamespace(showwarning=lambda *args: messages.append(args))}
+        for handler in ("_native_stage", "_install_oneclick"):
+            method = self.method(handler)
+            exec(compile(ast.Module(body=[method], type_ignores=[]),
+                         str(GUI_SOURCE), "exec"), ns)
+            for profile in ("waveshare-lcd-183", "waveshare-amoled-18-v1", "esp32s3-generic"):
+                # No port/baud/install members exist: reaching them would fail this test.
+                fake = SimpleNamespace(working=False, oneclick_available=True,
+                                       image_mode=SimpleNamespace(get=lambda: "native"),
+                                       _selected_profile=lambda: SimpleNamespace(id=profile))
+                args = (True,) if handler == "_native_stage" else ()
+                ns[handler](fake, *args)
+                self.assertIn("LCDWIKI ES3C28P", messages[-1][1])
+                if args:
+                    ns[handler](fake, False)
+                    self.assertIn("LCDWIKI ES3C28P", messages[-1][1])
+        self.assertEqual(len(messages), 9)
+
     def test_log_is_not_stacked_below_flash_controls(self):
         layout = self.method("_layout")
         self.assertIn("self.notebook", ast.unparse(layout))
