@@ -156,7 +156,9 @@ class V1Tests(unittest.TestCase):
             (self.backup / v1.BACKUP_RECEIPT).mkdir()
             return True
 
-        with self.assertRaises(FileExistsError):
+        # Opening a directory for writing raises different OSError subclasses
+        # on Windows and POSIX. Either must stop the installer before erase.
+        with self.assertRaises(OSError):
             v1.install(self.device, kit, self.backup, confirm, lambda _: None)
         self.assertEqual(self.device.erased, 0)
 

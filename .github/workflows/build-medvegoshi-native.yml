@@ -12,6 +12,7 @@ on:
       - fix/medvegoshi-native-audit
     paths:
       - "native/**"
+      - "tools/medvegosher/**"
       - "zoo/animals/**"
       - "zoo/giraffe/**"
       - "zoo/registry.py"
