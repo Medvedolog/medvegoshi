@@ -25,29 +25,40 @@
 
 #include "sdkconfig.h"
 
-#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+#if CONFIG_MEDVE_NATIVE_AMOLED
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+#include "board_amoled_v2.h"
+#else
 #include "board_amoled_v1.h"
+#endif
 #include "audio_es8311.h"
 #include "native_ui.h"
 #include "native_storage.h"
 
 void app_main(void)
 {
-    ESP_LOGW("medve_v1","AMOLED V1 experimental, no auto-format");
+    const char *tag="medve_amoled";
+    ESP_LOGW(tag,"AMOLED experimental, no auto-format");
     i2c_master_dev_handle_t touch=NULL;
     i2c_master_bus_handle_t audio_bus=NULL;
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    esp_err_t err=medve_v2_init(&touch,&audio_bus);
+#else
     esp_err_t err=medve_v1_init(&touch,&audio_bus);
+#endif
     if (err!=ESP_OK) {
-        ESP_LOGE("medve_v1","Board stopped before entering UI: %s",esp_err_to_name(err));
+        ESP_LOGE(tag,"Board stopped before entering UI: %s",esp_err_to_name(err));
         return;
     }
+#if !CONFIG_MEDVE_NATIVE_AMOLED_V2
     if (!medve_storage_mount_fresh())
-        ESP_LOGW("medve_v1","LittleFS not mounted; no formatting attempted");
+        ESP_LOGW(tag,"LittleFS not mounted; no formatting attempted");
+#endif
 #if CONFIG_MEDVE_NATIVE_PIP_AUDIO
     if (!medve_audio_pip_start(audio_bus))
-        ESP_LOGW("medve_v1","Audio task unavailable; UI remains usable");
+        ESP_LOGW(tag,"Audio task unavailable; UI remains usable");
 #endif
-    medve_bench_heap_log("medve_v1","boot");
+    medve_bench_heap_log(tag,"boot");
     medve_native_ui_run(NULL,touch);
 }
 #else
@@ -321,4 +332,4 @@ void app_main(void)
     medve_native_ui_run(spi, touch);
 }
 
-#endif /* CONFIG_MEDVE_NATIVE_AMOLED_V1 */
+#endif /* CONFIG_MEDVE_NATIVE_AMOLED */

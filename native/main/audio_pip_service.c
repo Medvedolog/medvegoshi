@@ -9,7 +9,7 @@
  */
 #include "audio_es8311.h"
 #include "sdkconfig.h"
-#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+#if CONFIG_MEDVE_NATIVE_AMOLED_V1 || CONFIG_MEDVE_NATIVE_AMOLED_V2
 #include "amoled_v1_audio_pins.h"
 #define BOARD_I2S_MCLK MEDVE_V1_AUDIO_MCLK
 #define BOARD_I2S_BCLK MEDVE_V1_AUDIO_BCLK
@@ -131,7 +131,7 @@ static void session_release(pip_audio_session_t *s)
 /* Called only by the audio task. Construction occurs once per boot. */
 static bool session_open(pip_audio_session_t *s)
 {
-#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+#if CONFIG_MEDVE_NATIVE_AMOLED_V1 || CONFIG_MEDVE_NATIVE_AMOLED_V2
     /* Reuse the board's live I2C controller. No guessed PMU writes or reset. */
     if (i2c_master_probe(s->bus, MEDVE_V1_AUDIO_CODEC_I2C, 60) != ESP_OK)
         return false;

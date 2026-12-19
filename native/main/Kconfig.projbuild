@@ -9,9 +9,21 @@ menu "MedveGoshi Native diagnostics"
             board only. No ES3C28P SD or GPIO9 battery tests, or
             automatic formatting. Use the separate V1 build profile.
 
+    config MEDVE_NATIVE_AMOLED_V2
+        bool "Waveshare Touch AMOLED 1.8 V2 diagnostics (CO5300 / CST820)"
+        depends on !MEDVE_NATIVE_AMOLED_V1
+        default n
+        help
+            Experimental display, touch, sound and volatile Wi-Fi checks.
+            No game startup, save migration or user-storage mount.
+
+    config MEDVE_NATIVE_AMOLED
+        bool
+        default y if MEDVE_NATIVE_AMOLED_V1 || MEDVE_NATIVE_AMOLED_V2
+
     config MEDVE_NATIVE_AMOLED_V1_WIFI
-        bool "Volatile, manually connected Wi-Fi settings for AMOLED V1"
-        depends on MEDVE_NATIVE_AMOLED_V1
+        bool "Volatile, manually connected Wi-Fi settings for AMOLED"
+        depends on MEDVE_NATIVE_AMOLED
         default n
         help
             Starts the 2.4 GHz station only when a person presses Connect.
@@ -19,7 +31,7 @@ menu "MedveGoshi Native diagnostics"
 
     config MEDVE_NATIVE_SNN_LAB
         bool "Enable opt-in experimental neural shadow task (never archived)"
-        depends on !MEDVE_NATIVE_AMOLED_V1
+        depends on !MEDVE_NATIVE_AMOLED
         default n
         help
             LAB ONLY: expose a manually activated diagnostic shadow brain
@@ -90,7 +102,7 @@ menu "MedveGoshi Native diagnostics"
 
     config MEDVE_NATIVE_AUDIO_SMOKE
         bool "Enable experimental ES8311 speaker sine test at boot"
-        depends on !MEDVE_NATIVE_AMOLED_V1
+        depends on !MEDVE_NATIVE_AMOLED
         default n
         help
             This enables I2S TX with 4.096 MHz MCLK and initializes the
@@ -113,7 +125,7 @@ menu "MedveGoshi Native diagnostics"
 
     config MEDVE_NATIVE_STORE_EXPERIMENTAL
         bool "Compile experimental native_store partition adapter (no boot access)"
-        depends on !MEDVE_NATIVE_AMOLED_V1
+        depends on !MEDVE_NATIVE_AMOLED
         default n
         help
             Compiles strict partition adapter functions only. Does NOT

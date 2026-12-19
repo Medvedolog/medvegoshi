@@ -15,7 +15,7 @@ static void diag_notice(const char *text)
 }
 static bool diag_lcd_flip(bool flip)
 {
-#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+#if CONFIG_MEDVE_NATIVE_AMOLED
     (void)flip;
     return false;
 #else
@@ -84,7 +84,7 @@ static void diag_poll(void)
                             "Звук: ошибка ES8311/I2S.\nСм. USB-журнал."};
         diag_notice(lines[diag_status]);
     }
-#if !CONFIG_MEDVE_NATIVE_AMOLED_V1
+#if !CONFIG_MEDVE_NATIVE_AMOLED
     else if(diag_kind==DIAG_SD && diag_status!=(int)medve_sd_diag_state()) {
         diag_status=medve_sd_diag_state();
         const char *lines[]={"microSD: тест не запущен","microSD: читаю первый сектор…",
@@ -106,7 +106,7 @@ static void diag_select(lv_event_t *event)
     if(diag_kind==DIAG_SCREEN)lv_obj_remove_flag(diag_colors,LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(diag_colors,LV_OBJ_FLAG_HIDDEN);
     for(unsigned i=0;i<2;++i)lv_obj_add_flag(diag_cross[i],LV_OBJ_FLAG_HIDDEN);
-#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+#if CONFIG_MEDVE_NATIVE_AMOLED
     if(diag_kind==DIAG_TOUCH)
 #else
     if(diag_kind==DIAG_SCREEN || diag_kind==DIAG_TOUCH)
@@ -116,7 +116,9 @@ static void diag_select(lv_event_t *event)
     char line[150];
     switch(diag_kind) {
     case DIAG_SCREEN:
-#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+        diag_notice("CO5300 · RGB565");
+#elif CONFIG_MEDVE_NATIVE_AMOLED_V1
         diag_notice("SH8601 · RGB565");
 #else
         diag_notice("RGB565: MX вкл.");
@@ -130,8 +132,8 @@ static void diag_select(lv_event_t *event)
         diag_notice(line);
         break;
     case DIAG_POWER: {
-#if CONFIG_MEDVE_NATIVE_AMOLED_V1
-        diag_notice("Чтение батареи V1 не включено.");
+#if CONFIG_MEDVE_NATIVE_AMOLED
+        diag_notice("Чтение батареи не включено.");
 #else
         medve_board_battery_t reading;
         if(!medve_board_battery_init() || !medve_board_battery_read(&reading) || !reading.calibrated)
@@ -152,8 +154,8 @@ static void diag_select(lv_event_t *event)
         break;
     case DIAG_MIC: diag_notice("Микрофон: недоступен.\nЗахват не включён.");break;
     case DIAG_SD:
-#if CONFIG_MEDVE_NATIVE_AMOLED_V1
-        diag_notice("microSD: тест V1 отключён.");
+#if CONFIG_MEDVE_NATIVE_AMOLED
+        diag_notice("microSD: тест отключён.");
 #else
         (void)medve_sd_diag_start();
 #endif

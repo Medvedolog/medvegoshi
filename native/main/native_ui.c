@@ -28,7 +28,9 @@
 #include "amoled_v1_wifi.h"
 #endif
 
-#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+#include "board_amoled_v2.h"
+#elif CONFIG_MEDVE_NATIVE_AMOLED_V1
 #include "board_amoled_v1.h"
 #else
 #include "board_es3c28p.h"
@@ -49,7 +51,7 @@
 
 extern const lv_font_t medve_ru_font;
 static const char *TAG = "medve_lvgl";
-#if !CONFIG_MEDVE_NATIVE_AMOLED_V1
+#if !CONFIG_MEDVE_NATIVE_AMOLED
 static spi_device_handle_t lcd;
 #endif
 static i2c_master_dev_handle_t ts;
@@ -179,7 +181,7 @@ static void perf_log(void)
 #define perf_log() ((void)0)
 #endif
 
-#if !CONFIG_MEDVE_NATIVE_AMOLED_V1
+#if !CONFIG_MEDVE_NATIVE_AMOLED
 /* Kept local: app_main still owns the original LCD initialization. */
 static esp_err_t send_cmd(uint8_t command)
 {
@@ -200,7 +202,7 @@ static esp_err_t send_param4(const uint8_t *bytes, size_t count)
 
 #endif
 
-#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+#if CONFIG_MEDVE_NATIVE_AMOLED
 static void amoled_v1_rounder(lv_event_t *event)
 {
     lv_area_t *area = lv_event_get_param(event);
@@ -215,12 +217,16 @@ static void display_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *pi
     const int32_t w = area->x2 - area->x1 + 1;
     const int32_t h = area->y2 - area->y1 + 1;
     const uint32_t pixels = (uint32_t)(w * h);
-#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+#if CONFIG_MEDVE_NATIVE_AMOLED
     BENCH_IO_START();
     esp_err_t result = ESP_ERR_INVALID_ARG;
     if (medve_v1_window_valid(area->x1,area->y1,area->x2,area->y2)) {
         lv_draw_sw_rgb565_swap(pixel_map,pixels);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+        result=medve_v2_flush(area->x1,area->y1,area->x2,area->y2,pixel_map);
+#else
         result=medve_v1_flush(area->x1,area->y1,area->x2,area->y2,pixel_map);
+#endif
     }
 #else
     const uint8_t column[] = {
@@ -274,8 +280,12 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
         goto report;
     }
     ++touch_reads_ok;
-#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+#if CONFIG_MEDVE_NATIVE_AMOLED
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    if (!medve_v2_contact(raw,&x,&y)) goto report;
+#else
     if (!medve_v1_contact(raw,&x,&y)) goto report;
+#endif
     if(diag_touch_mode && diag_touch_mirror)
         x=BOARD_LCD_WIDTH-1-x;
 #else
@@ -787,12 +797,29 @@ static void create_pages(void)
         "Пип Глазастик", "Мои зверята", "Игры",
         "Wi-Fi", "Диагностика", "Настройки",
     };
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    screen_home = make_page();
+    lv_obj_t *intro = make_label(screen_home,"MedveGoshi AMOLED V2\nCO5300 / CST820",270);
+    lv_obj_align(intro,LV_ALIGN_TOP_MID,0,20);
+    lv_obj_t *bench = lv_obj_create(screen_home);
+    lv_obj_set_size(bench,284,170);
+    lv_obj_align(bench,LV_ALIGN_TOP_MID,0,100);
+    lv_obj_set_flex_flow(bench,LV_FLEX_FLOW_COLUMN);
+    add_menu_button(bench,"Диагностика",diag_cb,true);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V1_WIFI
+    add_menu_button(bench,"Wi-Fi",wifi_cb,true);
+#endif
+    screen_diag = make_page();
+    diag_pages();
+    lv_screen_load(screen_home);
+    return;
+#endif
     screen_home = make_page();
     lv_obj_t *heading = make_label(screen_home, "MedveGoshi Native", 220);
     lv_obj_align(heading, LV_ALIGN_TOP_MID, 0, 2);
 
     lv_obj_t *list = lv_obj_create(screen_home);
-#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+#if CONFIG_MEDVE_NATIVE_AMOLED
     lv_obj_set_size(list, 304, 332);
 #else
     lv_obj_set_size(list, 224, 251);
@@ -923,7 +950,7 @@ static void create_pages(void)
 #endif
     /* Pip is the welcoming character; HOME is one tap away.
        Fall back to the menu if the face canvas could not allocate. */
-#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+#if CONFIG_MEDVE_NATIVE_AMOLED
     lv_screen_load(screen_home);
 #else
     if (pip_ready) medve_pip_screen_open();
@@ -934,7 +961,7 @@ static void create_pages(void)
 void medve_native_ui_run(spi_device_handle_t spi,
                          i2c_master_dev_handle_t touch)
 {
-#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+#if CONFIG_MEDVE_NATIVE_AMOLED
     (void)spi;
 #else
     lcd = spi;
@@ -954,7 +981,7 @@ void medve_native_ui_run(spi_device_handle_t spi,
     lv_display_set_buffers(display, drawbuf, NULL, buffer_size,
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(display, display_flush);
-#if CONFIG_MEDVE_NATIVE_AMOLED_V1
+#if CONFIG_MEDVE_NATIVE_AMOLED
     lv_display_add_event_cb(display, amoled_v1_rounder, LV_EVENT_INVALIDATE_AREA, NULL);
 #endif
 
