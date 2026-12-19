@@ -10,12 +10,13 @@ menu "MedveGoshi Native diagnostics"
             automatic formatting. Use the separate V1 build profile.
 
     config MEDVE_NATIVE_AMOLED_V2
-        bool "Waveshare Touch AMOLED 1.8 V2 diagnostics (CO5300 / CST820)"
+        bool "Waveshare Touch AMOLED 1.8 V2 (CO5300 / CST820)"
         depends on !MEDVE_NATIVE_AMOLED_V1
+        select MEDVE_NATIVE_FRESH_FILESYSTEM
         default n
         help
-            Experimental display, touch, sound and volatile Wi-Fi checks.
-            No game startup, save migration or user-storage mount.
+            Experimental V2 board adapter for the shared native game and
+            diagnostics. Fresh storage only; no automatic formatting.
 
     config MEDVE_NATIVE_AMOLED
         bool
@@ -157,7 +158,7 @@ menu "MedveGoshi Native diagnostics"
     config MEDVE_NATIVE_ZOO_COMPANION
         bool "Build the opt-in Zoo Companion bench"
         depends on MEDVE_NATIVE_FRESH_FILESYSTEM && !MEDVE_NATIVE_SNN_LAB
-        depends on !MEDVE_NATIVE_PIP_AUDIO || MEDVE_NATIVE_ZOO_SPEAKER_BENCH || MEDVE_NATIVE_AMOLED_V1
+        depends on !MEDVE_NATIVE_PIP_AUDIO || MEDVE_NATIVE_ZOO_SPEAKER_BENCH || MEDVE_NATIVE_AMOLED
         default n
         help
             One active source Cerebro for the selected shared Zoo resident,

@@ -50,10 +50,8 @@ void app_main(void)
         ESP_LOGE(tag,"Board stopped before entering UI: %s",esp_err_to_name(err));
         return;
     }
-#if !CONFIG_MEDVE_NATIVE_AMOLED_V2
     if (!medve_storage_mount_fresh())
         ESP_LOGW(tag,"LittleFS not mounted; no formatting attempted");
-#endif
 #if CONFIG_MEDVE_NATIVE_PIP_AUDIO
     if (!medve_audio_pip_start(audio_bus))
         ESP_LOGW(tag,"Audio task unavailable; UI remains usable");

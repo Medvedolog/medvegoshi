@@ -22,7 +22,7 @@ jobs:
           done
           python3 native/tools/check_board_contract.py
           python3 native/tools/check_es8311_duplex_wiring.py
-      - name: Cross-build CO5300 and CST820 diagnostics
+      - name: Cross-build full game for CO5300 and CST820
         shell: bash
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -30,10 +30,10 @@ jobs:
           cd native
           . /opt/esp/idf/export.sh
           idf.py -B build-v2 -D SDKCONFIG=sdkconfig.v2-ci "-D SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.amoled-v2" build
-          for sym in AMOLED AMOLED_V2 AMOLED_V1_WIFI PIP_AUDIO; do
+          for sym in AMOLED AMOLED_V2 AMOLED_V1_WIFI PIP_AUDIO FRESH_FILESYSTEM FRESH_PROVISIONING ZOO_COMPANION; do
             grep -q "^CONFIG_MEDVE_NATIVE_${sym}=y$" sdkconfig.v2-ci
           done
-          if grep -Eq '^CONFIG_MEDVE_NATIVE_(AMOLED_V1|MIC_LAB|SNN_LAB|FRESH_AUTO_BLANK|FRESH_FILESYSTEM|FRESH_PROVISIONING|ZOO_COMPANION)=y$' sdkconfig.v2-ci; then exit 1; fi
+          if grep -Eq '^CONFIG_MEDVE_NATIVE_(AMOLED_V1|MIC_LAB|SNN_LAB|FRESH_AUTO_BLANK)=y$' sdkconfig.v2-ci; then exit 1; fi
           test "$(stat -c %s build-v2/medvegoshi_native.bin)" -lt 3145728
           python3 tools/verify_partition_binary.py build-v2/partition_table/partition-table.bin --profile fresh
           mkdir -p build-v2/kit/{bootloader,partition_table}
@@ -48,7 +48,7 @@ jobs:
           (cd build-v2/kit; sha256sum bootloader/bootloader.bin partition_table/partition-table.bin ota_data_initial.bin medvegoshi_native.bin flash_args READ-ME-FIRST.md LICENSES.txt waveshare-apache-2.0.txt BUILD-CONFIG.txt SOURCE-COMMIT.txt > SHA256SUMS; sha256sum -c SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: medvegoshi-amoled-v2-diagnostics-HARDWARE-UNTESTED
+          name: medvegoshi-amoled-v2-full-game-HARDWARE-UNTESTED
           path: native/build-v2/kit/
           retention-days: 14
           if-no-files-found: error

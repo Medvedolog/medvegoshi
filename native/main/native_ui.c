@@ -797,23 +797,6 @@ static void create_pages(void)
         "Пип Глазастик", "Мои зверята", "Игры",
         "Wi-Fi", "Диагностика", "Настройки",
     };
-#if CONFIG_MEDVE_NATIVE_AMOLED_V2
-    screen_home = make_page();
-    lv_obj_t *intro = make_label(screen_home,"MedveGoshi AMOLED V2\nCO5300 / CST820",270);
-    lv_obj_align(intro,LV_ALIGN_TOP_MID,0,20);
-    lv_obj_t *bench = lv_obj_create(screen_home);
-    lv_obj_set_size(bench,284,170);
-    lv_obj_align(bench,LV_ALIGN_TOP_MID,0,100);
-    lv_obj_set_flex_flow(bench,LV_FLEX_FLOW_COLUMN);
-    add_menu_button(bench,"Диагностика",diag_cb,true);
-#if CONFIG_MEDVE_NATIVE_AMOLED_V1_WIFI
-    add_menu_button(bench,"Wi-Fi",wifi_cb,true);
-#endif
-    screen_diag = make_page();
-    diag_pages();
-    lv_screen_load(screen_home);
-    return;
-#endif
     screen_home = make_page();
     lv_obj_t *heading = make_label(screen_home, "MedveGoshi Native", 220);
     lv_obj_align(heading, LV_ALIGN_TOP_MID, 0, 2);
