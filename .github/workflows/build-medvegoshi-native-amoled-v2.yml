@@ -9,6 +9,8 @@ jobs:
   amoled-v2:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      v2_zip_sha256: ${{ steps.seal.outputs.sha256 }}
     container:
       image: espressif/idf:v5.5.2@sha256:05cbfc42ed2e987b8026722c15bf1d8523d3e4fd1b4ac04d2e4056f5e0918b99
     steps:
@@ -53,6 +55,19 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+      - name: Seal firmware ZIP at the source
+        id: seal
+        shell: bash
+        run: |
+          python3 -c "from pathlib import Path; from zipfile import ZipFile, ZIP_DEFLATED; p=Path('native/build-v2/kit'); z=ZipFile('native/build-v2/firmware.zip', 'w', ZIP_DEFLATED); [z.write(f, f.relative_to(p).as_posix()) for f in sorted(p.rglob('*')) if f.is_file()]; z.close()"
+          echo "sha256=$(sha256sum native/build-v2/firmware.zip | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: medvegoshi-amoled-v2-sealed-source-kit
+          path: native/build-v2/firmware.zip
+          retention-days: 14
+          if-no-files-found: error
+
   gosher-v2-win64:
     needs: amoled-v2
     runs-on: windows-2022
@@ -67,16 +82,21 @@ jobs:
           python-version: "3.12"
       - uses: actions/download-artifact@v4
         with:
-          name: medvegoshi-amoled-v2-full-game-HARDWARE-UNTESTED
-          path: build/v2-firmware
-      - name: Seal and verify the same-run AMOLED V2 firmware
+          name: medvegoshi-amoled-v2-sealed-source-kit
+          path: build/v2-source
+      - name: Verify the firmware ZIP against the firmware job's SHA256
+        env:
+          SOURCE_ZIP_SHA256: ${{ needs.amoled-v2.outputs.v2_zip_sha256 }}
         shell: pwsh
         run: |
-          python -c "from pathlib import Path; from zipfile import ZipFile, ZIP_DEFLATED; p=Path('build/v2-firmware'); z=ZipFile('build/v2-firmware.zip', 'w', ZIP_DEFLATED); [z.write(f, f.relative_to(p).as_posix()) for f in sorted(p.rglob('*')) if f.is_file()]; z.close()"
-          if ($LASTEXITCODE -ne 0) { throw "V2 archive creation failed" }
-          $sha = (Get-FileHash build/v2-firmware.zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          python -m tools.medvegosher.native_v2 build/v2-firmware.zip $sha --source-commit $env:GITHUB_SHA --embed build/native_amoled_v2
+          $zip = "build/v2-source/firmware.zip"
+          $expected = $env:SOURCE_ZIP_SHA256
+          if ($expected -cnotmatch '^[0-9a-f]{64}$') { throw "Missing firmware job SHA256" }
+          $actual = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -cne $expected) { throw "Firmware ZIP SHA256 differs from firmware job" }
+          python -m tools.medvegosher.native_v2 $zip $expected --source-commit $env:GITHUB_SHA --embed build/native_amoled_v2
           if ($LASTEXITCODE -ne 0) { throw "V2 manifest verification failed" }
+          Expand-Archive -LiteralPath $zip -DestinationPath build/v2-firmware
       - name: Install host packages (no ESP-IDF, no MicroPython build)
         shell: pwsh
         run: |
