@@ -77,6 +77,15 @@ PROFILES = (
         target=True,
     ),
     BoardProfile(
+        id="waveshare-amoled-18-v2",
+        label='Waveshare Touch AMOLED 1,8" V2 · Native',
+        chip="esp32s3",
+        description="ESP32-S3 / CO5300 / CST820, 16 МиБ Flash. "
+                    "Чистая установка из отдельного комплекта V2; V1 несовместима.",
+        flash_bytes=16 * 1024 * 1024,
+        target=True,
+    ),
+    BoardProfile(
         id="esp32-generic", label="ESP32 / WROOM / WROVER (диагностика)",
         chip="esp32", description="Требуется прошивка под конкретную плату и её Flash.",
     ),
@@ -136,4 +145,4 @@ def require_flashable(profile):
 
 TARGET_PROFILES = tuple(p for p in PROFILES if p.target)
 OTHER_PROFILES = tuple(p for p in PROFILES if not p.target)
-assert len(TARGET_PROFILES) == 3
+assert len(TARGET_PROFILES) == 4

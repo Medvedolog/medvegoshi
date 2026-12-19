@@ -96,10 +96,11 @@ class CoreTests(unittest.TestCase):
         target = profiles.TARGET_PROFILES
         self.assertEqual(tuple(p.id for p in target),
                          ("lcdwiki-es3c28p", "waveshare-lcd-183",
-                          "waveshare-amoled-18-v1"))
+                          "waveshare-amoled-18-v1", "waveshare-amoled-18-v2"))
         self.assertTrue(target[0].flash_enabled)
         self.assertFalse(target[1].flash_enabled)
         self.assertFalse(target[2].flash_enabled)
+        self.assertFalse(target[3].flash_enabled)
         self.assertFalse(any(p.flash_enabled for p in profiles.OTHER_PROFILES))
         with self.assertRaises(ValueError):
             core.Bundle(self.root, "waveshare-amoled-18-v1")

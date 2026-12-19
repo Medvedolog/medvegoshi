@@ -11,9 +11,9 @@ import sys
 import threading
 import time
 import tkinter as tk
-from tkinter import filedialog, messagebox, scrolledtext, ttk
+from tkinter import filedialog, messagebox, scrolledtext, simpledialog, ttk
 
-from tools.medvegosher import core, native_fresh, native_v1, oneclick, profiles
+from tools.medvegosher import core, native_fresh, native_v1, native_v2, oneclick, profiles
 
 
 def app_directory():
@@ -46,12 +46,16 @@ class Flasher(tk.Tk):
         self.v1_dir = resource("native_amoled_v1") if getattr(sys, "frozen", False) else None
         self.v1_available = bool(self.v1_dir and all(
             (self.v1_dir / name).is_file() for name in (native_v1.ARCHIVE, native_v1.PIN)))
+        self.v2_dir = resource("native_amoled_v2") if getattr(sys, "frozen", False) else None
+        self.v2_available = bool(self.v2_dir and all(
+            (self.v2_dir / name).is_file() for name in (native_v2.ARCHIVE, native_v2.PIN)))
         self.image_mode = tk.StringVar(value="oneclick" if self.oneclick_available else "bundled")
         self.external_bin = tk.StringVar()
         self.native_zip = tk.StringVar()
         self.external_offset = tk.StringVar(value="0x0")
         self.profile_choice = tk.StringVar(value=(
-            profiles.BY_ID[native_v1.BOARD].label if self.v1_available and not self.oneclick_available
+            profiles.BY_ID[native_v2.BOARD].label if self.v2_available and not self.oneclick_available
+            else profiles.BY_ID[native_v1.BOARD].label if self.v1_available and not self.oneclick_available
             else profiles.DEFAULT_PROFILE.label))
         self.profile_note = tk.StringVar()
         self.profile_by_label = {p.label: p for p in profiles.PROFILES}
@@ -188,6 +192,11 @@ class Flasher(tk.Tk):
                   text="Встроенный комплект AMOLED V1" if self.v1_available else
                   "В этой версии EXE встроенного комплекта AMOLED V1 нет.",
                   wraplength=670).pack(side="left")
+        self.v2_panel = ttk.Frame(self.source_host)
+        ttk.Label(self.v2_panel, wraplength=670,
+                  text="Встроенный комплект AMOLED V2: полная игра, звук, Wi-Fi и диагностика."
+                  if self.v2_available else
+                  "В этой версии EXE нет встроенного комплекта AMOLED V2.").pack(side="left")
         self.native_panel = ttk.Frame(self.source_host)
         ttk.Label(self.native_panel, text="ZIP Native:").pack(side="left")
         ttk.Entry(self.native_panel, textvariable=self.native_zip,
@@ -344,12 +353,15 @@ class Flasher(tk.Tk):
         self.external_panel.pack_forget()
         self.native_panel.pack_forget()
         self.v1_panel.pack_forget()
+        self.v2_panel.pack_forget()
         if self.image_mode.get() == "native":
             self.native_panel.pack(fill="x")
         elif self.image_mode.get() == "external":
             self.external_panel.pack(fill="x")
         elif self._is_v1_bundle():
             self.v1_panel.pack(fill="x")
+        elif self._is_v2_bundle():
+            self.v2_panel.pack(fill="x")
         elif self.image_mode.get() != "oneclick":
             self.bundle_panel.pack(fill="x")
 
@@ -372,6 +384,9 @@ class Flasher(tk.Tk):
     def _is_v1_bundle(self):
         return self.image_mode.get() == "bundled" and self._selected_profile().id == native_v1.BOARD
 
+    def _is_v2_bundle(self):
+        return self.image_mode.get() == "bundled" and self._selected_profile().id == native_v2.BOARD
+
     def _profile_changed(self, event=None):
         self._update_source_panel()
         p = self._selected_profile()
@@ -379,6 +394,12 @@ class Flasher(tk.Tk):
             self.profile_note.set(p.description)
             self.flash_note.set("Только AMOLED V1. Два чтения Flash и проверенный бэкап, затем отдельное "
                                 "подтверждение стирания. Обновления и перенос старых сохранений отключены.")
+            self._refresh_controls()
+            return
+        if self._is_v2_bundle():
+            self.profile_note.set(p.description)
+            self.flash_note.set("Сначала проверенный полный бэкап Flash, затем отдельное "
+                                "подтверждение стирания. Сохранения не переносятся.")
             self._refresh_controls()
             return
         if self.image_mode.get() == "oneclick":
@@ -439,6 +460,17 @@ class Flasher(tk.Tk):
         if self._is_v1_bundle():
             ready = enabled and self.v1_available
             self.factory_button.configure(text="Установить AMOLED V1 с нуля",
+                                          state="normal" if ready else "disabled")
+            self.verify_button.configure(state="normal" if ready else "disabled")
+            for button in (self.update_button, self.micropython_button,
+                           self.pet_bench_button, *self.wifi_buttons):
+                button.configure(state="disabled")
+            self.profile_combo.configure(state="readonly" if enabled else "disabled")
+            self.speed_combo.configure(state="normal" if enabled else "disabled")
+            return
+        if p.id == native_v2.BOARD:
+            ready = enabled and self._is_v2_bundle() and self.v2_available
+            self.factory_button.configure(text="Бэкап и чистая установка AMOLED V2",
                                           state="normal" if ready else "disabled")
             self.verify_button.configure(state="normal" if ready else "disabled")
             for button in (self.update_button, self.micropython_button,
@@ -735,7 +767,44 @@ class Flasher(tk.Tk):
 
         self._start("Чистая установка AMOLED V1", operation)
 
+    def _install_v2(self):
+        if self.working or not self._is_v2_bundle() or not self.v2_available:
+            return
+        port, baud = self.port.get(), self._baud()
+        if not port or baud is None:
+            messagebox.showwarning("AMOLED V2", "Выберите COM-порт и скорость.")
+            return
+        revision = simpledialog.askstring(
+            "Подтверждение ревизии",
+            f"Сверьте маркировку платы на {port}: Waveshare ESP32-S3-Touch-AMOLED-1.8 V2 "
+            "(CO5300 + CST820). ROM не отличает V2 от V1. Переведите плату в BOOT "
+            "и введите V2 только если маркировка совпадает.", parent=self)
+        if revision is None or revision.strip() != "V2":
+            return
+        folder = filedialog.askdirectory(title="Пустая папка для полного бэкапа Flash")
+        if not folder:
+            return
+        resource_dir = self.v2_dir
+
+        def operation():
+            kit = native_v2.load_bundled(resource_dir)
+            with native_fresh.connect(port, baud, self._report) as device:
+                native_v2.install(device, kit, folder, lambda:
+                    self._prompt_device(f"Дамп Flash платы на {port} прочитан дважды и проверен. "
+                    "Стереть ВСЮ Flash, включая заводскую прошивку и сохранения, "
+                    "и записать полный комплект AMOLED V2?") == port, self._report)
+
+        self._start("Чистая установка AMOLED V2", operation, flashing=True)
+
     def _verify(self):
+        if self._is_v2_bundle():
+            if self.v2_available:
+                folder = self.v2_dir
+                def verify_v2():
+                    kit = native_v2.load_bundled(folder)
+                    self._report("Проверены SHA256, разметка и полный комплект AMOLED V2: " + kit.commit[:8])
+                self._start("Проверка комплекта AMOLED V2", verify_v2)
+            return
         if self._is_v1_bundle():
             if self.v1_available:
                 def verify_v1():
@@ -777,6 +846,9 @@ class Flasher(tk.Tk):
                     lambda: self._bundle(profile, directory))
 
     def _factory(self):
+        if self._selected_profile().id == native_v2.BOARD:
+            self._install_v2()
+            return
         if self._is_v1_bundle():
             self._install_v1()
             return
@@ -851,6 +923,9 @@ class Flasher(tk.Tk):
         self._start("Заводская прошивка", operation, flashing=True)
 
     def _update(self):
+        if self._selected_profile().id == native_v2.BOARD:
+            messagebox.showwarning("AMOLED V2", "Этот комплект только для чистой установки.")
+            return
         if self._is_v1_bundle():
             messagebox.showwarning("AMOLED V1", "Этот комплект только для чистой установки.")
             return
@@ -1007,6 +1082,25 @@ def main():
                 assert str(window.factory_button.cget("state")) == "normal"
                 assert str(window.update_button.cget("state")) == "disabled"
                 oneclick_commit, _ = oneclick.load_bundled(window.oneclick_dir)
+            v2_kit = None
+            if window.v2_available:
+                assert window._is_v2_bundle()
+            window.image_mode.set("bundled")
+            window.profile_choice.set(profiles.BY_ID[native_v2.BOARD].label)
+            window._source_changed()
+            assert window.v2_panel.winfo_manager() == "pack"
+            assert str(window.update_button.cget("state")) == "disabled"
+            assert str(window.factory_button.cget("state")) == (
+                "normal" if window.v2_available else "disabled")
+            if window.v2_available:
+                v2_kit = native_v2.load_bundled(window.v2_dir)
+                assert v2_kit.audio and v2_kit.wifi
+            window.image_mode.set("external")
+            window._source_changed()
+            window.external_bin.set("wrong-revision.bin")
+            assert str(window.factory_button.cget("state")) == "disabled"
+            assert str(window.verify_button.cget("state")) == "disabled"
+            window.external_bin.set("")
             v1_kit = None
             window.image_mode.set("bundled")
             window.profile_choice.set(profiles.BY_ID[native_v1.BOARD].label)
@@ -1047,6 +1141,7 @@ def main():
                 json.dumps({"ok": True, "tabs": tabs,
                             "stub_file": str(stub_path),
                             "oneclick_commit": oneclick_commit,
+                            "v2_commit": v2_kit.commit if v2_kit else None,
                             "v1_commit": v1_kit.commit if v1_kit else None,
                             "v1_audio": v1_kit.audio if v1_kit else False,
                             "v1_wifi": v1_kit.wifi if v1_kit else False,
