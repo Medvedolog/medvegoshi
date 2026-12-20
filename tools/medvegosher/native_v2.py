@@ -12,9 +12,10 @@ def load_bundled(root):
     return common.load_bundled(root, revision="V2")
 
 
-def install(device, kit, destination, confirm_erase, report=print, *, stage=None):
+def install(device, kit, destination, confirm_erase, report=print, *, stage=None,
+            skip_backup=False):
     return common.install(device, kit, destination, confirm_erase, report,
-                          revision="V2", stage=stage)
+                          revision="V2", stage=stage, skip_backup=skip_backup)
 
 
 def main():

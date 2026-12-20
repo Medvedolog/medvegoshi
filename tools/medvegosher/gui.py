@@ -203,7 +203,12 @@ class Flasher(tk.Tk):
         ttk.Label(self.v2_panel, wraplength=670,
                   text="Встроенный комплект AMOLED V2: полная игра, звук, Wi-Fi и диагностика."
                   if self.v2_available else
-                  "В этой версии EXE нет встроенного комплекта AMOLED V2.").pack(side="left")
+                  "В этой версии EXE нет встроенного комплекта AMOLED V2.").pack(anchor="w")
+        self.v2_skip_backup = tk.BooleanVar(value=False)
+        self.v2_skip_backup_button = ttk.Checkbutton(
+            self.v2_panel, text="Не делать новый бэкап (вся Flash будет стёрта)",
+            variable=self.v2_skip_backup)
+        self.v2_skip_backup_button.pack(anchor="w", pady=(5, 0))
         self.native_panel = ttk.Frame(self.source_host)
         ttk.Label(self.native_panel, text="ZIP Native:").pack(side="left")
         ttk.Entry(self.native_panel, textvariable=self.native_zip,
@@ -467,8 +472,8 @@ class Flasher(tk.Tk):
             return
         if self._is_v2_bundle():
             self.profile_note.set(p.description)
-            self.flash_note.set("Сначала проверенный полный бэкап Flash, затем отдельное "
-                                "подтверждение стирания. Сохранения не переносятся.")
+            self.flash_note.set("По умолчанию перед записью создаётся проверенный бэкап. "
+                                "Чистая установка всегда стирает сохранения.")
             self._refresh_controls()
             return
         if self.image_mode.get() == "oneclick":
@@ -508,6 +513,8 @@ class Flasher(tk.Tk):
         for button in self.actions:
             button.configure(state="normal" if enabled else "disabled")
         self.native_browse_button.configure(state="normal" if enabled else "disabled")
+        v2_ready = enabled and self._is_v2_bundle() and self.v2_available
+        self.v2_skip_backup_button.configure(state="normal" if v2_ready else "disabled")
         if self.image_mode.get() == "oneclick":
             ready = enabled and self.oneclick_available and p.id == "lcdwiki-es3c28p"
             self.factory_button.configure(text="Установить Native с нуля",
@@ -544,7 +551,7 @@ class Flasher(tk.Tk):
             return
         if p.id == native_v2.BOARD:
             ready = enabled and self._is_v2_bundle() and self.v2_available
-            self.factory_button.configure(text="Бэкап и чистая установка AMOLED V2",
+            self.factory_button.configure(text="Чистая установка AMOLED V2",
                                           state="normal" if ready else "disabled")
             self.verify_button.configure(state="normal" if ready else "disabled")
             for button in (self.update_button, self.micropython_button,
@@ -780,7 +787,8 @@ class Flasher(tk.Tk):
                 elif kind == "prompt":
                     gate, message = data
                     gate["accepted"] = messagebox.askokcancel(
-                        "MedveGosher", message)
+                        "MedveGosher", message,
+                        default="cancel" if gate.get("default_cancel") else "ok")
                     gate["port"] = self.port.get()
                     gate["ready"].set()
                 elif kind == "done":
@@ -802,9 +810,10 @@ class Flasher(tk.Tk):
             pass
         self.after(80, self._drain)
 
-    def _prompt_device(self, message):
+    def _prompt_device(self, message, *, default_cancel=False):
         # Pauses only the worker. Tk dialogs always run on the GUI thread.
-        gate = {"ready": threading.Event(), "accepted": False, "port": None}
+        gate = {"ready": threading.Event(), "accepted": False, "port": None,
+                "default_cancel": default_cancel}
         self.events.put(("prompt", gate, message))
         gate["ready"].wait()
         if not gate["accepted"]:
@@ -879,12 +888,15 @@ class Flasher(tk.Tk):
                     success="AMOLED V1: прошивка записана и сверена")
 
     def _install_v2(self):
-        if self.working or not self._is_v2_bundle() or not self.v2_available:
+        if (self.working or self.monitor_stop is not None
+                or not self._is_v2_bundle() or not self.v2_available):
             return
         port, baud = self.port.get(), self._baud()
         if not port or baud is None:
             messagebox.showwarning("AMOLED V2", "Выберите COM-порт и скорость.")
             return
+        skip_backup = self.v2_skip_backup.get()
+        self.v2_skip_backup.set(False)  # Consent never carries to the next attempt.
         revision = simpledialog.askstring(
             "Подтверждение ревизии",
             f"Сверьте маркировку платы на {port}: Waveshare ESP32-S3-Touch-AMOLED-1.8 V2 "
@@ -892,10 +904,18 @@ class Flasher(tk.Tk):
             "и введите V2 только если маркировка совпадает.", parent=self)
         if revision is None or revision.strip() != "V2":
             return
-        folder = filedialog.askdirectory(title="Пустая папка для полного бэкапа Flash")
-        if not folder:
-            return
+        folder = None
+        if not skip_backup:
+            folder = filedialog.askdirectory(title="Пустая папка для полного бэкапа Flash")
+            if not folder:
+                return
         resource_dir = self.v2_dir
+        scope = f"Стереть ВСЮ Flash платы на {port}, включая прошивку и сохранения, и записать AMOLED V2?"
+        if skip_backup:
+            confirmation = ("Новый бэкап НЕ будет создан. Без прежнего дампа восстановить "
+                            "текущее содержимое нельзя.\n\n" + scope)
+        else:
+            confirmation = ("Полный дамп прочитан дважды и проверен.\n\n" + scope)
 
         def operation():
             self._stage("Проверка комплекта AMOLED V2")
@@ -903,9 +923,8 @@ class Flasher(tk.Tk):
             self._stage(f"Подключение к плате на {port}")
             with native_fresh.connect(port, baud, self._report, transfer=self._transfer) as device:
                 native_v2.install(device, kit, folder, lambda:
-                    self._prompt_device(f"Дамп Flash платы на {port} прочитан дважды и проверен. "
-                    "Стереть ВСЮ Flash, включая заводскую прошивку и сохранения, "
-                    "и записать полный комплект AMOLED V2?") == port, self._report, stage=self._stage)
+                    self._prompt_device(confirmation, default_cancel=skip_backup) == port,
+                    self._report, stage=self._stage, skip_backup=skip_backup)
 
         self._start("Чистая установка AMOLED V2", operation, flashing=True,
                     success="AMOLED V2: прошивка записана и сверена")
@@ -1203,6 +1222,9 @@ def main():
             window.profile_choice.set(profiles.BY_ID[native_v2.BOARD].label)
             window._source_changed()
             assert window.v2_panel.winfo_manager() == "pack"
+            assert not window.v2_skip_backup.get()
+            assert str(window.v2_skip_backup_button.cget("state")) == (
+                "normal" if window.v2_available else "disabled")
             assert str(window.update_button.cget("state")) == "disabled"
             assert str(window.factory_button.cget("state")) == (
                 "normal" if window.v2_available else "disabled")

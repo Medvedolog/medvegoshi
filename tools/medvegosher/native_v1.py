@@ -152,23 +152,35 @@ def load_bundled(root, archive=None, *, revision="V1"):
     return _parse_kit(blob, expected, revision=revision)
 
 
-def install(device, kit, destination, confirm_erase, report=print, *, revision="V1", stage=None):
+def install(device, kit, destination, confirm_erase, report=print, *, revision="V1",
+            stage=None, skip_backup=False):
     """Called only with a verified Kit, revision consent, and an already probed ROM."""
     if revision not in ("V1", "V2") or kit.revision != revision:
         raise ValueError("Комплект не соответствует ревизии платы")
-    digest = n.backup_before_erase(device, destination, confirm_erase, report, stage=stage)
-    # This is local provenance for the original dump, not a restore command.
-    receipt = {
-        "schema": 1, "board_profile": "waveshare-amoled-18-" + revision.lower(), "target_commit": kit.commit,
-        "backup": n.BACKUP, "flash_bytes": n.FLASH_BYTES, "sha256": digest,
-        "same_board_id_sha256": n.digest(f"medvegosher-{revision.lower()}-flash-backup:".encode("ascii") +
-                                         bytes.fromhex(device.mac)),
-    }
-    with (Path(destination) / BACKUP_RECEIPT).open("x", encoding="utf-8") as f:
-        json.dump(receipt, f, indent=2, sort_keys=True)
-        f.write("\n")
-        f.flush()
-        os.fsync(f.fileno())
+    if skip_backup:
+        if revision != "V2" or destination is not None:
+            raise ValueError("Пропуск нового бэкапа доступен только для AMOLED V2 без папки бэкапа")
+        if stage:
+            stage("Без нового бэкапа. Ожидаю подтверждения стирания")
+        if confirm_erase() is not True:
+            raise RuntimeError("Отменено: Flash не стёрта")
+        report("AMOLED V2: новый бэкап пропущен по подтверждению пользователя.")
+    else:
+        if destination is None:
+            raise ValueError("Выберите отдельную пустую папку для резервной копии")
+        digest = n.backup_before_erase(device, destination, confirm_erase, report, stage=stage)
+        # This is local provenance for the original dump, not a restore command.
+        receipt = {
+            "schema": 1, "board_profile": "waveshare-amoled-18-" + revision.lower(), "target_commit": kit.commit,
+            "backup": n.BACKUP, "flash_bytes": n.FLASH_BYTES, "sha256": digest,
+            "same_board_id_sha256": n.digest(f"medvegosher-{revision.lower()}-flash-backup:".encode("ascii") +
+                                             bytes.fromhex(device.mac)),
+        }
+        with (Path(destination) / BACKUP_RECEIPT).open("x", encoding="utf-8") as f:
+            json.dump(receipt, f, indent=2, sort_keys=True)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
     report(f"AMOLED {revision}: чистая установка " + kit.commit[:8])
     if stage:
         stage("Стирание Flash")
