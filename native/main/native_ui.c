@@ -21,6 +21,7 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "src/draw/sw/lv_draw_sw_utils.h"
+#include "src/stdlib/lv_mem.h"
 
 #include "sdkconfig.h"
 
@@ -951,6 +952,21 @@ void medve_native_ui_run(spi_device_handle_t spi,
 #endif
     ts = touch;
     lv_init();
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+#if LV_USE_STDLIB_MALLOC != LV_STDLIB_BUILTIN
+#error "V2 LVGL PSRAM pool requires the built-in allocator"
+#endif
+    /* LVGL's default heap runs out while creating the full V2 UI. Keep DMA
+       buffers internal, but give ordinary LVGL objects a dedicated PSRAM pool. */
+    const size_t ui_pool_bytes = 192 * 1024;
+    void *ui_pool = heap_caps_malloc(ui_pool_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!ui_pool || !lv_mem_add_pool(ui_pool, ui_pool_bytes)) {
+        if (ui_pool) heap_caps_free(ui_pool);
+        ESP_LOGE(TAG, "Cannot reserve V2 LVGL PSRAM pool (%u bytes)", (unsigned)ui_pool_bytes);
+        return;
+    }
+    ESP_LOGI(TAG, "V2 LVGL PSRAM pool: %u bytes", (unsigned)ui_pool_bytes);
+#endif
     const uint32_t buffer_size = BOARD_LCD_WIDTH * 16 * 2;
     uint8_t *drawbuf = heap_caps_malloc(buffer_size,
                                         MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
@@ -973,6 +989,12 @@ void medve_native_ui_run(spi_device_handle_t spi,
     lv_indev_set_display(input, display);
     lv_indev_set_read_cb(input, touch_read);
     create_pages();
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    lv_mem_monitor_t ui_memory;
+    lv_mem_monitor(&ui_memory);
+    ESP_LOGI(TAG, "V2 LVGL after HOME: free=%u largest=%u bytes",
+             (unsigned)ui_memory.free_size, (unsigned)ui_memory.free_biggest_size);
+#endif
 
     ESP_LOGI(TAG, "LVGL 9 HOME ready; Russian glyphs and touch scrolling");
     TickType_t last = xTaskGetTickCount();
