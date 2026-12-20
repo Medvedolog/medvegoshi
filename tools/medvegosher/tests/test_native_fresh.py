@@ -156,3 +156,50 @@ class NativeTransportTests(unittest.TestCase):
                         with n.connect("COM7", 115200, lambda _: None) as device:
                             self.assertEqual(device.mac, "0123456789ab")
                     rom._port.close.assert_called_once()
+
+
+
+class NativeTransferProgressTests(unittest.TestCase):
+    def test_forwards_real_byte_deltas_and_restores_logger_on_failure(self):
+        logger = Mock()
+        sink = Mock()
+        logger.progress = Mock(side_effect=lambda *a, **kw: contextlib.nullcontext(sink))
+        original = logger.progress
+        seen = []
+        with self.assertRaisesRegex(OSError, "disconnect"):
+            with n._transfer_progress(logger, lambda i, pct: seen.append((i, pct))):
+                with logger.progress(total=100, disable=False, unit="B") as progress:
+                    progress.update(advance=20)
+                    progress.update(advance=0)
+                    progress.update(advance=80)
+                with logger.progress(total=50, disable=False) as progress:
+                    progress.update(advance=15)
+                    raise OSError("disconnect")
+        self.assertIs(logger.progress, original)
+        self.assertEqual(seen, [(1, 0), (1, 20), (1, 100), (2, 0), (2, 30)])
+        self.assertTrue(all(c.kwargs["disable"] for c in original.call_args_list))
+
+
+
+    def test_esptool_57_read_reports_real_progress(self):
+        try:
+            from esptool import cmds
+        except ImportError:
+            self.skipTest("esptool is not installed")
+        if not hasattr(cmds.log, "progress"):
+            self.skipTest("requires esptool progress context")
+        esp = Mock()
+
+        def simulate_read(address, size, callback):
+            callback(size // 2, size, address)
+            callback(size, size, address)
+            return bytes(size)
+
+        esp.read_flash.side_effect = simulate_read
+        events = []
+        with patch.object(cmds, "_set_flash_parameters"):
+            session = n.Session(cmds, esp, "0123456789ab",
+                                transfer=lambda *event: events.append(event))
+            self.assertEqual(session.read(0, 256), bytes(256))
+        self.assertEqual(events, [("read", 1, 1, 0), ("read", 1, 1, 50),
+                                  ("read", 1, 1, 100)])

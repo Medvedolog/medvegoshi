@@ -75,7 +75,20 @@ class V2Tests(unittest.TestCase):
     def test_full_install_writes_v2_receipt(self):
         self.archive_with(v2_files())
         kit = v2.load_bundled(self.root)
-        v2.install(self.device, kit, self.backup, lambda: True, lambda _: None)
+        stages = []
+        v2.install(self.device, kit, self.backup, lambda: True, lambda _: None,
+                   stage=stages.append)
+        self.assertEqual(stages, [
+            "Резервная копия: чтение 1 из 2 (16 МиБ)",
+            "Сохранение резервной копии на диск",
+            "Резервная копия: чтение 2 из 2 (16 МиБ)",
+            "Бэкап проверен. Ожидаю подтверждения стирания",
+            "Стирание Flash",
+            "Запись прошивки",
+            *(f"Контрольное чтение: блок {i}/{len(kit.images)}"
+              for i in range(1, len(kit.images) + 1)),
+            "Перезагрузка платы",
+        ])
         receipt = json.loads((self.backup / v1.BACKUP_RECEIPT).read_text(encoding="utf-8"))
         self.assertEqual(receipt["board_profile"], v2.BOARD)
         self.assertEqual(receipt["target_commit"], kit.commit)

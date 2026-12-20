@@ -60,7 +60,7 @@ def load_kit(path):
 
 
 @contextlib.contextmanager
-def connect(port, baud, report):
+def connect(port, baud, report, *, transfer=None):
     from esptool import cmds
     if not isinstance(port, str) or not re.fullmatch(r"COM\d{1,3}", port, re.I):
         raise ValueError("Выберите корректный COM-порт")
@@ -84,18 +84,65 @@ def connect(port, baud, report):
             if cmds.detect_flash_size(esp) != "16MB":
                 raise RuntimeError("Профиль требует Flash 16 МиБ")
             report("ESP32-S3, Flash 16 МиБ, Secure Boot и шифрование отключены.")
-            yield Session(cmds, esp, mac)
+            yield Session(cmds, esp, mac, transfer=transfer)
         finally:
             rom._port.close()
             capture.flush()
 
 
+@contextlib.contextmanager
+def _transfer_progress(logger, notify):
+    """Forward esptool 5.7's real byte updates without terminal rendering."""
+    original = logger.progress
+    segment = 0
+
+    @contextlib.contextmanager
+    def track(*args, **kwargs):
+        nonlocal segment
+        total = kwargs.get("total", 0)
+        segment += 1
+        index = segment
+        kwargs["disable"] = True
+        with original(*args, **kwargs) as sink:
+            class Transfer:
+                done = 0
+                last = -1
+
+                def update(self, *args, **kwargs):
+                    self.done += kwargs.get("advance", 0) or 0
+                    if total:
+                        percent = max(0, min(100, int(self.done * 100 / total)))
+                        if percent != self.last:
+                            notify(index, percent)
+                            self.last = percent
+                    return sink.update(*args, **kwargs)
+            if total:
+                notify(index, 0)
+            yield Transfer()
+
+    logger.progress = track
+    try:
+        yield
+    finally:
+        logger.progress = original
+
+
 class Session:
-    def __init__(self, cmds, esp, mac):
+    def __init__(self, cmds, esp, mac, *, transfer=None):
         self.cmds, self.esp, self.mac = cmds, esp, mac
+        self.transfer = transfer
+
+    def _run_transfer(self, category, action, count=1):
+        if self.transfer is None:
+            return action(True)
+        from esptool.logger import log
+        with _transfer_progress(log, lambda index, percent:
+                self.transfer(category, index, count, percent)):
+            return action(False)
 
     def read(self, offset, length):
-        data = self.cmds.read_flash(self.esp, offset, length, no_progress=True)
+        data = self._run_transfer("read", lambda quiet:
+            self.cmds.read_flash(self.esp, offset, length, no_progress=quiet))
         if not isinstance(data, bytes) or len(data) != length:
             raise RuntimeError("Неполное чтение Flash")
         return data
@@ -104,7 +151,9 @@ class Session:
         self.cmds.erase_flash(self.esp)
 
     def write(self, images):
-        self.cmds.write_flash(self.esp, list(images), no_progress=True)
+        images = list(images)
+        self._run_transfer("write", lambda quiet:
+            self.cmds.write_flash(self.esp, images, no_progress=quiet), len(images))
 
     def reboot(self):
         self.esp.hard_reset()
@@ -118,13 +167,15 @@ def _validate_images(images):
         raise ValueError("Допустим только проверенный комплект Native")
 
 
-def _compare(device, images):
-    for offset, expected in images:
+def _compare(device, images, *, stage=None):
+    for index, (offset, expected) in enumerate(images, 1):
+        if stage:
+            stage(f"Контрольное чтение: блок {index}/{len(images)}")
         if device.read(offset, len(expected)) != expected:
             raise RuntimeError("Контрольное чтение не совпало по адресу %#x" % offset)
 
 
-def backup_before_erase(device, destination, confirm_erase, report):
+def backup_before_erase(device, destination, confirm_erase, report, *, stage=None):
     """Return the digest only after two matching reads, saved copy and consent."""
     destination = Path(destination)
     if not destination.is_dir() or any(destination.iterdir()):
@@ -132,19 +183,27 @@ def backup_before_erase(device, destination, confirm_erase, report):
     if not MAC.fullmatch(device.mac):
         raise ValueError("Неизвестный MAC платы")
     report("Читаю первый полный дамп Flash (16 МиБ).")
+    if stage:
+        stage("Резервная копия: чтение 1 из 2 (16 МиБ)")
     first = device.read(0, FLASH_BYTES)
     if len(first) != FLASH_BYTES:
         raise RuntimeError("Размер первого дампа не 16 МиБ")
+    if stage:
+        stage("Сохранение резервной копии на диск")
     path = destination / BACKUP
     with path.open("xb") as f:
         f.write(first)
         f.flush()
         os.fsync(f.fileno())
     report("Читаю Flash повторно перед стиранием.")
+    if stage:
+        stage("Резервная копия: чтение 2 из 2 (16 МиБ)")
     if device.read(0, FLASH_BYTES) != first or path.read_bytes() != first:
         raise RuntimeError("Две копии Flash не совпали. Ничего не стёрто.")
     sha = digest(first)
     report("Бэкап проверен: %s | SHA256 %s" % (path, sha))
+    if stage:
+        stage("Бэкап проверен. Ожидаю подтверждения стирания")
     if not confirm_erase():
         raise RuntimeError("Отменено: Flash не стёрта, копия сохранена")
     return sha

@@ -136,8 +136,8 @@ class Flasher(tk.Tk):
         self._layout_diagnostics()
         self._layout_log()
 
-        status_row = ttk.Frame(outer)
-        status_row.pack(fill="x")
+        status_row = ttk.LabelFrame(outer, text="Ход операции", padding=(8, 4))
+        status_row.pack(fill="x", before=self.notebook, pady=(7, 0))
         ttk.Label(status_row, textvariable=self.status,
                   wraplength=560).pack(side="left", fill="x", expand=True)
         ttk.Button(status_row, text="Открыть журнал",
@@ -621,6 +621,30 @@ class Flasher(tk.Tk):
     def _progress(self, percent):
         self.events.put(("progress", int(percent)))
 
+    def _stage(self, label):
+        self.events.put(("stage", label))
+
+    def _transfer(self, category, index, count, percent):
+        self.events.put(("transfer", category, index, count, percent))
+
+    def _show_stage(self, label):
+        self.status.set(label)
+        self.flash_percent.set(0)
+        self.flash_bar.pack_forget()
+        self.percent_label.pack_forget()
+        if not self.busy_bar.winfo_manager():
+            self.busy_bar.pack(side="right", padx=(8, 0))
+            self.busy_bar.start(12)
+
+    def _show_percent(self, pct):
+        if not self.flash_bar.winfo_manager():
+            self.busy_bar.stop()
+            self.busy_bar.pack_forget()
+            self.flash_bar.pack(side="right", padx=(8, 0))
+            self.percent_label.pack(side="right", padx=(4, 0))
+        self.flash_percent.set(pct)
+        self.percent_label.configure(text="%d%%" % pct)
+
     def _baud(self):
         try:
             return core.parse_baud(self.speed.get())
@@ -628,7 +652,7 @@ class Flasher(tk.Tk):
             messagebox.showerror("Скорость COM", str(exc))
             return None
 
-    def _start(self, title, action, flashing=False):
+    def _start(self, title, action, flashing=False, success=None):
         if self.working:
             return
         self.working = True
@@ -646,7 +670,7 @@ class Flasher(tk.Tk):
             except Exception as exc:
                 self.events.put(("done", False, title + ": " + str(exc)))
             else:
-                self.events.put(("done", True, title + ": готово"))
+                self.events.put(("done", True, success or title + ": готово"))
         threading.Thread(target=worker, daemon=True).start()
 
     def _drain(self):
@@ -655,16 +679,17 @@ class Flasher(tk.Tk):
                 kind, *data = self.events.get_nowait()
                 if kind == "line":
                     self._append(data[0])
+                elif kind == "stage":
+                    self._show_stage(data[0])
+                elif kind == "transfer":
+                    category, index, count, pct = data
+                    if category == "write":
+                        self.status.set(f"Запись прошивки: блок {index}/{count}")
+                    self._show_percent(pct)
                 elif kind == "progress":
                     pct = max(0, min(100, data[0]))
                     if self._flashing and pct >= self.flash_percent.get():
-                        if not self.flash_bar.winfo_manager():
-                            self.busy_bar.stop()
-                            self.busy_bar.pack_forget()
-                            self.flash_bar.pack(side="right", padx=(8, 0))
-                            self.percent_label.pack(side="right", padx=(4, 0))
-                        self.flash_percent.set(pct)
-                        self.percent_label.configure(text="%d%%" % pct)
+                        self._show_percent(pct)
                 elif kind == "set_ssid":
                     self.wifi_ssid.set(data[0])
                 elif kind == "wifi_list":
@@ -758,14 +783,17 @@ class Flasher(tk.Tk):
             return
 
         def operation():
+            self._stage("Проверка комплекта AMOLED V1")
             kit = native_v1.load_bundled(self.v1_dir)
-            with native_fresh.connect(port, baud, self._report) as device:
+            self._stage(f"Подключение к плате на {port}")
+            with native_fresh.connect(port, baud, self._report, transfer=self._transfer) as device:
                 native_v1.install(device, kit, folder, lambda:
                     self._prompt_device(f"Полный дамп платы на {port} прочитан дважды и проверен. "
                     "Стереть ВСЮ Flash, включая заводскую прошивку и сохранения, "
-                    "и записать новую разметку AMOLED V1?") == port, self._report)
+                    "и записать новую разметку AMOLED V1?") == port, self._report, stage=self._stage)
 
-        self._start("Чистая установка AMOLED V1", operation)
+        self._start("Чистая установка AMOLED V1", operation,
+                    success="AMOLED V1: прошивка записана и сверена")
 
     def _install_v2(self):
         if self.working or not self._is_v2_bundle() or not self.v2_available:
@@ -787,14 +815,17 @@ class Flasher(tk.Tk):
         resource_dir = self.v2_dir
 
         def operation():
+            self._stage("Проверка комплекта AMOLED V2")
             kit = native_v2.load_bundled(resource_dir)
-            with native_fresh.connect(port, baud, self._report) as device:
+            self._stage(f"Подключение к плате на {port}")
+            with native_fresh.connect(port, baud, self._report, transfer=self._transfer) as device:
                 native_v2.install(device, kit, folder, lambda:
                     self._prompt_device(f"Дамп Flash платы на {port} прочитан дважды и проверен. "
                     "Стереть ВСЮ Flash, включая заводскую прошивку и сохранения, "
-                    "и записать полный комплект AMOLED V2?") == port, self._report)
+                    "и записать полный комплект AMOLED V2?") == port, self._report, stage=self._stage)
 
-        self._start("Чистая установка AMOLED V2", operation, flashing=True)
+        self._start("Чистая установка AMOLED V2", operation, flashing=True,
+                    success="AMOLED V2: прошивка записана и сверена")
 
     def _verify(self):
         if self._is_v2_bundle():

@@ -152,11 +152,11 @@ def load_bundled(root, archive=None, *, revision="V1"):
     return _parse_kit(blob, expected, revision=revision)
 
 
-def install(device, kit, destination, confirm_erase, report=print, *, revision="V1"):
+def install(device, kit, destination, confirm_erase, report=print, *, revision="V1", stage=None):
     """Called only with a verified Kit, revision consent, and an already probed ROM."""
     if revision not in ("V1", "V2") or kit.revision != revision:
         raise ValueError("Комплект не соответствует ревизии платы")
-    digest = n.backup_before_erase(device, destination, confirm_erase, report)
+    digest = n.backup_before_erase(device, destination, confirm_erase, report, stage=stage)
     # This is local provenance for the original dump, not a restore command.
     receipt = {
         "schema": 1, "board_profile": "waveshare-amoled-18-" + revision.lower(), "target_commit": kit.commit,
@@ -170,9 +170,15 @@ def install(device, kit, destination, confirm_erase, report=print, *, revision="
         f.flush()
         os.fsync(f.fileno())
     report(f"AMOLED {revision}: чистая установка " + kit.commit[:8])
+    if stage:
+        stage("Стирание Flash")
     device.erase()
+    if stage:
+        stage("Запись прошивки")
     device.write(kit.images)
-    n._compare(device, kit.images)
+    n._compare(device, kit.images, stage=stage)
+    if stage:
+        stage("Перезагрузка платы")
     device.reboot()
     report("Запись сверена. Проверьте запуск на экране. "
            "На чистой плате подготовьте LittleFS в меню «Хранилище (новое)».")
