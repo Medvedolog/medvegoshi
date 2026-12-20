@@ -956,13 +956,19 @@ void medve_native_ui_run(spi_device_handle_t spi,
 #if LV_USE_STDLIB_MALLOC != LV_STDLIB_BUILTIN
 #error "V2 LVGL PSRAM pool requires the built-in allocator"
 #endif
-    /* LVGL's default heap runs out while creating the full V2 UI. Keep DMA
-       buffers internal, but give ordinary LVGL objects a dedicated PSRAM pool. */
-    const size_t ui_pool_bytes = 192 * 1024;
+    /* LVGL TLSF has a compile-time pool size ceiling independent of ESP heap. */
+    enum { V2_UI_POOL_BYTES = 192 * 1024 };
+    _Static_assert(LV_MEM_SIZE + LV_MEM_POOL_EXPAND_SIZE >= V2_UI_POOL_BYTES,
+                   "V2 sdkconfig must allow the additional LVGL PSRAM pool");
+    const size_t ui_pool_bytes = V2_UI_POOL_BYTES;
     void *ui_pool = heap_caps_malloc(ui_pool_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!ui_pool || !lv_mem_add_pool(ui_pool, ui_pool_bytes)) {
-        if (ui_pool) heap_caps_free(ui_pool);
-        ESP_LOGE(TAG, "Cannot reserve V2 LVGL PSRAM pool (%u bytes)", (unsigned)ui_pool_bytes);
+    if (!ui_pool) {
+        ESP_LOGE(TAG, "ESP heap cannot allocate V2 LVGL PSRAM pool (%u bytes)", (unsigned)ui_pool_bytes);
+        return;
+    }
+    if (!lv_mem_add_pool(ui_pool, ui_pool_bytes)) {
+        heap_caps_free(ui_pool);
+        ESP_LOGE(TAG, "LVGL TLSF rejected V2 PSRAM pool (%u bytes)", (unsigned)ui_pool_bytes);
         return;
     }
     ESP_LOGI(TAG, "V2 LVGL PSRAM pool: %u bytes", (unsigned)ui_pool_bytes);
