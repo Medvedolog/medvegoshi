@@ -50,7 +50,7 @@
 #include "voice.h"
 #include "esp_timer.h"
 
-extern const lv_font_t medve_ru_font;
+#include "touch_layout.h"
 static const char *TAG = "medve_lvgl";
 #if !CONFIG_MEDVE_NATIVE_AMOLED
 static spi_device_handle_t lcd;
@@ -775,11 +775,20 @@ static void add_menu_button(lv_obj_t *list, const char *text,
 {
     lv_obj_t *button = lv_button_create(list);
     lv_obj_set_width(button, lv_pct(100));
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    lv_obj_set_height(button, 56);
+#else
     lv_obj_set_height(button, 37);
+#endif
     lv_obj_set_style_radius(button, 7, 0);
     lv_obj_set_style_bg_color(button,
         available ? lv_color_hex(0x0f766e) : lv_color_hex(0x374151), 0);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    lv_obj_t *caption = make_label(button, text, 310);
+    medve_touch_caption(button,caption,320);
+#else
     make_label(button, text, 190);
+#endif
     lv_obj_center(lv_obj_get_child(button, 0));
     if (available) {
         lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, NULL);
@@ -803,7 +812,11 @@ static void create_pages(void)
     lv_obj_align(heading, LV_ALIGN_TOP_MID, 0, 2);
 
     lv_obj_t *list = lv_obj_create(screen_home);
-#if CONFIG_MEDVE_NATIVE_AMOLED
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    lv_obj_set_size(list, 342, 388);
+    lv_obj_set_style_text_font(heading, MEDVE_TOUCH_FONT, 0);
+    lv_obj_set_width(heading,342);
+#elif CONFIG_MEDVE_NATIVE_AMOLED
     lv_obj_set_size(list, 304, 332);
 #else
     lv_obj_set_size(list, 224, 251);

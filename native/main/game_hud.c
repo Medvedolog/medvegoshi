@@ -8,11 +8,17 @@
 #include <stddef.h>
 #include <string.h>
 
-extern const lv_font_t medve_ru_font;
+#include "touch_layout.h"
 
-enum { HUD_Y = 221, HUD_HEIGHT = 31, COL_X = 7, COL_STEP = 59,
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+enum { HUD_Y=260, HUD_W=368, HUD_HEIGHT=40, COL_X=8, COL_STEP=90,
+       NAME_W=82, NAME_H=25, BAR_WIDTH=80, BAR_Y=27, BAR_H=9 };
+static const char *const names[4] = {"Еда", "Радость", "Силы", "Ласка"};
+#else
+enum { HUD_Y = 221, HUD_W=240, NAME_W=49, NAME_H=18, HUD_HEIGHT = 31, COL_X = 7, COL_STEP = 59,
        BAR_WIDTH = 44, BAR_Y = 19, BAR_H = 7 };
 static const char *const names[4] = {"Еда", "Рад", "Силы", "Ласка"};
+#endif
 static const uint32_t colors[4] = {
     0xFF8A2A,  /* hunger, original STAT['fome'] */
     0xE2508A,  /* joy, STAT['alegria'] */
@@ -27,7 +33,7 @@ bool medve_game_hud_create(medve_game_hud_t *hud, lv_obj_t *parent)
     lv_obj_t *tray = lv_obj_create(parent);
     hud->tray = tray;
     lv_obj_set_pos(tray, 0, HUD_Y);
-    lv_obj_set_size(tray, 240, HUD_HEIGHT);
+    lv_obj_set_size(tray, HUD_W, HUD_HEIGHT);
     lv_obj_set_style_bg_color(tray, lv_color_hex(0x342A36), 0);
     lv_obj_set_style_border_width(tray, 0, 0);
     lv_obj_set_style_radius(tray, 0, 0);
@@ -41,7 +47,7 @@ bool medve_game_hud_create(medve_game_hud_t *hud, lv_obj_t *parent)
         lv_obj_set_style_text_color(name, lv_color_hex(0xFFF0D7), 0);
         lv_label_set_text(name, names[i]);
         lv_obj_set_pos(name, x, 0);
-        lv_obj_set_size(name, 49, 18);
+        lv_obj_set_size(name, NAME_W, NAME_H);
 
         lv_obj_t *bar = lv_bar_create(tray);
         hud->bars[i] = bar;

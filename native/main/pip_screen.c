@@ -33,7 +33,7 @@
 #include "game_hud.h"
 #include "snn_lab.h"
 
-extern const lv_font_t medve_ru_font;
+#include "touch_layout.h"
 static const char *TAG = "medve_pip_ui";
 
 enum { FACE_W = 220, FACE_H = 176 };
@@ -455,6 +455,7 @@ static lv_obj_t *button(lv_obj_t *parent, const char *text, int x, int y,
     lv_obj_t *label = lv_label_create(b);
     lv_obj_set_style_text_font(label, &medve_ru_font, 0);
     lv_label_set_text(label, text);
+    medve_touch_caption(b,label,w);
     lv_obj_center(label);
     lv_obj_add_event_cb(b, action, LV_EVENT_CLICKED, NULL);
     return b;
@@ -531,7 +532,11 @@ bool medve_pip_screen_create(lv_obj_t *screen)
     save_label = title;
     update_save_label();
     lv_obj_set_style_text_font(title, &medve_ru_font, 0);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    lv_obj_set_width(title, 300);
+#else
     lv_obj_set_width(title, 194);
+#endif
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 3, 0);
 
     canvas = lv_canvas_create(screen);
@@ -548,11 +553,29 @@ bool medve_pip_screen_create(lv_obj_t *screen)
     mood_label = lv_label_create(screen);
     lv_obj_set_style_text_font(mood_label, &medve_ru_font, 0);
     lv_label_set_text(mood_label, "Пип наблюдает");
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    lv_obj_set_width(mood_label,344);
+    lv_obj_set_style_text_font(mood_label,MEDVE_TOUCH_FONT,0);
+    lv_obj_set_style_text_align(mood_label,LV_TEXT_ALIGN_CENTER,0);
+    lv_label_set_long_mode(mood_label,LV_LABEL_LONG_WRAP);
+    lv_obj_align(mood_label,LV_ALIGN_TOP_MID,0,208);
+#else
     lv_obj_align(mood_label, LV_ALIGN_TOP_MID, 0, 204);
+#endif
 
     /* Four real C needs. "Health" is absent from pet_t and not faked. */
     (void)medve_game_hud_create(&game_hud, screen);
     medve_game_hud_update(&game_hud, &pet);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    button(screen, "Ласка", 12, 309, 102, 58, on_pet);
+    button(screen, "Кормить", 124, 309, 103, 58, on_feed);
+    button(screen, "Лабиринт", 237, 309, 119, 58, on_play);
+    lv_obj_t *bed=button(screen, "Спать", 12, 377, 168, 58, on_bed);
+    bed_label=lv_obj_get_child(bed,0);
+    displayed_bed=-1;
+    update_bed_label();
+    button(screen, "Назад", 188, 377, 168, 58, back_cb);
+#else
     button(screen, "Ласка", 7, 256, 72, 32, on_pet);
     button(screen, "Кормить", 84, 256, 72, 32, on_feed);
     button(screen, "Лабиринт", 161, 256, 72, 32, on_play);
@@ -561,6 +584,7 @@ bool medve_pip_screen_create(lv_obj_t *screen)
     displayed_bed=-1;
     update_bed_label();
     button(screen, "Назад", 122, 290, 113, 28, back_cb);
+#endif
 
     if (!medve_game_drawer_create(&game_drawer, screen, save_before_leave, NULL))
         ESP_LOGW(TAG, "Top game sheet could not be created");

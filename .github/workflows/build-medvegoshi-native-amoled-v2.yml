@@ -24,6 +24,7 @@ jobs:
           done
           python3 native/tools/check_board_contract.py
           python3 native/tools/check_es8311_duplex_wiring.py
+          python3 native/tools/test_v2_touch_layout.py
       - name: Cross-build full game for CO5300 and CST820
         shell: bash
         run: |

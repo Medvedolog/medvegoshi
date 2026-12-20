@@ -20,7 +20,7 @@
 #include <stdio.h>
 #include <string.h>
 
-extern const lv_font_t medve_ru_font;
+#include "touch_layout.h"
 extern void medve_zoo_ui_open(void);
 
 enum { RYSKA_W = 220, RYSKA_H = 176 };
@@ -178,6 +178,7 @@ static lv_obj_t *button(lv_obj_t *parent, const char *title,
     lv_obj_t *label = lv_label_create(o);
     lv_obj_set_style_text_font(label, &medve_ru_font, 0);
     lv_label_set_text(label, title);
+    medve_touch_caption(o,label,w);
     lv_obj_center(label);
     lv_obj_add_event_cb(o, callback, LV_EVENT_CLICKED, NULL);
     return o;
@@ -311,7 +312,11 @@ bool medve_ryska_screen_create(void)
     lv_obj_set_style_text_font(title, &medve_ru_font, 0);
     save_label = title;
     update_save_label();
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    lv_obj_set_width(title, 300);
+#else
     lv_obj_set_width(title, 194);
+#endif
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 3, 0);
 
     canvas = lv_canvas_create(screen);
@@ -325,14 +330,29 @@ bool medve_ryska_screen_create(void)
     lv_obj_set_style_text_font(info, &medve_ru_font, 0);
     lv_obj_set_width(info, 224);
     lv_obj_set_style_text_align(info, LV_TEXT_ALIGN_CENTER, 0);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    lv_obj_set_width(info,344);
+    lv_obj_set_style_text_font(info,MEDVE_TOUCH_FONT,0);
+    lv_obj_set_style_text_align(info,LV_TEXT_ALIGN_CENTER,0);
+    lv_label_set_long_mode(info,LV_LABEL_LONG_WRAP);
+    lv_obj_align(info,LV_ALIGN_TOP_MID,0,208);
+#else
     lv_obj_align(info, LV_ALIGN_TOP_MID, 0, 205);
+#endif
 
     (void)medve_game_hud_create(&game_hud, screen);
     medve_game_hud_update(&game_hud, &pet);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    button(screen, "Гладить", 12, 309, 108, 58, on_stroke);
+    button(screen, "Кормить", 130, 309, 108, 58, on_feed);
+    button(screen, "Играть", 248, 309, 108, 58, on_play);
+    button(screen, "К зверятам", 12, 377, 344, 58, on_back);
+#else
     button(screen, "Гладить", 5, 256, 75, 32, on_stroke);
     button(screen, "Кормить", 83, 256, 75, 32, on_feed);
     button(screen, "Играть", 161, 256, 74, 32, on_play);
     button(screen, "К зверятам", 20, 290, 200, 28, on_back);
+#endif
 
     if (!medve_game_drawer_create(&game_drawer, screen, save_before_leave, NULL))
         ESP_LOGW("medve_ryska", "Top game sheet could not be created");

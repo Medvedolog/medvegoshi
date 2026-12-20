@@ -13,7 +13,7 @@
 #include <string.h>
 #include "lvgl.h"
 
-extern const lv_font_t medve_ru_font;
+#include "touch_layout.h"
 extern void medve_ui_home(void);
 
 static lv_obj_t *zoo_list_page;
@@ -196,7 +196,11 @@ static void choose_surprise(lv_event_t *event)
 static lv_obj_t *make_animal_row(lv_obj_t *list, const medve_zoo_pet_t *animal, size_t i)
 {
     lv_obj_t *item=lv_button_create(list);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    lv_obj_set_size(item,322,61);
+#else
     lv_obj_set_size(item,204,39);
+#endif
     lv_obj_set_style_radius(item,7,0);
     lv_obj_set_style_bg_color(item,lv_color_hex(0x0F766E),0);
     lv_obj_set_style_pad_all(item,0,0);
@@ -215,13 +219,24 @@ static lv_obj_t *make_animal_row(lv_obj_t *list, const medve_zoo_pet_t *animal, 
         lv_obj_t *portrait=lv_image_create(item);
         lv_obj_remove_flag(portrait,LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
         lv_image_set_src(portrait,d);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+        lv_obj_align(portrait, LV_ALIGN_LEFT_MID, 15, 0);
+#else
         lv_obj_set_pos(portrait,8,5);
+#endif
     }
     lv_obj_t *caption=make_label(item,animal->name_ru,pixels?152:188);
     animal_caption[i]=caption;
     lv_obj_remove_flag(caption,LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    lv_obj_set_style_text_font(caption,MEDVE_TOUCH_FONT,0);
+    lv_obj_set_width(caption,pixels?260:300);
+    if (pixels) lv_obj_align(caption,LV_ALIGN_LEFT_MID,48,0);
+    else lv_obj_center(caption);
+#else
     if (pixels) lv_obj_align(caption,LV_ALIGN_LEFT_MID,44,0);
     else lv_obj_center(caption);
+#endif
     lv_obj_add_event_cb(item,choose_animal,LV_EVENT_CLICKED,(void *)animal);
     return item;
 }
@@ -256,8 +271,15 @@ bool medve_zoo_ui_create(bool pip_available, bool ryska_available)
     lv_obj_align(zoo_heading, LV_ALIGN_TOP_MID, 0, 5);
 
     lv_obj_t *list = lv_obj_create(zoo_list_page);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    lv_obj_set_style_text_font(zoo_heading,MEDVE_TOUCH_FONT,0);
+    lv_obj_set_width(zoo_heading,340);
+    lv_obj_set_size(list, 342, 324);
+    lv_obj_align(list, LV_ALIGN_TOP_MID, 0, 41);
+#else
     lv_obj_set_size(list, 224, 230);
     lv_obj_align(list, LV_ALIGN_TOP_MID, 0, 37);
+#endif
     lv_obj_set_style_bg_color(list, lv_color_hex(0x1F2937), 0);
     lv_obj_set_style_border_width(list, 0, 0);
     lv_obj_set_style_pad_all(list, 5, 0);
@@ -265,7 +287,12 @@ bool medve_zoo_ui_create(bool pip_available, bool ryska_available)
     lv_obj_set_scroll_dir(list, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_ACTIVE);
     lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    lv_obj_t *surprise=make_button(list,"Сюрприз",322,61,choose_surprise,NULL);
+    medve_touch_caption(surprise,lv_obj_get_child(surprise,0),322);
+#else
     (void)make_button(list,"Сюрприз",204,39,choose_surprise,NULL);
+#endif
 
     for (size_t i = 0; i < medve_zoo_count(); ++i) {
         const medve_zoo_pet_t *animal = medve_zoo_at(i);
@@ -276,10 +303,19 @@ bool medve_zoo_ui_create(bool pip_available, bool ryska_available)
         if (!available)
             lv_obj_set_style_bg_color(item, lv_color_hex(0x374151), 0);
     }
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    lv_obj_t *home=make_button(zoo_list_page,"В меню",157,54,back_home,NULL);
+    lv_obj_t *clock=make_button(zoo_list_page,"Часы",157,54,open_clock,NULL);
+    medve_touch_caption(home,lv_obj_get_child(home,0),157);
+    medve_touch_caption(clock,lv_obj_get_child(clock,0),157);
+    lv_obj_align(home,LV_ALIGN_BOTTOM_MID,-84,-4);
+    lv_obj_align(clock,LV_ALIGN_BOTTOM_MID,84,-4);
+#else
     lv_obj_t *home=make_button(zoo_list_page,"В меню",102,39,back_home,NULL);
     lv_obj_align(home,LV_ALIGN_BOTTOM_MID,-55,-4);
     lv_obj_t *clock=make_button(zoo_list_page,"Часы",102,39,open_clock,NULL);
     lv_obj_align(clock,LV_ALIGN_BOTTOM_MID,55,-4);
+#endif
 
     zoo_detail_page = make_page();
     detail_name = make_label(zoo_detail_page, "", 220);

@@ -26,7 +26,7 @@
 #include <stdio.h>
 #include <string.h>
 
-extern const lv_font_t medve_ru_font;
+#include "touch_layout.h"
 enum { W = 240, H = 116, FEET = 104, DEFAULT_X = 120 };
 typedef enum { ACT_FEED, ACT_AFFECTION, ACT_BATH, ACT_MEDICINE,
                ACT_WALK, ACT_BED, ACT_TOUCH, ACT_BACK, ACT_CLOCK, ACT_MODE, ACT_EXPLORE, ACT_BRAIN_DIAG, ACT_COUNT } action_t;
@@ -580,7 +580,11 @@ static void paint_roam(int64_t now,medve_zoo_life_stage_t stage)
     snprintf(text,sizeof text,"Поле %ld   Монеты %ld",(long)r->offset/(W*4)+1,(long)r->coins);
     if (strcmp(lv_label_get_text(message),text)) lv_label_set_text(message,text);
     const char *help=r->automatic ? "Три касания: остановиться" :
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+        "Край: идти · Тап: прыжок\nТри касания: автоход";
+#else
         "Держи край: идти\nКасание: прыжок\nТри касания: автоход";
+#endif
     if (strcmp(lv_label_get_text(stats),help)) lv_label_set_text(stats,help);
 }
 static void roam_contact(lv_event_t *event)
@@ -651,6 +655,7 @@ static void update_labels(const medve_vida_frame_t *frame, int64_t now)
         mode_shown=show_mode;
         if (show_mode) lv_obj_remove_flag(controls[ACT_MODE],LV_OBJ_FLAG_HIDDEN);
         else lv_obj_add_flag(controls[ACT_MODE],LV_OBJ_FLAG_HIDDEN);
+#if !CONFIG_MEDVE_NATIVE_AMOLED_V2
         lv_obj_set_size(controls[ACT_WALK],show_mode?44:62,29);
         lv_obj_set_size(controls[ACT_BED],show_mode?53:66,29);
         lv_obj_set_width(walk_label,show_mode?40:58);
@@ -659,6 +664,7 @@ static void update_labels(const medve_vida_frame_t *frame, int64_t now)
         lv_obj_set_pos(controls[ACT_MODE],137,283);
         lv_obj_set_pos(controls[ACT_BED],show_mode?182:169,283);
         lv_obj_center(walk_label); lv_obj_center(bed_label);
+#endif
     }
     if (show_mode) {
         const char *mode=medve_zoo_companion_active() ? "Стоп" : "Сам";
@@ -1048,6 +1054,7 @@ static lv_obj_t *button(const char *text,int x,int y,int w,int h,action_t action
     lv_obj_set_size(b,w,h);
     lv_obj_set_style_bg_color(b,lv_color_hex(0x0F766E),0);
     lv_obj_t *l=label(b,text,0,0,w-4);
+    medve_touch_caption(b,l,w);
     lv_obj_center(l);
     lv_obj_add_event_cb(b,clicked,LV_EVENT_CLICKED,&action_args[action]);
     return l;
@@ -1062,11 +1069,20 @@ static bool create(void)
     lv_obj_set_style_border_width(page,0,0);
     lv_obj_set_style_bg_color(page,lv_color_hex(0x111827),0);
     lv_obj_set_style_text_color(page,lv_color_hex(0xF8FAFC),0);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    title=label(page,"",12,11,157);
+    lv_obj_set_style_text_font(title,MEDVE_TOUCH_FONT,0);
+    clock_label=button("Время",175,6,86,48,ACT_CLOCK);
+    (void)button("Назад",269,6,87,48,ACT_BACK);
+    canvas=lv_canvas_create(page);
+    lv_obj_align(canvas,LV_ALIGN_TOP_MID,0,58);
+#else
     title=label(page,"",3,10,99);
     clock_label=button("Время",104,9,47,24,ACT_CLOCK);
     (void)button("Назад",153,9,47,24,ACT_BACK);
     canvas=lv_canvas_create(page);
     lv_obj_set_pos(canvas,0,34);
+#endif
     lv_canvas_set_buffer(canvas,pixels,W,H,LV_COLOR_FORMAT_RGB565);
     lv_obj_add_flag(canvas,LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(canvas,clicked,LV_EVENT_CLICKED,&action_args[ACT_TOUCH]);
@@ -1078,6 +1094,20 @@ static bool create(void)
     lv_obj_add_event_cb(canvas,roam_contact,LV_EVENT_PRESSING,NULL);
     lv_obj_add_event_cb(canvas,roam_contact,LV_EVENT_RELEASED,NULL);
     lv_obj_add_event_cb(canvas,roam_contact,LV_EVENT_PRESS_LOST,NULL);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    message=label(page,"",12,177,344);
+    stats=label(page,"",12,227,344);
+    lv_obj_set_style_text_font(message,MEDVE_TOUCH_FONT,0);
+    lv_obj_set_style_text_font(stats,MEDVE_TOUCH_FONT,0);
+    (void)button("Кормить",12,282,108,49,ACT_FEED);
+    (void)button("Ласка",130,282,108,49,ACT_AFFECTION);
+    (void)button("Купать",248,282,108,49,ACT_BATH);
+    (void)button("Лечить",12,337,108,49,ACT_MEDICINE);
+    walk_label=button("Шаг",130,337,108,49,ACT_WALK);
+    roam_label=button("Гуляшки",248,337,108,49,ACT_EXPLORE);
+    bed_label=button("Спать",12,392,108,49,ACT_BED);
+    mode_label=button("Сам",130,392,108,49,ACT_MODE);
+#else
     message=label(page,"",3,152,234);
     stats=label(page,"",3,178,234);
     (void)button("Кормить",5,217,112,29,ACT_FEED);
@@ -1088,19 +1118,32 @@ static bool create(void)
     roam_label=button("Гуляшки",54,283,76,29,ACT_EXPLORE);
     mode_label=button("Сам",133,283,42,29,ACT_MODE);
     bed_label=button("Спать",178,283,57,29,ACT_BED);
+#endif
     lv_obj_add_flag(controls[ACT_MODE],LV_OBJ_FLAG_HIDDEN);
     brain_panel=lv_obj_create(page);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    lv_obj_set_size(brain_panel,368,330);
+    lv_obj_set_pos(brain_panel,0,58);
+#else
     lv_obj_set_size(brain_panel,240,266);
     lv_obj_set_pos(brain_panel,0,54);
+#endif
     lv_obj_set_style_pad_all(brain_panel,0,0);
     lv_obj_set_style_border_width(brain_panel,0,0);
     lv_obj_set_style_bg_color(brain_panel,lv_color_hex(0x111827),0);
     lv_obj_remove_flag(brain_panel,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(brain_panel,LV_OBJ_FLAG_CLICKABLE);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    (void)label(brain_panel,"Режим «Сам»",12,15,344);
+    brain_text=label(brain_panel,"",12,46,344);
+    brain_panel_show(false);
+    (void)button("Ум",248,392,108,49,ACT_BRAIN_DIAG);
+#else
     (void)label(brain_panel,"Режим «Сам»",5,15,230);
     brain_text=label(brain_panel,"",6,46,228);
     brain_panel_show(false);
     (void)button("Ум",202,28,36,24,ACT_BRAIN_DIAG);
+#endif
     lv_obj_add_flag(controls[ACT_BRAIN_DIAG],LV_OBJ_FLAG_HIDDEN);
     if (medve_game_drawer_create(&zoo_drawer,page,close_zoo_resident,NULL)) {
         zoo_drawer.scene_at=zoo_drawer_scene_at;
