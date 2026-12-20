@@ -38,6 +38,8 @@ class Flasher(tk.Tk):
             pass
         self.events = queue.Queue()
         self.working = False
+        self.monitor_stop = None
+        self.monitor_status = tk.StringVar(value="Монитор остановлен")
         self.package = tk.StringVar(value=str(app_directory()))
         # Only the dedicated EXE contains this immutable build-time resource.
         self.oneclick_dir = resource("native_oneclick") if getattr(sys, "frozen", False) else None
@@ -76,6 +78,8 @@ class Flasher(tk.Tk):
         if self.working:
             messagebox.showwarning("MedveGosher", "Операция ещё идёт. Дождитесь её завершения.")
             return
+        if self.monitor_stop is not None:
+            self.monitor_stop.set()
         self.destroy()
 
     def _layout(self):
@@ -123,17 +127,20 @@ class Flasher(tk.Tk):
         self.flash_tab = ttk.Frame(self.notebook, padding=(12, 10))
         self.wifi_tab = ttk.Frame(self.notebook, padding=(12, 10))
         self.diag_tab = ttk.Frame(self.notebook, padding=(12, 10))
+        self.monitor_tab = ttk.Frame(self.notebook, padding=(8, 8))
         self.log_tab = ttk.Frame(self.notebook, padding=(8, 8))
         for tab, label in (
                 (self.flash_tab, "Прошивка"),
                 (self.wifi_tab, "Wi-Fi"),
                 (self.diag_tab, "Диагностика"),
+                (self.monitor_tab, "USB-монитор"),
                 (self.log_tab, "Журнал")):
             self.notebook.add(tab, text=label)
 
         self._layout_flash()
         self._layout_wifi()
         self._layout_diagnostics()
+        self._layout_monitor()
         self._layout_log()
 
         status_row = ttk.LabelFrame(outer, text="Ход операции", padding=(8, 4))
@@ -333,6 +340,68 @@ class Flasher(tk.Tk):
             tab, text="Посмотреть результаты в журнале",
             command=self._show_log).pack(anchor="w", pady=(14, 0))
 
+    def _layout_monitor(self):
+        tab = self.monitor_tab
+        row = ttk.Frame(tab)
+        row.pack(fill="x", pady=(0, 6))
+        self.monitor_start_button = ttk.Button(row, text="Начать чтение",
+                                               command=self._start_monitor)
+        self.monitor_start_button.pack(side="left")
+        self.monitor_stop_button = ttk.Button(row, text="Остановить",
+                                              command=self._stop_monitor)
+        self.monitor_stop_button.pack(side="left", padx=6)
+        ttk.Button(row, text="Копировать", command=self._copy_monitor).pack(side="right")
+        ttk.Label(tab, textvariable=self.monitor_status).pack(anchor="w")
+        ttk.Label(tab, text="115200 · Только чтение. После переподключения ждёт тот же COM. "
+                            "Если Windows дала другой COM, остановите монитор и выберите новый.",
+                  wraplength=620).pack(anchor="w", pady=(2, 6))
+        self.monitor_log = scrolledtext.ScrolledText(
+            tab, state="disabled", font=("Consolas", 10), height=10, wrap="word")
+        self.monitor_log.pack(fill="both", expand=True)
+
+    def _copy_monitor(self):
+        self.clipboard_clear()
+        self.clipboard_append(self.monitor_log.get("1.0", "end-1c"))
+
+    def _append_monitor(self, text):
+        self.monitor_log.configure(state="normal")
+        self.monitor_log.insert("end", text)
+        count = self.monitor_log.count("1.0", "end", "chars")
+        if count and count[0] > 131072:
+            self.monitor_log.delete("1.0", "end-131072c")
+        self.monitor_log.configure(state="disabled")
+        self.monitor_log.see("end")
+
+    def _start_monitor(self):
+        from tools.medvegosher import serial_monitor
+        if self.working or self.monitor_stop is not None:
+            return
+        port = self.port.get()
+        if not port:
+            messagebox.showwarning("USB-монитор", "Выберите COM-порт.")
+            return
+        self.monitor_stop = stop = threading.Event()
+        self.monitor_status.set(f"Открываю {port}…")
+        self._append_monitor(f"\n--- {port} / 115200 ---\n")
+        self._refresh_controls()
+
+        def worker():
+            try:
+                serial_monitor.listen(port, stop, lambda kind, value:
+                                      self.events.put(("monitor_" + kind, value)))
+            except Exception as exc:
+                self.events.put(("monitor_text", f"\nОшибка монитора: {exc}\n"))
+            finally:
+                self.events.put(("monitor_done",))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _stop_monitor(self):
+        if self.monitor_stop is not None:
+            self.monitor_stop.set()
+            self.monitor_status.set("Закрываю COM-порт…")
+            self.monitor_stop_button.configure(state="disabled")
+
     def _layout_log(self):
         tab = self.log_tab
         toolbar = ttk.Frame(tab)
@@ -428,7 +497,12 @@ class Flasher(tk.Tk):
 
     def _refresh_controls(self):
         p = self._selected_profile()
-        enabled = not self.working
+        enabled = not self.working and self.monitor_stop is None
+        self.monitor_start_button.configure(state="normal" if enabled else "disabled")
+        self.monitor_stop_button.configure(
+            state="normal" if self.monitor_stop is not None else "disabled")
+        self.port_combo.configure(state="readonly" if enabled else "disabled")
+        self.port_refresh_button.configure(state="normal" if enabled else "disabled")
         external = self.image_mode.get() == "external"
         native = self.image_mode.get() == "native"
         for button in self.actions:
@@ -653,7 +727,7 @@ class Flasher(tk.Tk):
             return None
 
     def _start(self, title, action, flashing=False, success=None):
-        if self.working:
+        if self.working or self.monitor_stop is not None:
             return
         self.working = True
         self.status.set(title + "...")
@@ -677,7 +751,16 @@ class Flasher(tk.Tk):
         try:
             while True:
                 kind, *data = self.events.get_nowait()
-                if kind == "line":
+                if kind == "monitor_text":
+                    self._append_monitor(data[0])
+                elif kind == "monitor_status":
+                    if self.monitor_stop is not None and not self.monitor_stop.is_set():
+                        self.monitor_status.set(data[0])
+                elif kind == "monitor_done":
+                    self.monitor_stop = None
+                    self.monitor_status.set("Монитор остановлен")
+                    self._refresh_controls()
+                elif kind == "line":
                     self._append(data[0])
                 elif kind == "stage":
                     self._show_stage(data[0])
@@ -1103,7 +1186,7 @@ def main():
             window.update_idletasks()
             tabs = [window.notebook.tab(tab, "text")
                     for tab in window.notebook.tabs()]
-            assert tabs == ["Прошивка", "Wi-Fi", "Диагностика", "Журнал"]
+            assert tabs == ["Прошивка", "Wi-Fi", "Диагностика", "USB-монитор", "Журнал"]
             assert window.profile_combo.winfo_exists()
             assert str(window.speed_combo.cget("state")) == "normal"
             assert core.parse_baud(window.speed.get()) == core.SPEED

@@ -56,11 +56,11 @@ class TabbedLayoutTests(unittest.TestCase):
         self.assertIn("self.notebook.select(self.log_tab)",
                       ast.unparse(self.method("_show_log")))
 
-    def test_four_tabs_and_compact_window(self):
+    def test_five_tabs_and_compact_window(self):
         self.assertEqual(self.code.count("self.notebook.add(tab, text=label)"), 1)
         labels = [node.value for node in ast.walk(self.method("_layout"))
                   if isinstance(node, ast.Constant) and isinstance(node.value, str)]
-        for label in ("Прошивка", "Wi-Fi", "Диагностика", "Журнал"):
+        for label in ("Прошивка", "Wi-Fi", "Диагностика", "USB-монитор", "Журнал"):
             self.assertIn(label, labels)
         init = ast.unparse(self.method("__init__"))
         self.assertIn("self.geometry('780x610')", init)
@@ -102,7 +102,7 @@ class TabbedLayoutTests(unittest.TestCase):
             names = tuple(window.notebook.tab(tab, "text")
                           for tab in window.notebook.tabs())
             self.assertEqual(names, ("Прошивка", "Wi-Fi",
-                                     "Диагностика", "Журнал"))
+                                     "Диагностика", "USB-монитор", "Журнал"))
             self.assertEqual(window.bundle_panel.winfo_manager(), "pack")
             self.assertEqual(window.external_panel.winfo_manager(), "")
             window.profile_choice.set(next(
