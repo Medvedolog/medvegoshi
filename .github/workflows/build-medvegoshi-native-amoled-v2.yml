@@ -143,7 +143,7 @@ jobs:
           if ($proc.ExitCode -ne 0) { throw "Frozen EXE failed with exit code $($proc.ExitCode)" }
           if (!(Test-Path $smoke)) { throw "Frozen EXE did not produce smoke report" }
           $result = Get-Content $smoke -Raw -Encoding utf8 | ConvertFrom-Json
-          if (!$result.ok -or !$result.frozen -or $result.tabs.Count -ne 4 -or !$result.stub_file -or $result.v2_commit -cne $env:GITHUB_SHA) {
+          if (!$result.ok -or !$result.frozen -or $result.tabs.Count -ne 5 -or !$result.stub_file -or $result.v2_commit -cne $env:GITHUB_SHA) {
             throw "Frozen EXE smoke report invalid: $(Get-Content $smoke -Raw)"
           }
           Write-Host "Frozen EXE smoke succeeded:" (Get-Content $smoke -Raw)
