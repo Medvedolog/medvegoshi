@@ -8,3 +8,6 @@ CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 
 # LVGL TLSF caps each pool at the next power of two of base + expansion.
 CONFIG_LV_MEM_POOL_EXPAND_SIZE_KILOBYTES=192
+
+# app_main owns LVGL; the first render overflowed the default main stack on V2.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384

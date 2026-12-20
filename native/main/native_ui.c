@@ -956,6 +956,8 @@ void medve_native_ui_run(spi_device_handle_t spi,
 #if LV_USE_STDLIB_MALLOC != LV_STDLIB_BUILTIN
 #error "V2 LVGL PSRAM pool requires the built-in allocator"
 #endif
+    _Static_assert(CONFIG_ESP_MAIN_TASK_STACK_SIZE >= 16 * 1024,
+                   "V2 full UI must have at least a 16 KiB main task stack");
     /* LVGL TLSF has a compile-time pool size ceiling independent of ESP heap. */
     enum { V2_UI_POOL_BYTES = 192 * 1024 };
     _Static_assert(LV_MEM_SIZE + LV_MEM_POOL_EXPAND_SIZE >= V2_UI_POOL_BYTES,
@@ -1005,6 +1007,9 @@ void medve_native_ui_run(spi_device_handle_t spi,
     ESP_LOGI(TAG, "LVGL 9 HOME ready; Russian glyphs and touch scrolling");
     TickType_t last = xTaskGetTickCount();
     uint32_t next_log = 0;
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    bool v2_first_flush_reported = false;
+#endif
     for (;;) {
         TickType_t now = xTaskGetTickCount();
         uint32_t passed = (now - last) * portTICK_PERIOD_MS;
@@ -1017,6 +1022,14 @@ void medve_native_ui_run(spi_device_handle_t spi,
         mic_lab_poll(time_ms);
         medve_snn_lab_ui_tick(time_ms);
         uint32_t sleep_ms = lv_timer_handler();
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+        if (!v2_first_flush_reported && flushes != 0) {
+            v2_first_flush_reported = true;
+            ESP_LOGI(TAG, "V2 first render: flushes=%lu main stack min free=%u/%u bytes",
+                     (unsigned long)flushes, (unsigned)uxTaskGetStackHighWaterMark(NULL),
+                     (unsigned)CONFIG_ESP_MAIN_TASK_STACK_SIZE);
+        }
+#endif
         perf_log();
 #if CONFIG_MEDVE_NATIVE_SNN_LAB
         lab_poll();
@@ -1029,6 +1042,11 @@ void medve_native_ui_run(spi_device_handle_t spi,
                      (unsigned long)touch_reads_ok,
                      (unsigned long)touch_reads_failed);
             medve_bench_heap_log(TAG,"UI");
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+            ESP_LOGI(TAG, "V2 main stack min free=%u/%u bytes",
+                     (unsigned)uxTaskGetStackHighWaterMark(NULL),
+                     (unsigned)CONFIG_ESP_MAIN_TASK_STACK_SIZE);
+#endif
             next_log = flushes;
         }
         if (sleep_ms < 5) sleep_ms = 5;
