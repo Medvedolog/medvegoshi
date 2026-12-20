@@ -169,10 +169,16 @@ static lv_obj_t *diag_button(lv_obj_t *parent,const char *label,int y,int h,
                              lv_event_cb_t event,void *arg)
 {
     lv_obj_t *button=lv_button_create(parent);
-    lv_obj_set_size(button,216,h);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    const int width=344;
+#else
+    const int width=216;
+#endif
+    lv_obj_set_size(button,width,h);
     lv_obj_align(button,LV_ALIGN_TOP_MID,0,y);
     lv_obj_set_style_bg_color(button,lv_color_hex(0x0f766e),0);
-    lv_obj_t *caption=make_label(button,label,200);
+    lv_obj_t *caption=make_label(button,label,width-16);
+    medve_touch_caption(button,caption,width);
     lv_obj_center(caption);
     lv_obj_add_event_cb(button,event,LV_EVENT_CLICKED,arg);
     return button;
@@ -180,11 +186,25 @@ static lv_obj_t *diag_button(lv_obj_t *parent,const char *label,int y,int h,
 static void diag_pages(void)
 {
     lv_obj_remove_flag(screen_diag,LV_OBJ_FLAG_SCROLLABLE);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    lv_obj_t *heading=make_label(screen_diag,"Диагностика",344);
+    lv_obj_set_style_text_font(heading,MEDVE_TOUCH_FONT,0);
+    lv_obj_align(heading,LV_ALIGN_TOP_MID,0,0);
+    for(unsigned i=0;i<sizeof diag_rows/sizeof *diag_rows;++i) {
+        lv_obj_t *row=diag_button(screen_diag,diag_rows[i].label,36+78*(int)(i/2),68,
+                                  diag_select,(void *)&diag_rows[i].kind);
+        lv_obj_set_width(row,164);
+        lv_obj_set_width(lv_obj_get_child(row,0),154);
+        lv_obj_set_x(row,(i&1)?90:-90);
+    }
+    (void)diag_button(screen_diag,"Назад",363,64,back_cb,NULL);
+#else
     lv_obj_align(make_label(screen_diag,"Диагностика",224),LV_ALIGN_TOP_MID,0,0);
     for(unsigned i=0;i<sizeof diag_rows/sizeof *diag_rows;++i)
         (void)diag_button(screen_diag,diag_rows[i].label,30+33*(int)i,29,
                           diag_select,(void *)&diag_rows[i].kind);
     (void)diag_button(screen_diag,"Назад",268,34,back_cb,NULL);
+#endif
     diag_detail=make_page();
     lv_obj_remove_flag(diag_detail,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_pad_all(diag_detail,0,0);
@@ -207,12 +227,23 @@ static void diag_pages(void)
         lv_obj_set_style_radius(bar,0,0);
         lv_obj_remove_flag(bar,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
     }
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    diag_title=make_label(diag_detail,"",344);
+    lv_obj_set_style_text_font(diag_title,MEDVE_TOUCH_FONT,0);
+    lv_obj_align(diag_title,LV_ALIGN_TOP_MID,0,6);
+    diag_info=make_label(diag_detail,"",344);
+    lv_obj_set_style_text_font(diag_info,MEDVE_TOUCH_FONT,0);
+    lv_obj_align(diag_info,LV_ALIGN_TOP_MID,0,231);
+    diag_mirror=diag_button(diag_detail,"Отразить по X",300,64,diag_flip,NULL);
+    (void)diag_button(diag_detail,"Назад",375,64,diag_leave,NULL);
+#else
     diag_title=make_label(diag_detail,"",220);
     lv_obj_align(diag_title,LV_ALIGN_TOP_MID,0,6);
     diag_info=make_label(diag_detail,"",224);
     lv_obj_align(diag_info,LV_ALIGN_TOP_MID,0,223);
     diag_mirror=diag_button(diag_detail,"Отразить по X",255,27,diag_flip,NULL);
     (void)diag_button(diag_detail,"Назад",285,30,diag_leave,NULL);
+#endif
     for(unsigned i=0;i<2;++i) {
         diag_cross[i]=lv_obj_create(diag_detail);
         lv_obj_remove_flag(diag_cross[i],LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);

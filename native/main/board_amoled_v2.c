@@ -23,7 +23,7 @@ enum { CST820=0x15, FT3168=0x38, TCA9554=0x20, AXP2101=0x34 };
 static esp_err_t attach(i2c_master_bus_handle_t bus, uint8_t addr, i2c_master_dev_handle_t *out)
 {
     const i2c_device_config_t cfg={
-        .dev_addr_length=I2C_ADDR_BIT_LEN_7,.device_address=addr,.scl_speed_hz=100000,
+        .dev_addr_length=I2C_ADDR_BIT_LEN_7,.device_address=addr,.scl_speed_hz=addr==CST820?400000:100000,
     };
     return i2c_master_bus_add_device(bus,&cfg,out);
 }
@@ -99,7 +99,7 @@ esp_err_t medve_v2_init(i2c_master_dev_handle_t *touch,i2c_master_bus_handle_t *
         .sclk_io_num=GPIO_NUM_11,.data0_io_num=GPIO_NUM_4,.data1_io_num=GPIO_NUM_5,
         .data2_io_num=GPIO_NUM_6,.data3_io_num=GPIO_NUM_7,
         .data4_io_num=-1,.data5_io_num=-1,.data6_io_num=-1,.data7_io_num=-1,
-        .max_transfer_sz=MEDVE_V1_DMA_BYTES,.flags=SPICOMMON_BUSFLAG_QUAD,
+        .max_transfer_sz=MEDVE_V2_DMA_BYTES,.flags=SPICOMMON_BUSFLAG_QUAD,
     };
     ESP_RETURN_ON_ERROR(spi_bus_initialize(SPI2_HOST,&spi,SPI_DMA_CH_AUTO),TAG,"QSPI bus");
     pixels_done=xSemaphoreCreateBinary();

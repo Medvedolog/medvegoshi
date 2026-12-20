@@ -198,6 +198,7 @@ static lv_obj_t *make_animal_row(lv_obj_t *list, const medve_zoo_pet_t *animal, 
     lv_obj_t *item=lv_button_create(list);
 #if CONFIG_MEDVE_NATIVE_AMOLED_V2
     lv_obj_set_size(item,322,72);
+    medve_touch_feedback(item);
 #else
     lv_obj_set_size(item,204,39);
 #endif

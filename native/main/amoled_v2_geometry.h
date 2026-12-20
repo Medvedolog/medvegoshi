@@ -2,7 +2,8 @@
 #include "amoled_v1_geometry.h"
 
 /* CO5300's glass offset belongs to CASET, never to CST820 coordinates. */
-enum { MEDVE_V2_PANEL_X_GAP = 16 };
+enum { MEDVE_V2_PANEL_X_GAP = 16, MEDVE_V2_DRAW_ROWS = 32,
+       MEDVE_V2_DMA_BYTES = BOARD_LCD_WIDTH * MEDVE_V2_DRAW_ROWS * 2 };
 static inline bool medve_v2_window(int x1, int y1, int x2, int y2,
                                    uint8_t col[4], uint8_t row[4], unsigned *bytes)
 {

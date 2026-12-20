@@ -11,7 +11,7 @@
 #include <stdint.h>
 #include <string.h>
 
-extern const lv_font_t medve_ru_font;
+#include "touch_layout.h"
 enum { WIDTH=220,HEIGHT=176,SIDE=168,LEFT=26,TOP=4,
        CELLS=5,WALL_LIMIT=CELLS*CELLS*4 };
 typedef struct {float dx,dy;} touch_dir_t;
@@ -134,8 +134,9 @@ static lv_obj_t *button(lv_obj_t *page,const char *label,int x,int y,
     lv_obj_set_size(obj,w,h);
     lv_obj_set_style_bg_color(obj,lv_color_hex(0x0F766E),0);
     lv_obj_t *text=lv_label_create(obj);
-    lv_obj_set_style_text_font(text,&medve_ru_font,0);
+    lv_obj_set_style_text_font(text,MEDVE_TOUCH_FONT,0);
     lv_label_set_text(text,label);
+    medve_touch_caption(obj,text,w);
     lv_obj_center(text);
     if(action==input_cb){
         lv_obj_add_event_cb(obj,action,LV_EVENT_PRESSED,arg);
@@ -160,23 +161,41 @@ bool medve_pip_maze_screen_create(uint16_t *shared_canvas,
     lv_obj_set_style_pad_all(maze_page,0,0);
     lv_obj_remove_flag(maze_page,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t *heading=lv_label_create(maze_page);
-    lv_obj_set_style_text_font(heading,&medve_ru_font,0);
+    lv_obj_set_style_text_font(heading,MEDVE_TOUCH_FONT,0);
     lv_label_set_text(heading,"Пип: Лабиринт");
     lv_obj_align(heading,LV_ALIGN_TOP_MID,0,5);
     maze_canvas=lv_canvas_create(maze_page);
     lv_canvas_set_buffer(maze_canvas,surface,WIDTH,HEIGHT,
                          LV_COLOR_FORMAT_RGB565);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    lv_obj_align(maze_canvas,LV_ALIGN_TOP_MID,0,50);
+#else
     lv_obj_set_pos(maze_canvas,10,37);
+#endif
     maze_status=lv_label_create(maze_page);
-    lv_obj_set_style_text_font(maze_status,&medve_ru_font,0);
+    lv_obj_set_style_text_font(maze_status,MEDVE_TOUCH_FONT,0);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    lv_obj_set_width(maze_status,344);
+    lv_obj_set_style_text_align(maze_status,LV_TEXT_ALIGN_CENTER,0);
+    lv_obj_align(maze_status,LV_ALIGN_TOP_MID,0,244);
+#else
     lv_obj_set_pos(maze_status,5,220);
+#endif
     lv_label_set_text(maze_status,"Веди шар к зелёному углу");
     const char *arrows[4]={"<",">","^","v"};
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    for(int i=0;i<4;i++)
+        (void)button(maze_page,arrows[i],12+i*87,309,83,66,
+                     input_cb,(void *)&controls[i]);
+    (void)button(maze_page,"Назад",12,383,166,60,back_cb,NULL);
+    (void)button(maze_page,"Заново",190,383,166,60,restart_cb,NULL);
+#else
     for(int i=0;i<4;i++)
         (void)button(maze_page,arrows[i],6+i*58,252,52,32,
                      input_cb,(void *)&controls[i]);
     (void)button(maze_page,"Назад",5,290,110,28,back_cb,NULL);
     (void)button(maze_page,"Заново",125,290,110,28,restart_cb,NULL);
+#endif
     lv_timer_create(timer_cb,40,NULL);
     ready=true;
     return true;

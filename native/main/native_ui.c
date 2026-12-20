@@ -989,9 +989,19 @@ void medve_native_ui_run(spi_device_handle_t spi,
     }
     ESP_LOGI(TAG, "V2 LVGL PSRAM pool: %u bytes", (unsigned)ui_pool_bytes);
 #endif
-    const uint32_t buffer_size = BOARD_LCD_WIDTH * 16 * 2;
+    uint32_t buffer_size = BOARD_LCD_WIDTH * 16 * 2;
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    buffer_size = MEDVE_V2_DMA_BYTES;
+#endif
     uint8_t *drawbuf = heap_caps_malloc(buffer_size,
                                         MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    if (!drawbuf) {
+        buffer_size = BOARD_LCD_WIDTH * 16 * 2;
+        drawbuf = heap_caps_malloc(buffer_size, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+    }
+    ESP_LOGI(TAG,"V2 DMA strip rows=%u",(unsigned)(buffer_size/(BOARD_LCD_WIDTH*2)));
+#endif
     if (!drawbuf) {
         ESP_LOGE(TAG, "Cannot allocate LVGL DMA draw buffer");
         for (;;) vTaskDelay(pdMS_TO_TICKS(1000));
@@ -1065,6 +1075,11 @@ void medve_native_ui_run(spi_device_handle_t spi,
         }
         if (sleep_ms < 5) sleep_ms = 5;
         if (sleep_ms > 25) sleep_ms = 25;
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+        const TickType_t pause = pdMS_TO_TICKS(sleep_ms);
+        vTaskDelay(pause ? pause : 1);
+#else
         vTaskDelay(pdMS_TO_TICKS(sleep_ms));
+#endif
     }
 }

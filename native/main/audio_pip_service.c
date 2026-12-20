@@ -241,7 +241,13 @@ static bool session_open(pip_audio_session_t *s)
     s->mic_running=false;
     if (esp_codec_dev_set_in_gain(s->codec,30.0f)!=ESP_CODEC_DEV_OK) return false;
 #endif
-    if (esp_codec_dev_set_out_vol(s->codec, 20.0f) != ESP_CODEC_DEV_OK) return false;
+#if CONFIG_MEDVE_NATIVE_AMOLED_V2
+    /* esp_codec_dev's 20 is about -40 dB, not 20% linear amplitude. */
+    const float volume=55.0f;
+#else
+    const float volume=20.0f;
+#endif
+    if (esp_codec_dev_set_out_vol(s->codec, volume) != ESP_CODEC_DEV_OK) return false;
 
     /* Prime the I2S DMA before allowing the amplifier to switch on.
      * Hold PA disabled and stop I2S when no voice is playing. */
@@ -338,7 +344,11 @@ static bool play_event(pip_audio_session_t *s, int sound)
     if (!ok) goto finish;
 
     if (sound==DIAG_TONE_TAG) {
-        gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_ON);
+        if (gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_ON) != ESP_OK) {
+            ESP_LOGE(TAG,"Speaker PA enable failed");
+            ok=false;
+            goto finish;
+        }
         for (unsigned base=0;ok && base<MEDVE_DIAG_TONE_FRAMES;base+=FRAMES) {
             for (unsigned i=0;i<FRAMES;++i) mono[i]=medve_diag_tone(base+i);
             ok=send_pcm(s,mono);
@@ -346,7 +356,11 @@ static bool play_event(pip_audio_session_t *s, int sound)
     } else
 #if !CONFIG_MEDVE_NATIVE_MIC_LAB
     if (sound&ZOO_SFX_TAG) {
-        gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_ON);
+        if (gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_ON) != ESP_OK) {
+            ESP_LOGE(TAG,"Speaker PA enable failed");
+            ok=false;
+            goto finish;
+        }
         ok=play_zoo_clips(s,(unsigned)(sound&~ZOO_SFX_TAG),mono);
     } else
 #endif
@@ -354,7 +368,11 @@ static bool play_event(pip_audio_session_t *s, int sound)
         voice_init(BOARD_AUDIO_SAMPLE_RATE);
         voice_set_volume(0.20f);
         voice_say(sound);
-        gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_ON);
+        if (gpio_set_level(BOARD_AUDIO_PA, BOARD_AUDIO_PA_ON) != ESP_OK) {
+            ESP_LOGE(TAG,"Speaker PA enable failed");
+            ok=false;
+            goto finish;
+        }
         for (int i = 0; i < MAX_BLOCKS; ++i) {
             memset(mono, 0, sizeof(mono));
             (void)voice_render(mono, FRAMES);
