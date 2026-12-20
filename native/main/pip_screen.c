@@ -567,14 +567,14 @@ bool medve_pip_screen_create(lv_obj_t *screen)
     (void)medve_game_hud_create(&game_hud, screen);
     medve_game_hud_update(&game_hud, &pet);
 #if CONFIG_MEDVE_NATIVE_AMOLED_V2
-    button(screen, "Ласка", 12, 309, 102, 58, on_pet);
-    button(screen, "Кормить", 124, 309, 103, 58, on_feed);
-    button(screen, "Лабиринт", 237, 309, 119, 58, on_play);
-    lv_obj_t *bed=button(screen, "Спать", 12, 377, 168, 58, on_bed);
+    button(screen, "Ласка", 12, 309, 102, 64, on_pet);
+    button(screen, "Кормить", 124, 309, 103, 64, on_feed);
+    button(screen, "Лабиринт", 237, 309, 119, 64, on_play);
+    lv_obj_t *bed=button(screen, "Спать", 12, 381, 168, 64, on_bed);
     bed_label=lv_obj_get_child(bed,0);
     displayed_bed=-1;
     update_bed_label();
-    button(screen, "Назад", 188, 377, 168, 58, back_cb);
+    button(screen, "Назад", 188, 381, 168, 64, back_cb);
 #else
     button(screen, "Ласка", 7, 256, 72, 32, on_pet);
     button(screen, "Кормить", 84, 256, 72, 32, on_feed);

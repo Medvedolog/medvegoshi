@@ -776,7 +776,8 @@ static void add_menu_button(lv_obj_t *list, const char *text,
     lv_obj_t *button = lv_button_create(list);
     lv_obj_set_width(button, lv_pct(100));
 #if CONFIG_MEDVE_NATIVE_AMOLED_V2
-    lv_obj_set_height(button, 56);
+    lv_obj_set_height(button, 72);
+    lv_obj_remove_flag(button, LV_OBJ_FLAG_PRESS_LOCK);
 #else
     lv_obj_set_height(button, 37);
 #endif

@@ -343,10 +343,10 @@ bool medve_ryska_screen_create(void)
     (void)medve_game_hud_create(&game_hud, screen);
     medve_game_hud_update(&game_hud, &pet);
 #if CONFIG_MEDVE_NATIVE_AMOLED_V2
-    button(screen, "Гладить", 12, 309, 108, 58, on_stroke);
-    button(screen, "Кормить", 130, 309, 108, 58, on_feed);
-    button(screen, "Играть", 248, 309, 108, 58, on_play);
-    button(screen, "К зверятам", 12, 377, 344, 58, on_back);
+    button(screen, "Гладить", 12, 309, 108, 64, on_stroke);
+    button(screen, "Кормить", 130, 309, 108, 64, on_feed);
+    button(screen, "Играть", 248, 309, 108, 64, on_play);
+    button(screen, "К зверятам", 12, 381, 344, 64, on_back);
 #else
     button(screen, "Гладить", 5, 256, 75, 32, on_stroke);
     button(screen, "Кормить", 83, 256, 75, 32, on_feed);

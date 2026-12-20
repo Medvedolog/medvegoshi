@@ -197,7 +197,7 @@ static lv_obj_t *make_animal_row(lv_obj_t *list, const medve_zoo_pet_t *animal, 
 {
     lv_obj_t *item=lv_button_create(list);
 #if CONFIG_MEDVE_NATIVE_AMOLED_V2
-    lv_obj_set_size(item,322,61);
+    lv_obj_set_size(item,322,72);
 #else
     lv_obj_set_size(item,204,39);
 #endif
@@ -288,7 +288,8 @@ bool medve_zoo_ui_create(bool pip_available, bool ryska_available)
     lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_ACTIVE);
     lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
 #if CONFIG_MEDVE_NATIVE_AMOLED_V2
-    lv_obj_t *surprise=make_button(list,"Сюрприз",322,61,choose_surprise,NULL);
+    lv_obj_t *surprise=make_button(list,"Сюрприз",322,72,choose_surprise,NULL);
+    lv_obj_remove_flag(surprise, LV_OBJ_FLAG_PRESS_LOCK);
     medve_touch_caption(surprise,lv_obj_get_child(surprise,0),322);
 #else
     (void)make_button(list,"Сюрприз",204,39,choose_surprise,NULL);
@@ -304,8 +305,8 @@ bool medve_zoo_ui_create(bool pip_available, bool ryska_available)
             lv_obj_set_style_bg_color(item, lv_color_hex(0x374151), 0);
     }
 #if CONFIG_MEDVE_NATIVE_AMOLED_V2
-    lv_obj_t *home=make_button(zoo_list_page,"В меню",157,54,back_home,NULL);
-    lv_obj_t *clock=make_button(zoo_list_page,"Часы",157,54,open_clock,NULL);
+    lv_obj_t *home=make_button(zoo_list_page,"В меню",157,64,back_home,NULL);
+    lv_obj_t *clock=make_button(zoo_list_page,"Часы",157,64,open_clock,NULL);
     medve_touch_caption(home,lv_obj_get_child(home,0),157);
     medve_touch_caption(clock,lv_obj_get_child(clock,0),157);
     lv_obj_align(home,LV_ALIGN_BOTTOM_MID,-84,-4);
