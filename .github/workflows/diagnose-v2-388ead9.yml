@@ -1,0 +1,60 @@
+name: Decode MedveGoshi AMOLED V2 boot trace
+on:
+  push:
+    branches: [debug/amoled-v2-boot-trace]
+    paths: [.github/workflows/diagnose-v2-388ead9.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  decode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    container:
+      image: espressif/idf:v5.5.2@sha256:05cbfc42ed2e987b8026722c15bf1d8523d3e4fd1b4ac04d2e4056f5e0918b99
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 388ead961bd36920dd0a17f9986355c0d916a9f0
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50537808699
+          name: medvegoshi-amoled-v2-full-game-HARDWARE-UNTESTED
+          path: original-v2
+      - name: Rebuild original tree and compare executable bytes before decoding
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          python3 native/tools/gen_lvgl_font.py
+          cd native
+          . /opt/esp/idf/export.sh
+          idf.py -B build-v2 -D SDKCONFIG=sdkconfig.v2-ci "-D SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.amoled-v2" build
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct
+          def segments(path):
+              data = Path(path).read_bytes()
+              if data[0] != 0xe9:
+                  raise SystemExit("Not an ESP image")
+              pos = 24
+              out = {}
+              for _ in range(data[1]):
+                  address, size = struct.unpack_from("<II", data, pos)
+                  pos += 8
+                  if 0x42000000 <= address < 0x44000000:
+                      out[address] = data[pos:pos+size]
+                  pos += size
+              if not out:
+                  raise SystemExit("No mapped executable segment")
+              return out
+          a = segments("../original-v2/medvegoshi_native.bin")
+          b = segments("build-v2/medvegoshi_native.bin")
+          if a != b:
+              print("Executable layout/bytes differ; symbolization is provisional.")
+          else:
+              print("Original and rebuilt executable segments match byte for byte.")
+          PY
+          xtensa-esp32s3-elf-addr2line -a -f -C -i -p -e build-v2/medvegoshi_native.elf \
+            0x4201af97 0x4201af9a 0x4201b65a 0x42008d5f 0x42008e4c 0x420096c9 0x42008551 0x420db73c
+          xtensa-esp32s3-elf-objdump -d --start-address=0x4201af80 --stop-address=0x4201afbc build-v2/medvegoshi_native.elf
